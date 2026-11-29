@@ -1,17 +1,8 @@
 commands:
   - name: show ethernet-switching table
-    syntax: "show ethernet-switching table [vlan-name <vlan> | vlan <vlan>] [brief | detail | extensive]"
+    syntax: "show ethernet-switching table [brief | detail | extensive]"
     tokens:
       - lit: show ethernet-switching table
-      - choice: [vlan-name, vlan]
-        optional: true
-        descriptions:
-          vlan-name: ELS switches, such as QFX and EX
-          vlan: Non-ELS switches
-      - var: vlan
-        type: free
-        optional: true
-        description: VLAN name to scope the table
       - choice: [brief, detail, extensive]
         optional: true
     description: |
@@ -20,7 +11,8 @@ commands:
 
       A MAC that moves between ports repeatedly is a loop. A MAC missing from
       this table means the switch has not learned it, so check the VLAN
-      membership of the port first.
+      membership of the port first. To scope the table to one VLAN, use the
+      'vlan-name' (ELS) or 'vlan' (non-ELS) form.
     category: switching
     mode: operational
     aliases:
@@ -30,8 +22,6 @@ commands:
         description: Every learned MAC
       - command: show ethernet-switching table detail
         description: Add entry flags and age
-      - command: show ethernet-switching table vlan-name users
-        description: Scope to the VLAN named users on an ELS switch
     versions:
       introduced: "12.1"
       deprecated: null
@@ -40,6 +30,68 @@ commands:
       - switching
       - layer2
       - troubleshooting
+
+  - name: show ethernet-switching table vlan-name
+    syntax: "show ethernet-switching table vlan-name <vlan> [brief | detail | extensive]"
+    tokens:
+      - lit: show ethernet-switching table
+      - lit: vlan-name
+      - var: vlan
+        type: free
+        description: VLAN name to scope the table
+      - choice: [brief, detail, extensive]
+        optional: true
+    description: |
+      Shows the MAC address table for one VLAN by name on an ELS switch.
+
+      ELS switches (QFX and EX) require the 'vlan-name' keyword; non-ELS
+      switches use the 'vlan' form instead.
+    category: switching
+    mode: operational
+    aliases:
+      - sh ethernet-switching table vlan-name
+    examples:
+      - command: show ethernet-switching table vlan-name users
+        description: Scope to the VLAN named users
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: ELS syntax.
+    tags:
+      - switching
+      - layer2
+      - vlan
+
+  - name: show ethernet-switching table vlan
+    syntax: "show ethernet-switching table vlan <vlan> [brief | detail | extensive]"
+    tokens:
+      - lit: show ethernet-switching table
+      - lit: vlan
+      - var: vlan
+        type: free
+        description: VLAN name to scope the table
+      - choice: [brief, detail, extensive]
+        optional: true
+    description: |
+      Shows the MAC address table for one VLAN by name on a non-ELS switch.
+
+      'vlan-name' is the ELS equivalent. Check the switch family before using
+      one form or the other.
+    category: switching
+    mode: operational
+    aliases:
+      - sh ethernet-switching table vlan
+    examples:
+      - command: show ethernet-switching table vlan users
+        description: Scope to the VLAN named users on a non-ELS switch
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: Non-ELS syntax.
+    tags:
+      - switching
+      - layer2
+      - vlan
 
   - name: show vlans
     syntax: "show vlans [<vlan>] [detail]"

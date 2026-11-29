@@ -250,8 +250,8 @@ commands:
       - isis
       - troubleshooting
 
-  - name: set routing-options static route
-    syntax: "set routing-options static route <prefix> (next-hop <next-hop> | discard | reject)"
+  - name: set routing-options static route next-hop
+    syntax: "set routing-options static route <prefix> next-hop <next-hop>"
     tokens:
       - lit: set
       - lit: routing-options
@@ -259,30 +259,82 @@ commands:
       - var: prefix
         type: free
         description: Destination prefix, e.g. 0.0.0.0/0
-      - choice: [next-hop, discard, reject]
-        descriptions:
-          next-hop: Forward traffic to an address or interface
-          discard: Drop matching traffic silently
-          reject: Drop matching traffic and return ICMP unreachable
+      - lit: next-hop
       - var: next-hop
         type: free
-        optional: true
-        description: Next-hop address or interface (only with next-hop)
+        description: Next-hop address or interface
     description: |
-      Adds a static route to the candidate configuration.
+      Adds a static route that forwards matching traffic to a next hop.
 
-      Use 'discard' or 'reject' in place of a next hop for a null route. Static
-      routes default to preference 5, and a lower preference wins, so a default
-      static route beats OSPF (10) and BGP (170). Raise the preference to make
-      the static route less preferred.
+      Static routes default to preference 5, and a lower preference wins, so a
+      default static route beats OSPF (10) and BGP (170). Raise the preference
+      to make the static route less preferred.
     category: routing
     mode: configuration
     aliases: []
     examples:
       - command: set routing-options static route 0.0.0.0/0 next-hop 192.0.2.1
         description: Default route via an upstream
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static
+
+  - name: set routing-options static route discard
+    syntax: "set routing-options static route <prefix> discard"
+    tokens:
+      - lit: set
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix, e.g. 198.51.100.0/24
+      - lit: discard
+    description: |
+      Adds a null route: matching traffic is dropped silently.
+
+      Use it to blackhole a prefix without sending ICMP unreachable messages.
+      The 'reject' form is the variant that sends ICMP unreachable.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
       - command: set routing-options static route 198.51.100.0/24 discard
         description: Null route a prefix
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static
+
+  - name: set routing-options static route reject
+    syntax: "set routing-options static route <prefix> reject"
+    tokens:
+      - lit: set
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix, e.g. 198.51.100.0/24
+      - lit: reject
+    description: |
+      Adds a null route that sends ICMP unreachable for matching traffic.
+
+      The 'discard' form drops traffic silently. Use 'reject' when the sender
+      should be told the destination is unreachable.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set routing-options static route 198.51.100.0/24 reject
+        description: Null route with ICMP unreachable
     versions:
       introduced: "12.1"
       deprecated: null

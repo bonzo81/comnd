@@ -180,6 +180,100 @@ describe("matchTokens — fixed order", () => {
   });
 });
 
+describe("matchTokens — Junos conditional forms are coupled", () => {
+  const staticNextHop = mkCmd({
+    name: "set routing-options static route next-hop",
+    mode: "configuration",
+    tokens: [
+      { lit: "set" },
+      { lit: "routing-options" },
+      { lit: "static route" },
+      { var: "prefix", type: "free" },
+      { lit: "next-hop" },
+      { var: "next-hop", type: "free" },
+    ],
+  });
+  const staticDiscard = mkCmd({
+    name: "set routing-options static route discard",
+    mode: "configuration",
+    tokens: [
+      { lit: "set" },
+      { lit: "routing-options" },
+      { lit: "static route" },
+      { var: "prefix", type: "free" },
+      { lit: "discard" },
+    ],
+  });
+  const staticReject = mkCmd({
+    name: "set routing-options static route reject",
+    mode: "configuration",
+    tokens: [
+      { lit: "set" },
+      { lit: "routing-options" },
+      { lit: "static route" },
+      { var: "prefix", type: "free" },
+      { lit: "reject" },
+    ],
+  });
+  const table = mkCmd({
+    name: "show ethernet-switching table",
+    mode: "operational",
+    tokens: [
+      { lit: "show ethernet-switching table" },
+      { choice: ["brief", "detail", "extensive"], optional: true },
+    ],
+  });
+  const tableVlanName = mkCmd({
+    name: "show ethernet-switching table vlan-name",
+    mode: "operational",
+    tokens: [
+      { lit: "show ethernet-switching table" },
+      { lit: "vlan-name" },
+      { var: "vlan", type: "free" },
+      { choice: ["brief", "detail", "extensive"], optional: true },
+    ],
+  });
+  const tableVlan = mkCmd({
+    name: "show ethernet-switching table vlan",
+    mode: "operational",
+    tokens: [
+      { lit: "show ethernet-switching table" },
+      { lit: "vlan" },
+      { var: "vlan", type: "free" },
+      { choice: ["brief", "detail", "extensive"], optional: true },
+    ],
+  });
+
+  it("requires a next hop after the next-hop form", () => {
+    expect(
+      matchTokens("set routing-options static route 0.0.0.0/0 next-hop 192.0.2.1", staticNextHop),
+    ).not.toBeNull();
+    expect(matchTokens("set routing-options static route 0.0.0.0/0 next-hop ", staticNextHop)).not.toBeNull();
+    expect(matchTokens("set routing-options static route 0.0.0.0/0 discard", staticNextHop)).toBeNull();
+  });
+
+  it("does not offer a next hop after discard or reject", () => {
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 discard", staticDiscard)).not.toBeNull();
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 reject", staticReject)).not.toBeNull();
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 discard", staticReject)).toBeNull();
+  });
+
+  it("matches the unfiltered table and rejects a bare VLAN name", () => {
+    expect(matchTokens("show ethernet-switching table", table)).not.toBeNull();
+    expect(matchTokens("show ethernet-switching table detail", table)).not.toBeNull();
+    expect(matchTokens("show ethernet-switching table users", table)).toBeNull();
+    expect(matchTokens("show ethernet-switching table users", tableVlanName)).toBeNull();
+    expect(matchTokens("show ethernet-switching table users", tableVlan)).toBeNull();
+  });
+
+  it("matches each VLAN selector only with its own keyword", () => {
+    expect(matchTokens("show ethernet-switching table vlan-name users", tableVlanName)).not.toBeNull();
+    expect(matchTokens("show ethernet-switching table vlan-name users", tableVlan)).toBeNull();
+    expect(matchTokens("show ethernet-switching table vlan users", tableVlan)).not.toBeNull();
+    expect(matchTokens("show ethernet-switching table vlan users", tableVlanName)).toBeNull();
+  });
+});
+
 describe("matchTokens — pipe token", () => {
   it("matches the pipe literal then a filter lit prefix", () => {
     const m = matchTokens("show running-config | s", showRun);
