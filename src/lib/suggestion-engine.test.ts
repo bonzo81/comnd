@@ -243,6 +243,40 @@ describe("matchTokens — Junos conditional forms are coupled", () => {
       { choice: ["brief", "detail", "extensive"], optional: true },
     ],
   });
+  const policies = mkCmd({
+    name: "show security policies",
+    mode: "operational",
+    tokens: [{ lit: "show security policies" }],
+  });
+  const policiesFrom = mkCmd({
+    name: "show security policies from-zone",
+    mode: "operational",
+    tokens: [
+      { lit: "show security policies" },
+      { lit: "from-zone" },
+      { var: "from-zone", type: "enumerable", source: "device" },
+    ],
+  });
+  const policiesTo = mkCmd({
+    name: "show security policies to-zone",
+    mode: "operational",
+    tokens: [
+      { lit: "show security policies" },
+      { lit: "to-zone" },
+      { var: "to-zone", type: "enumerable", source: "device" },
+    ],
+  });
+  const policiesPair = mkCmd({
+    name: "show security policies zone-pair",
+    mode: "operational",
+    tokens: [
+      { lit: "show security policies" },
+      { lit: "from-zone" },
+      { var: "from-zone", type: "enumerable", source: "device" },
+      { lit: "to-zone" },
+      { var: "to-zone", type: "enumerable", source: "device" },
+    ],
+  });
 
   it("requires a next hop after the next-hop form", () => {
     expect(
@@ -282,6 +316,20 @@ describe("matchTokens — Junos conditional forms are coupled", () => {
     expect(matchTokens("show ethernet-switching table vlan-name users", tableVlan)).toBeNull();
     expect(matchTokens("show ethernet-switching table vlan users", tableVlan)).not.toBeNull();
     expect(matchTokens("show ethernet-switching table vlan users", tableVlanName)).toBeNull();
+  });
+
+  it("keeps each security-zone selector with its own value", () => {
+    expect(matchTokens("show security policies to-zone ", policiesTo)).not.toBeNull();
+    expect(matchTokens("show security policies to-zone ", policiesFrom)).toBeNull();
+    expect(matchTokens("show security policies to-zone ", policiesPair)).toBeNull();
+    expect(matchTokens("show security policies to-zone untrust", policiesTo)).not.toBeNull();
+    expect(matchTokens("show security policies from-zone trust", policiesFrom)).not.toBeNull();
+    expect(matchTokens("show security policies from-zone trust ", policiesPair)).not.toBeNull();
+    expect(matchTokens("show security policies from-zone trust to-zone ", policiesPair)).not.toBeNull();
+    expect(
+      matchTokens("show security policies from-zone trust to-zone untrust", policiesPair),
+    ).not.toBeNull();
+    expect(matchTokens("show security policies to-zone ", policies)).toBeNull();
   });
 });
 

@@ -1,28 +1,15 @@
 commands:
   - name: show security policies
-    syntax: "show security policies [from-zone <zone> to-zone <zone>]"
+    syntax: "show security policies"
     tokens:
       - lit: show security policies
-      - lit: from-zone
-        optional: true
-      - var: from-zone
-        type: enumerable
-        source: device
-        optional: true
-        description: Source zone
-      - lit: to-zone
-        optional: true
-      - var: to-zone
-        type: enumerable
-        source: device
-        optional: true
-        description: Destination zone
     description: |
-      Lists the security policies on an SRX: zone pair, policy name, match
+      Lists every security policy on an SRX: zone pair, policy name, match
       conditions and action.
 
       Policies are evaluated top down, first match wins. The default policy
       denies, so traffic that shows no session usually has no matching permit.
+      Use the from-zone and to-zone forms to scope the output.
     category: security
     mode: operational
     aliases:
@@ -30,6 +17,93 @@ commands:
     examples:
       - command: show security policies
         description: Every policy
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+
+  - name: show security policies from-zone
+    syntax: "show security policies from-zone <zone>"
+    tokens:
+      - lit: show security policies
+      - lit: from-zone
+      - var: from-zone
+        type: enumerable
+        source: device
+        description: Source zone
+    description: |
+      Lists the policies whose source zone matches.
+
+      The zone value is required; a bare 'from-zone' is not valid syntax.
+    category: security
+    mode: operational
+    aliases:
+      - sh security policies from-zone
+    examples:
+      - command: show security policies from-zone trust
+        description: Policies sourced from the trust zone
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+
+  - name: show security policies to-zone
+    syntax: "show security policies to-zone <zone>"
+    tokens:
+      - lit: show security policies
+      - lit: to-zone
+      - var: to-zone
+        type: enumerable
+        source: device
+        description: Destination zone
+    description: |
+      Lists the policies whose destination zone matches.
+
+      The zone value is required; a bare 'to-zone' is not valid syntax.
+    category: security
+    mode: operational
+    aliases:
+      - sh security policies to-zone
+    examples:
+      - command: show security policies to-zone untrust
+        description: Policies destined for the untrust zone
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+
+  - name: show security policies zone-pair
+    syntax: "show security policies from-zone <zone> to-zone <zone>"
+    tokens:
+      - lit: show security policies
+      - lit: from-zone
+      - var: from-zone
+        type: enumerable
+        source: device
+        description: Source zone
+      - lit: to-zone
+      - var: to-zone
+        type: enumerable
+        source: device
+        description: Destination zone
+    description: |
+      Lists the policies for one ordered zone pair, from source to destination.
+
+      Both zone values are required for this form.
+    category: security
+    mode: operational
+    aliases:
+      - sh security policies zone-pair
+    examples:
       - command: show security policies from-zone trust to-zone untrust
         description: One zone pair only
     versions:
@@ -141,17 +215,20 @@ commands:
         source: device
         description: Filter name
     description: |
-      Shows a stateless filter's counters per term.
+      Shows the named counters a stateless filter records.
 
-      Counters are the fastest way to confirm which term a packet is matching,
-      and on a policer term, how much traffic it has dropped.
+      Only terms with a 'then count <counter-name>' action appear here; a term
+      with just 'then accept' has no counter. Add one with
+      'set firewall filter <name> term <term> then count <counter-name>'.
+      Counters are the fastest way to confirm which term a packet matches, and
+      on a policer term, how much traffic it has dropped.
     category: security
     mode: operational
     aliases:
       - sh firewall filter
     examples:
       - command: show firewall filter PROTECT-RE
-        description: Counters for each term
+        description: Named counters configured with then count
     versions:
       introduced: "12.1"
       deprecated: null
