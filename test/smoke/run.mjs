@@ -3268,7 +3268,8 @@ async function main() {
           interval: 100,
           timeoutMsg: "Sidebar resize: the sidebar never became visible",
         });
-        // The view refits 250 ms after the toggle and resizes the PTY then.
+        // The view refits when the container's new width is observed; give the
+        // PTY round-trip time to land.
         await pause(800);
 
         const openGeometry = await geometry();

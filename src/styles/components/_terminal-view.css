@@ -205,11 +205,12 @@
   overflow-y: auto;
   /* No width transition, deliberately. The grid is the app's reading position,
      so a width that glides reflows and rewraps it on every frame of the glide.
-     It is also wrong for the keyboard resizer, which sets the width and calls
-     fitAddon.fit() in the same tick: FitAddon measures the *pre-transition*
-     width, so the fit would land on the old column count and stay there while
-     the pane glided to a different one. Every width change — open, close, drag,
-     arrow key — lands in one frame; the content settles instead (below). */
+     It is also wrong for the keyboard resizer, which sets the width and lets
+     the terminal's ResizeObserver fit the new content box before the next
+     paint: a transition would hand FitAddon the *pre-transition* width, so the
+     fit would land on the old column count and stay there while the pane
+     glided to a different one. Every width change — open, close, drag, arrow
+     key — lands in one frame; the content settles instead (below). */
 }
 
 .tv-sidebar.hidden {
@@ -248,7 +249,7 @@ body.tv-resizing * {
    background and the reflow that made the 320px of room all land in one frame:
    fading the panel itself would show the old terminal through it for the
    duration and read as an overlay, which this panel is not (ADR-003), and a
-   width transition would clip columns until the 250ms refit snaps them back.
+   width transition would clip columns until the observer's refit lands.
    So only the content interpolates — 10px from the right (the terminal side)
    under a faint-to-full opacity, over 220ms on the app's decelerating curve.
    Long enough to read as arrival: at 120ms a decelerating curve is already

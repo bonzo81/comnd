@@ -188,7 +188,6 @@ export class TerminalView {
   private panelActive = false;
   private panelUnsubscribe: (() => void) | null = null;
   private panelHandlers: SidePanelHandlers | null = null;
-  private panelLayoutKey = "";
   private panelSettleKey = "";
   private panelWasOpen = false;
   /** Invalidates a Replay load whose session stopped owning the panel. */
@@ -196,7 +195,6 @@ export class TerminalView {
   private shortcutsChangeHandler: (() => void) | null = null;
   private renderedPanelSnapshot: SidePanelSnapshot | null = null;
   private sidebarResizing = false;
-  private sidebarResizeRaf = 0;
   private host: Host | null = null;
   private channel: SessionChannel;
   private progress: ConnectProgress = { stage: "" };
@@ -231,7 +229,7 @@ export class TerminalView {
   private outputDecoder = new StreamingTextDecoder();
   private fontSize = getTerminalFontSize();
 
-  private resizeHandler: (() => void) | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private ctrlWHandler: ((e: KeyboardEvent) => void) | null = null;
   private themeChangeHandler: (() => void) | null = null;
   private fontChangeHandler: (() => void) | null = null;
@@ -338,7 +336,20 @@ export class TerminalView {
     this.syncTimestamps();
     this.syncSuggestions();
     this.syncReadingComfort();
+    // Stays: ssh_connect reads cols/rows from this grid, and the observer's
+    // first callback lands after this frame.
     this.fitAddon.fit();
+
+    // One observer owns every refit (issue #193). The container's content box
+    // moves on window resize, the nav splitter, the sidebar's open/close/drag
+    // and the timestamps gutter; the screen's box moves when the cell metrics
+    // change (terminal font size, Reading Comfort's line height / letter
+    // spacing). Either one goes through fit() → onResize → ssh_resize, the one
+    // resize path ADR-003 allows.
+    this.resizeObserver = new ResizeObserver(() => this.refit());
+    this.resizeObserver.observe(termContainer);
+    const screenEl = termContainer.querySelector(".xterm-screen");
+    if (screenEl) this.resizeObserver.observe(screenEl);
 
     // xterm measures char size synchronously at open() (above). On the first
     // session per app launch that can land before the JetBrains Mono web font
@@ -354,6 +365,8 @@ export class TerminalView {
     // web-font race to guard against there.
     void document.fonts?.ready.then(() => {
       if (!this.terminal || !this.fitAddon) return; // disposed before fonts resolved
+      // Stays: measure() re-reads the loaded font, which no observer callback
+      // can do — the observer only sees the size change that follows it.
       (this.terminal as unknown as XtermCoreSeam)?._core?._charSizeService?.measure();
       this.fitAddon.fit();
     });
@@ -797,15 +810,8 @@ export class TerminalView {
       this.onRequestCloseCb();
     });
 
-    // Window resize → fit terminal → resize PTY. The nav splitter and the
-    // terminal sidebar resize the terminal without scrolling it, so a
-    // visible ghost suggestion has to be re-anchored to the cursor: fit()
-    // moves the cursor's cell but fires no scroll event.
-    this.resizeHandler = () => {
-      this.fitAddon?.fit();
-      this.ghostText?.reposition();
-    };
-    window.addEventListener("resize", this.resizeHandler);
+    // Window resize, the nav splitter, the terminal sidebar and font changes
+    // all reach fit() through the ResizeObserver installed in initTerminal.
 
     // Prevent Ctrl+W from closing browser tab — must pass through to remote
     this.ctrlWHandler = (e: KeyboardEvent) => {
@@ -1334,8 +1340,9 @@ export class TerminalView {
    *
    * Closed, or undocked into its own window, the sidebar and its resizer stay
    * hidden so the terminal takes the full width — that is what undocking is
-   * for. `refitForPanel` then turns the extra columns into a PTY resize through
-   * fit() → terminal.onResize → ssh_resize, the one path ADR-003 allows.
+   * for. The terminal's ResizeObserver then turns the extra columns into a PTY
+   * resize through fit() → terminal.onResize → ssh_resize, the one path
+   * ADR-003 allows.
    */
   private applyPanelState(state: SidePanelState): void {
     const docked = state.open && !state.undocked;
@@ -1378,14 +1385,6 @@ export class TerminalView {
       if (state.mode === "replay") void this.showReplayPanel();
       else this.updateSidebarPlaceholder();
     }
-
-    // Only a change of occupied width needs a refit: a drag already fits on
-    // every pointer frame, and a snapshot change never moves the pane.
-    const layoutKey = docked ? `open|${state.dockedWidth}` : "closed";
-    if (layoutKey !== this.panelLayoutKey) {
-      this.panelLayoutKey = layoutKey;
-      this.refitForPanel();
-    }
   }
 
   /**
@@ -1398,17 +1397,6 @@ export class TerminalView {
     // A hidden tab reports 0 — clamping against it would collapse the pane.
     if (mainWidth <= 0) return clamped;
     return Math.min(Math.max(DOCKED_WIDTH_MIN, Math.floor(mainWidth * 0.6)), clamped);
-  }
-
-  /** Refit after the pane's width changes; its CSS transition settles later. */
-  private refitForPanel(): void {
-    if (this.sidebarResizing) return; // the drag loop owns fit() while it runs
-    this.fitAddon?.fit();
-    this.ghostText?.reposition();
-    window.setTimeout(() => {
-      this.fitAddon?.fit();
-      this.ghostText?.reposition();
-    }, 250);
   }
 
   private initSidebarResize() {
@@ -1434,17 +1422,13 @@ export class TerminalView {
       resizer.classList.add("active");
       sidebar.classList.add("resizing");
       document.body.classList.add("tv-resizing");
+      // The observer still fits every observed frame so the grid follows the
+      // drag, while this flag keeps onResize from PTY-resizing the remote on
+      // each of them.
       this.sidebarResizing = true;
 
       const onMove = (ev: PointerEvent) => {
         applyWidth(startWidth - (ev.clientX - startX));
-        if (!this.sidebarResizeRaf) {
-          this.sidebarResizeRaf = requestAnimationFrame(() => {
-            this.sidebarResizeRaf = 0;
-            this.fitAddon?.fit();
-            this.ghostText?.reposition();
-          });
-        }
       };
 
       const stop = (ev: PointerEvent) => {
@@ -1455,13 +1439,7 @@ export class TerminalView {
         resizer.removeEventListener("pointermove", onMove);
         resizer.removeEventListener("pointerup", stop);
         resizer.removeEventListener("pointercancel", stop);
-        if (this.sidebarResizeRaf) {
-          cancelAnimationFrame(this.sidebarResizeRaf);
-          this.sidebarResizeRaf = 0;
-        }
         this.sidebarResizing = false;
-        this.fitAddon?.fit();
-        this.ghostText?.reposition();
       };
 
       resizer.addEventListener("pointermove", onMove);
@@ -1478,22 +1456,16 @@ export class TerminalView {
       else if (e.key === "Home") {
         e.preventDefault();
         applyWidth(240);
-        this.fitAddon?.fit();
-        this.ghostText?.reposition();
         return;
       } else if (e.key === "End") {
         e.preventDefault();
         applyWidth(Number.MAX_SAFE_INTEGER);
-        this.fitAddon?.fit();
-        this.ghostText?.reposition();
         return;
       } else {
         return;
       }
       e.preventDefault();
       applyWidth(sidebar.getBoundingClientRect().width + delta);
-      this.fitAddon?.fit();
-      this.ghostText?.reposition();
     });
   }
 
@@ -1777,7 +1749,6 @@ export class TerminalView {
     container?.classList.toggle("timestamps-on", on);
     if (container) container.dataset.tsFormat = format;
     this.timestampGutter?.applyFormat(format);
-    this.fitAddon?.fit();
     this.onControlsChange?.();
   }
 
@@ -1845,8 +1816,21 @@ export class TerminalView {
     this.syncTerminalChrome();
   }
 
+  /** Explicit refit for callers outside this view (tab activation). */
   fit() {
+    this.refit();
+  }
+
+  /**
+   * The one refit path. A hidden tab reports a zero box, and fitting that would
+   * collapse the grid to xterm's minimum and PTY-resize the remote to it, so an
+   * unmeasured container is left alone until it is shown.
+   */
+  private refit(): void {
+    const container = this.$(".tv-terminal");
+    if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
     this.fitAddon?.fit();
+    this.ghostText?.reposition();
   }
 
   focus() {
@@ -1857,16 +1841,15 @@ export class TerminalView {
     this.fontSize = px;
     if (this.terminal) this.terminal.options.fontSize = px;
     this.syncTerminalChrome();
-    this.fitAddon?.fit();
   }
 
-  // Reading Comfort: apply xterm line-height (em) + letter-spacing (px).
+  // Reading Comfort: apply xterm line-height (em) + letter-spacing (px). Both
+  // reach fit() through the screen-box observation.
   syncReadingComfort() {
     if (!this.terminal) return;
     const rc = getReadingComfortState();
     this.terminal.options.lineHeight = rc ? rc.lineHeight : 1;
     this.terminal.options.letterSpacing = rc ? rc.letterSpacing : 0;
-    this.fitAddon?.fit();
   }
 
   // ─── Cleanup ─────────────────────────────────────────────────────
@@ -1883,10 +1866,8 @@ export class TerminalView {
     this.channel.dispose();
     this.outputDecoder.reset();
 
-    if (this.resizeHandler) {
-      window.removeEventListener("resize", this.resizeHandler);
-      this.resizeHandler = null;
-    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     if (this.ctrlWHandler) {
       window.removeEventListener("keydown", this.ctrlWHandler);
       this.ctrlWHandler = null;
@@ -1947,10 +1928,6 @@ export class TerminalView {
     if (this.panelActive) clearSidePanelNetboxHost(this);
     this.panelActive = false;
     this.platformIndex = null;
-    if (this.sidebarResizeRaf) {
-      cancelAnimationFrame(this.sidebarResizeRaf);
-      this.sidebarResizeRaf = 0;
-    }
     document.body.classList.remove("tv-resizing");
 
     if (window.__comndTerminal === this.terminal) {

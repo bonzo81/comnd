@@ -344,6 +344,17 @@ export function install(): void {
     });
   }
 
+  // jsdom lacks ResizeObserver — TerminalView observes its container and the
+  // xterm screen box for refit. A no-op stub keeps construction working; no
+  // unit test measures layout, so nothing is expected to fire.
+  if (typeof globalThis.ResizeObserver !== "function") {
+    globalThis.ResizeObserver = class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+  }
+
   // Web Storage: Node 26 defines these globals itself and leaves
   // `localStorage` undefined unless the process was started with
   // --localstorage-file. Vitest's jsdom environment skips globals that already
