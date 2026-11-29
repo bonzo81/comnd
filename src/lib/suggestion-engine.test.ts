@@ -253,9 +253,20 @@ describe("matchTokens — Junos conditional forms are coupled", () => {
   });
 
   it("does not offer a next hop after discard or reject", () => {
-    expect(matchTokens("set routing-options static route 198.51.100.0/24 discard", staticDiscard)).not.toBeNull();
-    expect(matchTokens("set routing-options static route 198.51.100.0/24 reject", staticReject)).not.toBeNull();
+    const discard = matchTokens("set routing-options static route 198.51.100.0/24 discard", staticDiscard);
+    expect(discard).not.toBeNull();
+    expect(discard!.currentTokenIndex).toBe(4);
+    expect(discard!.currentTokenInput).toBe("discard");
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 discard ", staticDiscard))
+      .toMatchObject({ currentTokenIndex: 4, currentTokenInput: "" });
+    const reject = matchTokens("set routing-options static route 198.51.100.0/24 reject", staticReject);
+    expect(reject).not.toBeNull();
+    expect(reject!.currentTokenIndex).toBe(4);
+    expect(reject!.currentTokenInput).toBe("reject");
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 reject ", staticReject))
+      .toMatchObject({ currentTokenIndex: 4, currentTokenInput: "" });
     expect(matchTokens("set routing-options static route 198.51.100.0/24 discard", staticReject)).toBeNull();
+    expect(matchTokens("set routing-options static route 198.51.100.0/24 reject", staticNextHop)).toBeNull();
   });
 
   it("matches the unfiltered table and rejects a bare VLAN name", () => {
