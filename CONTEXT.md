@@ -75,6 +75,16 @@ terms; keep them current as concepts crystallize.
   is what makes the command layer's wiring — read order, guards, lock order —
   reachable from a `#[test]`.
 
+## Archive
+
+- **Archive** — the backup/restore/merge module (`src-tauri/src/archive/`): a
+  zip of the data dir (`hosts.json`, `groups.json`, `config.json`,
+  `known_hosts.json`, `knowledge-base/`; never `logs/`). Export writes the zip,
+  import extracts to a temp dir, validates it, backs up the live data, then
+  replaces it, and merge is the two-phase flow — `scan_merge` reports conflicts,
+  `apply_merge` resolves them. Its four Tauri commands are the only entry
+  points. Not a `paths` concern: `paths` owns directories and writes only.
+
 ## Rust command layer
 
 - **Command adapter** — a `#[tauri::command]` that is a three-line delegate

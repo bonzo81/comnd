@@ -141,6 +141,8 @@ src-tauri/              # Rust backend
     replay.rs           # Command Replay storage + its own command handlers
     session_log.rs      # Session logging
     transcript.rs       # Terminal output seam: session log + ssh-output fan-out
+    archive/            # Backup/restore/merge (mod shared types + file helpers,
+                        #   export, import, merge, commands)
     paths/              # Data/log directory resolution (mod + commands)
     fixtures.rs         # Crate-level #[cfg(test)] fixtures: temp dir guard + builders
     test_server.rs      # Mock SSH server for testing
