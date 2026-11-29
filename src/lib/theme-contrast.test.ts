@@ -352,6 +352,12 @@ describe("badge and note contrast (issue #114)", () => {
         expect(contrast(tokenColor(theme, "--color-badge-nxos"), base())).toBeGreaterThanOrEqual(TEXT_MIN);
       });
 
+      it(`${theme} · Junos badge on ${surface.name} reaches 4.5:1`, () => {
+        expect(contrast(tokenColor(theme, "--color-badge-junos"), base())).toBeGreaterThanOrEqual(
+          TEXT_MIN,
+        );
+      });
+
       it(`${theme} · KB override note border on ${surface.name} reaches 3:1`, () => {
         const painted = composite(tokenColor(theme, "--color-accent-custom"), base());
         expect(contrast(painted, base())).toBeGreaterThanOrEqual(NON_TEXT_MIN);

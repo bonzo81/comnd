@@ -1,0 +1,447 @@
+commands:
+  - name: show version
+    syntax: "show version [brief | detail]"
+    tokens:
+      - lit: show version
+      - choice: [brief, detail]
+        optional: true
+      - pipe: true
+        filters:
+          - lit: match
+            var: regex
+            type: free
+          - lit: except
+            var: regex
+            type: free
+          - lit: count
+          - lit: no-more
+        optional: true
+        repeatable: true
+    description: |
+      Displays the Junos OS release, the hardware model and how long the
+      device has been up.
+
+      Use 'brief' for a one-line summary, or 'detail' for the component
+      breakdown. The release number is what the OS Version field on the host
+      is compared against.
+    category: operational
+    mode: operational
+    aliases:
+      - sh ver
+    examples:
+      - command: show version
+        description: Release, model and uptime
+      - command: show version brief
+        description: One-line summary
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - inventory
+
+  - name: show chassis hardware
+    syntax: "show chassis hardware [detail | extensive]"
+    tokens:
+      - lit: show chassis hardware
+      - choice: [detail, extensive]
+        optional: true
+    description: |
+      Lists the field-replaceable units the device detected: chassis, routing
+      engines, line cards, power supplies and fans, with serial numbers.
+
+      'detail' adds part numbers. 'extensive' adds the full inventory of
+      sub-assemblies and is noticeably slower on a large chassis.
+    category: operational
+    mode: operational
+    aliases:
+      - sh chassis hardware
+    examples:
+      - command: show chassis hardware
+        description: Inventory summary
+      - command: show chassis hardware detail
+        description: Include part numbers
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - inventory
+      - hardware
+      - maintenance
+
+  - name: show chassis routing-engine
+    syntax: "show chassis routing-engine"
+    tokens:
+      - lit: show chassis routing-engine
+    description: |
+      Shows the state, temperature, memory and CPU load of each Routing Engine.
+      Use it to confirm mastership on a dual-RE chassis.
+    category: operational
+    mode: operational
+    aliases:
+      - sh chassis routing-engine
+    examples:
+      - command: show chassis routing-engine
+        description: Routing Engine state and load
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - hardware
+      - health
+      - troubleshooting
+
+  - name: show configuration
+    syntax: "show configuration [| display set | match <regex> | except <regex> | count]"
+    tokens:
+      - lit: show configuration
+      - pipe: true
+        filters:
+          - lit: display set
+          - lit: match
+            var: regex
+            type: free
+          - lit: except
+            var: regex
+            type: free
+          - lit: count
+          - lit: no-more
+        optional: true
+        repeatable: true
+    description: |
+      Displays the committed configuration in hierarchical form.
+
+      '| display set' flattens it into the 'set ...' lines a Junos device
+      accepts, which is the form to copy into change records. '| match' and
+      '| except' filter by regular expression, '| count' totals the lines, and
+      '| no-more' suppresses the pager.
+    category: operational
+    mode: operational
+    aliases:
+      - sh conf
+    examples:
+      - command: show configuration
+        description: Committed configuration, hierarchical
+      - command: show configuration | display set | match interfaces
+        description: Interface stanzas as set commands
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - troubleshooting
+
+  - name: configure
+    syntax: "configure [exclusive | private]"
+    tokens:
+      - lit: configure
+      - choice: [exclusive, private]
+        optional: true
+        descriptions:
+          exclusive: Lock the candidate configuration while you edit
+          private: Edit a private copy of the configuration
+    description: |
+      Enters configuration mode: the prompt changes from '>' to '#' and the
+      '[edit]' banner shows where in the hierarchy you are.
+
+      Nothing you type here reaches the running configuration until 'commit'
+      runs. 'exclusive' locks out other editors; 'private' gives you your own
+      candidate that is merged on commit.
+    category: operational
+    mode: operational
+    aliases:
+      - conf
+    examples:
+      - command: configure
+        description: Enter configuration mode
+      - command: configure exclusive
+        description: Enter with an exclusive lock
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - system
+
+  - name: ping
+    syntax: "ping <host> [count <number>] [source <address>] [rapid | no-resolve]"
+    tokens:
+      - lit: ping
+      - var: host
+        type: free
+        description: Hostname or address to reach
+      - lit: count
+        optional: true
+      - var: count
+        type: numeric
+        min: 1
+        max: 1000000
+        optional: true
+        description: Number of probes to send
+      - lit: source
+        optional: true
+      - var: source-address
+        type: free
+        optional: true
+        description: Source address to send from
+      - choice: [rapid, no-resolve]
+        optional: true
+    description: |
+      Sends ICMP echo requests from the Routing Engine to the target and
+      reports round-trip time and loss.
+
+      'rapid' sends probes back to back. 'no-resolve' skips reverse DNS, so a
+      reply without a PTR record does not wait on a resolver.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: ping 192.0.2.1
+        description: Default five probes
+      - command: ping 192.0.2.1 count 20 rapid
+        description: Fast burst of twenty probes
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - troubleshooting
+      - reachability
+
+  - name: traceroute
+    syntax: "traceroute <host> [no-resolve] [as-number-lookup] [ttl <number>]"
+    tokens:
+      - lit: traceroute
+      - var: host
+        type: free
+        description: Hostname or address to trace
+      - choice: [no-resolve, as-number-lookup]
+        optional: true
+        descriptions:
+          no-resolve: Skip reverse DNS on each hop
+          as-number-lookup: Resolve each hop to an AS number
+      - lit: ttl
+        optional: true
+      - var: ttl
+        type: numeric
+        min: 1
+        max: 255
+        optional: true
+        description: Maximum hop count
+    description: |
+      Traces the path to the target one TTL at a time, from the Routing Engine.
+
+      'as-number-lookup' adds the origin AS of each hop, which is a fast way to
+      spot where traffic leaves your own network.
+    category: operational
+    mode: operational
+    aliases:
+      - tr
+    examples:
+      - command: traceroute 192.0.2.1
+        description: Trace the path
+      - command: traceroute 192.0.2.1 no-resolve
+        description: Skip reverse DNS at each hop
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - troubleshooting
+      - reachability
+
+  - name: request system reboot
+    syntax: "request system reboot [at <time> | in <minutes>] [message <text>]"
+    tokens:
+      - lit: request system reboot
+      - lit: at
+        optional: true
+      - var: time
+        type: free
+        optional: true
+        description: Absolute time, e.g. 02:00
+      - lit: in
+        optional: true
+      - var: minutes
+        type: numeric
+        min: 1
+        max: 1440
+        optional: true
+        description: Delay in minutes
+      - lit: message
+        optional: true
+      - var: text
+        type: free
+        optional: true
+        description: Message shown to logged-in users
+    description: |
+      Restarts the device.
+
+      The device asks for confirmation before it reboots, and an unsaved
+      candidate configuration is discarded. Schedule a reboot with 'at' or
+      'in' so maintenance windows are visible to everyone logged in.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: request system reboot
+        description: Immediate reboot, after confirmation
+      - command: request system reboot in 30 message "Upgrade window"
+        description: Reboot in 30 minutes with a notice
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - maintenance
+      - system
+
+  - name: request system halt
+    syntax: "request system halt [message <text>]"
+    tokens:
+      - lit: request system halt
+      - lit: message
+        optional: true
+      - var: text
+        type: free
+        optional: true
+        description: Message shown to logged-in users
+    description: |
+      Stops the device without restarting it. Power must be cycled to bring it
+      back.
+
+      Prefer 'request system halt' over pulling power: it flushes the disks
+      first. The console prints a 'System halted' line when it is safe to turn
+      the device off.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: request system halt
+        description: Halt the device
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - maintenance
+      - system
+
+  - name: request system storage cleanup
+    syntax: "request system storage cleanup [dry-run]"
+    tokens:
+      - lit: request system storage cleanup
+      - lit: dry-run
+        optional: true
+    description: |
+      Deletes temporary files, old logs and crash dumps to free space on the
+      internal flash.
+
+      'dry-run' lists what would be removed without removing it, which is the
+      safe first step on a device whose disk is nearly full.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: request system storage cleanup dry-run
+        description: List what would be deleted
+      - command: request system storage cleanup
+        description: Reclaim the space now
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - maintenance
+      - storage
+
+  - name: file list
+    syntax: "file list <path>"
+    tokens:
+      - lit: file list
+      - var: path
+        type: free
+        description: Directory or file pattern, e.g. /var/log
+    description: |
+      Lists files on the device without dropping to the shell, so it works
+      through the same access checks as the rest of the CLI.
+
+      Paths accept shell-style wildcards, e.g. '/var/log/*.log'.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: file list /var/log
+        description: List the log directory
+      - command: file list /config/*.conf
+        description: List saved configurations
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - filesystem
+      - troubleshooting
+
+  - name: file show
+    syntax: "file show <path>"
+    tokens:
+      - lit: file show
+      - var: path
+        type: free
+        description: File to print
+    description: |
+      Prints a file from the device's filesystem to the terminal.
+
+      Use it for a saved configuration or a rotated log when you do not want to
+      open a shell session.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: file show /var/log/messages
+        description: Print a log file
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - filesystem
+      - troubleshooting
+
+  - name: start shell
+    syntax: "start shell [user <username>]"
+    tokens:
+      - lit: start shell
+      - lit: user
+        optional: true
+      - var: username
+        type: free
+        optional: true
+        description: User whose shell to start
+    description: |
+      Leaves the Junos CLI for the underlying FreeBSD shell.
+
+      The prompt changes to 'user@host%'. Use 'cli' to return. Root access is
+      refused for most logins, so this normally drops to the logged-in user's
+      own shell.
+    category: operational
+    mode: operational
+    aliases: []
+    examples:
+      - command: start shell
+        description: Drop to the shell as the logged-in user
+      - command: start shell user root
+        description: Root shell, if the login is permitted to
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - system

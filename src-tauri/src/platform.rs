@@ -10,7 +10,13 @@ use crate::state::AppState;
 
 /// Hardcoded fallback for unit tests that don't have a KB directory to scan.
 #[cfg(test)]
-pub const BUILTIN_PLATFORMS: &[&str] = &["linux-bash", "cisco-iosxe", "cisco-nxos", "f5-tmos"];
+pub const BUILTIN_PLATFORMS: &[&str] = &[
+    "linux-bash",
+    "cisco-iosxe",
+    "cisco-nxos",
+    "juniper-junos",
+    "f5-tmos",
+];
 
 #[derive(Debug)]
 pub struct PlatformRegistry {
@@ -51,7 +57,7 @@ impl PlatformRegistry {
         *self = Self::scan(&self.bundled_kb, self.user_kb.clone());
     }
 
-    /// Test-only: the four bundled platforms without a disk scan.
+    /// Test-only: the five bundled platforms without a disk scan.
     #[cfg(test)]
     pub fn builtin() -> Self {
         Self {
@@ -156,13 +162,20 @@ mod tests {
     }
 
     #[test]
-    fn builtin_has_four() {
+    fn builtin_has_five() {
         let reg = PlatformRegistry::builtin();
         assert_eq!(
             reg.all(),
-            vec!["cisco-iosxe", "cisco-nxos", "f5-tmos", "linux-bash"]
+            vec![
+                "cisco-iosxe",
+                "cisco-nxos",
+                "f5-tmos",
+                "juniper-junos",
+                "linux-bash"
+            ]
         );
         assert!(reg.is_valid("cisco-nxos"));
+        assert!(reg.is_valid("juniper-junos"));
         assert!(!reg.is_valid("unknown"));
     }
 }

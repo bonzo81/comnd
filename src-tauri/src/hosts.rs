@@ -806,10 +806,10 @@ mod tests {
     #[test]
     fn test_validate_host_rejects_invalid_platform() {
         let mut host = mk_host("R1", "10.0.0.1");
-        host.platform = "juniper-junos".to_string();
+        host.platform = "arista-eos".to_string();
         let err = validate_host(&host, &PlatformRegistry::builtin()).unwrap_err();
         assert!(err.contains("not valid"));
-        assert!(err.contains("juniper-junos"));
+        assert!(err.contains("arista-eos"));
     }
 
     #[test]

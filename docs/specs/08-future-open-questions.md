@@ -10,7 +10,7 @@
 | AI suggestion layer | Optional LLM enhancement, user-enabled |
 | KB community updates | Pull platform updates from a hosted registry |
 | Jump host / bastion support | SSH proxy/jump configuration |
-| Additional platforms | Junos, PAN-OS, Aruba AOS, EOS, etc. |
+| Additional platforms | PAN-OS, Aruba AOS, EOS, etc. |
 | Session recording | Audit log of commands run |
 | Themes  | Light/dark/custom terminal themes |
 | Plugin system | Third-party KB extensions |
@@ -62,4 +62,5 @@
 | 2026-08-28 | LibreNMS host source deferred (design hook only) | Same shape as NetBox (config map entry, `librenms-cache.json`, `comnd_source_librenms_*` keyring keys, own platform table); build after NetBox proves the pattern |
 | 2026-11-18 | Dropdown translucency set by blur radius, not alpha | Over the dark terminal the composited panel tone is 43.3 at 35-100% alpha, because the blurred backdrop averages to the elevated surface's luminance. Only the texture changes, so a 4px blur carries the effect (ADR-023) |
 | 2026-11-27 | Device status lives on the session tab; the terminal toolbar and status bar collapse into one controls menu | Removes two permanent horizontal bands from the terminal view. Host, platform, mode and connection state stay one hover or focus away, and a hidden `role="status"` region keeps connection announcements (issue #231) |
+| 2026-11-29 | Junos OS ships as a fifth bundled KB platform | Configuration changes are authored as explicit `set ...` and `delete ...` entries, so Junos declares no `negation_prefix` and the schema and engine are unchanged. Plan: `docs/plans/069-plan-junos-knowledge-base.md` |
 

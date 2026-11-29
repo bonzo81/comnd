@@ -1,0 +1,270 @@
+commands:
+  - name: show security policies
+    syntax: "show security policies [from-zone <zone> to-zone <zone>]"
+    tokens:
+      - lit: show security policies
+      - lit: from-zone
+        optional: true
+      - var: from-zone
+        type: enumerable
+        source: device
+        optional: true
+        description: Source zone
+      - lit: to-zone
+        optional: true
+      - var: to-zone
+        type: enumerable
+        source: device
+        optional: true
+        description: Destination zone
+    description: |
+      Lists the security policies on an SRX: zone pair, policy name, match
+      conditions and action.
+
+      Policies are evaluated top down, first match wins. The default policy
+      denies, so traffic that shows no session usually has no matching permit.
+    category: security
+    mode: operational
+    aliases:
+      - sh security policies
+    examples:
+      - command: show security policies
+        description: Every policy
+      - command: show security policies from-zone trust to-zone untrust
+        description: One zone pair only
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+
+  - name: show security flow session
+    syntax: "show security flow session [summary] [extensive]"
+    tokens:
+      - lit: show security flow session
+      - choice: [summary, extensive]
+        optional: true
+        descriptions:
+          summary: One line per session
+          extensive: Add byte counts and flags
+    description: |
+      Shows the sessions the flow module is tracking.
+
+      This is the proof that a policy is matching: a flow exists while traffic
+      passes. If the policy permits but no session appears, the packet is
+      failing a screen or the route back is missing.
+    category: security
+    mode: operational
+    aliases:
+      - sh security flow session
+    examples:
+      - command: show security flow session
+        description: Active sessions
+      - command: show security flow session summary
+        description: Session counts per protocol
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+      - troubleshooting
+
+  - name: show security ike sa
+    syntax: "show security ike sa [detail]"
+    tokens:
+      - lit: show security ike sa
+      - lit: detail
+        optional: true
+    description: |
+      Lists IKE phase 1 security associations with their state and exchange
+      type.
+
+      An SA that stays 'Matured' or flaps points at a proposal mismatch or a
+      NAT device in the path rather than the policy itself.
+    category: security
+    mode: operational
+    aliases:
+      - sh security ike sa
+    examples:
+      - command: show security ike sa
+        description: Phase 1 states
+      - command: show security ike sa detail
+        description: Add proposals and lifetimes
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - ipsec
+      - troubleshooting
+
+  - name: show security ipsec sa
+    syntax: "show security ipsec sa [detail]"
+    tokens:
+      - lit: show security ipsec sa
+      - lit: detail
+        optional: true
+    description: |
+      Lists IPsec phase 2 security associations and the traffic they carry.
+
+      'detail' shows the counters per SA, which is how you tell a tunnel that is
+      up but not carrying traffic from one that is carrying it in one
+      direction only.
+    category: security
+    mode: operational
+    aliases:
+      - sh security ipsec sa
+    examples:
+      - command: show security ipsec sa
+        description: Phase 2 states
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - ipsec
+      - troubleshooting
+
+  - name: show firewall filter
+    syntax: "show firewall filter <name>"
+    tokens:
+      - lit: show firewall filter
+      - var: name
+        type: enumerable
+        source: device
+        description: Filter name
+    description: |
+      Shows a stateless filter's counters per term.
+
+      Counters are the fastest way to confirm which term a packet is matching,
+      and on a policer term, how much traffic it has dropped.
+    category: security
+    mode: operational
+    aliases:
+      - sh firewall filter
+    examples:
+      - command: show firewall filter PROTECT-RE
+        description: Counters for each term
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - firewall
+      - counters
+
+  - name: set security zones interfaces
+    syntax: "set security zones security-zone <zone> interfaces <interface>"
+    tokens:
+      - lit: set
+      - lit: security zones security-zone
+      - var: zone
+        type: free
+        description: Zone name, e.g. trust
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface to place in the zone
+    description: |
+      Assigns an interface to a security zone.
+
+      Every interface that carries traffic through an SRX must belong to exactly
+      one zone. A zone with no interfaces has no traffic, so a policy that looks
+      correct can still match nothing.
+    category: security
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set security zones security-zone trust interfaces ge-0/0/0.0
+        description: Put a port in the trust zone
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - configuration
+      - zones
+
+  - name: set security policies match
+    syntax: "set security policies from-zone <zone> to-zone <zone> policy <name> match source-address <address>"
+    tokens:
+      - lit: set
+      - lit: security policies from-zone
+      - var: from-zone
+        type: free
+        description: Source zone
+      - lit: to-zone
+      - var: to-zone
+        type: free
+        description: Destination zone
+      - lit: policy
+      - var: policy-name
+        type: free
+        description: Policy name
+      - lit: match source-address
+      - var: source-address
+        type: free
+        description: Source address or address-set
+    description: |
+      Sets the source-address match condition of a policy.
+
+      The zone pair and policy name must already exist or are created by this
+      command. Add 'match destination-address', 'match application' and
+      'then permit' to complete the policy.
+    category: security
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set security policies from-zone trust to-zone untrust policy INTERNET match source-address any
+        description: Match any source
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - configuration
+      - policies
+
+  - name: set firewall filter then accept
+    syntax: "set firewall family inet filter <name> term <term> then accept"
+    tokens:
+      - lit: set
+      - lit: firewall family inet filter
+      - var: filter-name
+        type: free
+        description: Filter name
+      - lit: term
+      - var: term-name
+        type: free
+        description: Term name
+      - lit: then accept
+    description: |
+      Adds a term to a stateless filter with an accept action.
+
+      Terms are evaluated in order, so the term's position matters. An
+      implicit deny sits at the end of every filter, which means a filter that
+      accepts nothing drops everything applied to it.
+    category: security
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set firewall family inet filter PROTECT-RE term SSH then accept
+        description: Accept a term
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - security
+      - configuration
+      - firewall

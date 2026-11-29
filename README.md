@@ -2,7 +2,7 @@
 
 Comnd ("command") is a multi-platform desktop SSH client for network engineers.
 
-- **Knowledge base**: commands for Linux bash, Cisco IOS-XE, Cisco NX-OS and F5 TMOS, with syntax, parameters and examples. Shipped with the app and yours to extend.
+- **Knowledge base**: commands for Linux bash, Cisco IOS-XE, Cisco NX-OS, Juniper Junos OS and F5 TMOS, with syntax, parameters and examples. Shipped with the app and yours to extend.
 - **Command suggestions**: ghost text as you type and a dropdown of every match, based on the device platform, CLI mode and software version.
 - **Command Replay**: save the commands you run often, with named variables, and send them again from the side panel.
 - **Terminal and sessions**: a normal SSH terminal with tabs, coloured output, session logs and a side panel.
@@ -24,7 +24,7 @@ Comnd ("command") is a multi-platform desktop SSH client for network engineers.
 
 The command data ships with the app, and it is yours to extend.
 
-- Browse and search built-in commands for Linux bash, Cisco IOS-XE, Cisco NX-OS and F5 TMOS.
+- Browse and search built-in commands for Linux bash, Cisco IOS-XE, Cisco NX-OS, Juniper Junos OS and F5 TMOS.
 - Add your own commands in YAML, or import them from vendor documentation with an LLM that you configure.
 - Edit or disable entries without touching the built-in data.
 - No AI service is used for suggestions. Your commands stay local.
@@ -33,7 +33,7 @@ The command data ships with the app, and it is yours to extend.
 
 Comnd show you suggestion baed on the host OS while you type.
 
-- Matches on platform, CLI mode (`enable`/`config` on Cisco, `tmsh`/bash on F5) and software version.
+- Matches on platform, CLI mode (`enable`/`config` on Cisco, `tmsh`/bash on F5, `operational`/`configuration`/`shell` on Junos) and software version.
 - Ghost text completes inline as you type. Press **Tab** to accept it.
 - **Ctrl+Space** opens a dropdown of every match.
 - The side panel shows the full syntax, parameters and examples for the highlighted command.

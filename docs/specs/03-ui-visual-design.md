@@ -26,8 +26,9 @@ Style reference: Linear-inspired neutral slate surfaces, single green accent, su
 | Success / connected | `--color-success` | `#22C55E` | Same as accent |
 | Muted metadata | `--color-text-secondary` | `#94A3B8` | Version, mode, tags in sidebar |
 | NX-OS badge | `--color-badge-nxos` | `#38BDF8` | Platform badge differentiation |
+| Junos badge | `--color-badge-junos` | `#A3E635` | Platform badge differentiation |
 
-Platform tints: each platform subtly tints the session tab bar via `--color-chrome-tint` (IOS-XE green, NX-OS sky, TMOS amber, Bash green-dim). Purely ambient — never competes with content.
+Platform tints: each platform subtly tints the session tab bar via `--color-chrome-tint` (IOS-XE green, NX-OS sky, Junos lime, TMOS amber, Bash green-dim). Purely ambient — never competes with content.
 
 * **Light palette (shipped, theme-aware via `[data-theme="light"]`):**
 

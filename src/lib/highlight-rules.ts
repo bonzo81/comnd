@@ -10,7 +10,7 @@
  * which correctly matches Cisco output like `GigabitEthernet0/0/0(is up)`).
  *
  * Platform keys match knowledge-base/ directory names exactly:
- * "cisco-iosxe", "cisco-nxos", "f5-tmos", "linux-bash".
+ * "cisco-iosxe", "cisco-nxos", "juniper-junos", "f5-tmos", "linux-bash".
  */
 
 import { AnsiColor } from "./highlight-palette";
@@ -200,9 +200,41 @@ const F5_RULES: HighlightRule[] = [
   { pattern: /(?:^|\s)(\/(?:usr\/)?(?:local\/)?(?:config|var)\/[a-zA-Z0-9._/-]+)/, color: "blue", priority: 10 },
 ];
 
+const JUNOS_RULES: HighlightRule[] = [
+  // `##` comment lines in `show configuration | display set` output → blue
+  { pattern: /^##.*$/, color: "blue", priority: 5 },
+
+  // `[edit interfaces]` configuration context banners → magenta
+  { pattern: /^\[edit[^\]]*\]$/, color: "magenta", priority: 8 },
+
+  // `inactive:` statement prefix → red (the statement is configured but off)
+  { pattern: /^inactive:/, color: "red", priority: 9 },
+
+  // `set ...` / `delete ...` line heads → magenta
+  { pattern: /^(?:set|delete)\s/i, color: "magenta", priority: 6 },
+
+  // Junos interface names (ge-0/0/0, xe-1/2/3.0, ae0, irb.100, lo0, em0)
+  {
+    pattern: new RegExp(
+      `${L}(?:ge|xe|et|fe|so|ae|irb|lo|em|fxp|reth)[-.]?[0-9]+(?:[/.][0-9]+)*${R}`,
+      gi,
+    ),
+    color: "yellow",
+    priority: 7,
+  },
+
+  // Commit outcomes → green (the only unambiguous Junos success lines)
+  {
+    pattern: new RegExp(`${L}(?:commit complete|configuration check succeeds)${R}`, gi),
+    color: "green",
+    priority: 16,
+  },
+];
+
 export const HIGHLIGHT_RULES: Record<string, HighlightRule[]> = {
   "cisco-iosxe": [...CISCO_RULES, ...COMMON_RULES],
   "cisco-nxos": [...CISCO_RULES, ...COMMON_RULES],
+  "juniper-junos": [...JUNOS_RULES, ...COMMON_RULES],
   "f5-tmos": [...F5_RULES, ...COMMON_RULES],
   "linux-bash": [...LINUX_RULES, ...COMMON_RULES],
 };

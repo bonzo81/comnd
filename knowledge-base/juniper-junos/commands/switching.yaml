@@ -1,0 +1,258 @@
+commands:
+  - name: show ethernet-switching table
+    syntax: "show ethernet-switching table [<vlan>] [brief | detail]"
+    tokens:
+      - lit: show ethernet-switching table
+      - var: vlan
+        type: free
+        optional: true
+        description: VLAN name to scope the table
+      - choice: [brief, detail, extensive]
+        optional: true
+    description: |
+      Shows the MAC address table: MAC, VLAN, learned interface and entry type
+      (dynamic, static or persistent).
+
+      A MAC that moves between ports repeatedly is a loop. A MAC missing from
+      this table means the switch has not learned it, so check the VLAN
+      membership of the port first.
+    category: switching
+    mode: operational
+    aliases:
+      - sh ethernet-switching table
+    examples:
+      - command: show ethernet-switching table
+        description: Every learned MAC
+      - command: show ethernet-switching table detail
+        description: Add entry flags and age
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - layer2
+      - troubleshooting
+
+  - name: show vlans
+    syntax: "show vlans [<vlan>] [detail]"
+    tokens:
+      - lit: show vlans
+      - var: vlan
+        type: free
+        optional: true
+        description: VLAN name
+      - lit: detail
+        optional: true
+    description: |
+      Lists configured VLANs with their ID and the interfaces that carry them.
+
+      'detail' adds the member ports and the interfaces that route the VLAN.
+      On an ELS switch, VLAN membership on a port is set through the
+      ethernet-switching family, not on the VLAN itself.
+    category: switching
+    mode: operational
+    aliases:
+      - sh vlans
+    examples:
+      - command: show vlans
+        description: VLAN names, IDs and tagged interfaces
+      - command: show vlans detail
+        description: Add members and routing interfaces
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - vlan
+
+  - name: show spanning-tree bridge
+    syntax: "show spanning-tree bridge"
+    tokens:
+      - lit: show spanning-tree bridge
+    description: |
+      Shows the spanning-tree bridge parameters: protocol, bridge ID, root ID,
+      root path cost and timers.
+
+      If this switch is not the root and you expected it to be, check the
+      priority before anything else.
+    category: switching
+    mode: operational
+    aliases:
+      - sh spanning-tree bridge
+    examples:
+      - command: show spanning-tree bridge
+        description: Bridge and root identifiers
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - spanning-tree
+
+  - name: show spanning-tree interface
+    syntax: "show spanning-tree interface [<interface>]"
+    tokens:
+      - lit: show spanning-tree interface
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Interface name, e.g. ge-0/0/1
+    description: |
+      Shows the spanning-tree role and state per port.
+
+      A port stuck in 'Discarding' that should be forwarding is blocked by a
+      loop somewhere upstream, not by its own configuration.
+    category: switching
+    mode: operational
+    aliases:
+      - sh spanning-tree int
+    examples:
+      - command: show spanning-tree interface
+        description: Role and state for every port
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - spanning-tree
+      - troubleshooting
+
+  - name: show lacp interfaces
+    syntax: "show lacp interfaces [<interface>]"
+    tokens:
+      - lit: show lacp interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Aggregated Ethernet interface, e.g. ae0
+    description: |
+      Shows LACP state for each member link of an aggregated interface.
+
+      A member must be 'Active' and 'Collecting distributing'. A link showing
+      'Defaulted' is not receiving LACP PDUs, which is usually a mismatch
+      between active and passive modes at the two ends.
+    category: switching
+    mode: operational
+    aliases:
+      - sh lacp int
+    examples:
+      - command: show lacp interfaces ae0
+        description: LACP state for one LAG
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - lacp
+      - troubleshooting
+
+  - name: set vlans vlan-id
+    syntax: "set vlans <name> vlan-id <id>"
+    tokens:
+      - lit: set
+      - lit: vlans
+      - var: name
+        type: free
+        description: VLAN name
+      - lit: vlan-id
+      - var: vlan-id
+        type: numeric
+        min: 1
+        max: 4094
+        description: IEEE 802.1Q VLAN identifier
+    description: |
+      Creates a VLAN in the candidate configuration and assigns its 802.1Q ID.
+
+      The name is local to the device; the ID is what appears on the wire. Use
+      'vlan-id-list' instead when a range of IDs shares one name.
+    category: switching
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set vlans users vlan-id 100
+        description: Create VLAN 'users' as ID 100
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - configuration
+      - vlan
+
+  - name: set interfaces ethernet-switching vlan members
+    syntax: "set interfaces <interface> unit <unit> family ethernet-switching vlan members <vlan>"
+    tokens:
+      - lit: set
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/1
+      - lit: unit
+      - var: unit
+        type: numeric
+        min: 0
+        max: 16385
+        description: Logical unit number
+      - lit: family ethernet-switching vlan members
+      - var: vlan
+        type: free
+        description: VLAN name or ID
+    description: |
+      Puts a switch port into a VLAN.
+
+      The port must be in family ethernet-switching, not family inet: a port is
+      either switched or routed. Untagged traffic takes the members configured
+      here; tag additional VLANs on the same port with the same statement.
+    category: switching
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members users
+        description: Put an access port into one VLAN
+      - command: set interfaces ge-0/0/2 unit 0 family ethernet-switching vlan members trunk-vlans
+        description: Add a trunk port's VLAN
+    versions:
+      introduced: "13.2"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - configuration
+      - vlan
+
+  - name: delete vlans
+    syntax: "delete vlans <name>"
+    tokens:
+      - lit: delete
+      - lit: vlans
+      - var: name
+        type: free
+        description: VLAN name to remove
+    description: |
+      Removes a VLAN from the candidate configuration.
+
+      Deleting the VLAN also removes its member assignments. Commit to apply,
+      and check for ports left with no VLAN first.
+    category: switching
+    mode: configuration
+    aliases: []
+    examples:
+      - command: delete vlans users
+        description: Remove the VLAN and its assignments
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - switching
+      - configuration
+      - vlan

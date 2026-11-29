@@ -48,7 +48,7 @@ const COLLAPSED = "\u25b8";
 
 const CONNECTED_TEXT = "Connected \u2014 NetBox API 4.15.0, 6 devices";
 const SYNC_OK_TOAST =
-  "Synced 5 devices \u00b7 1 without primary IP \u00b7 1 skipped (unknown platform juniper-junos)";
+  "Synced 5 devices \u00b7 1 without primary IP";
 const SYNC_REFRESH_TOAST = "Synced 3 devices";
 
 const PROBE_PATH = "/api/dcim/devices/?limit=1&exclude=config_context";
@@ -395,38 +395,39 @@ const tests = [
     async run(browser, dataDir) {
       await configureSource(browser);
       const toast = await syncAndWait(browser, /^Synced 5 devices/);
-      assert.equal(toast, SYNC_OK_TOAST, "the sync summary must report both skip reasons");
+      assert.equal(toast, SYNC_OK_TOAST, "the sync summary must report the device count and the counted skip");
 
-      await waitForDeviceRows(browser, 4);
+      await waitForDeviceRows(browser, 5);
       const rows = await deviceRows(browser);
-      assert.deepEqual(rows.map((row) => row.id), [101, 102, 103, 106]);
+      assert.deepEqual(rows.map((row) => row.id), [101, 102, 103, 105, 106]);
       assert.deepEqual(
         rows.map((row) => row.meta),
         [
           "10.10.0.1 \u00b7 dc1 / rack-1 \u00b7 active",
           "10.10.0.2 \u00b7 dc1 / rack-2 \u00b7 active",
           "10.20.0.1 \u00b7 dc2 \u00b7 active",
+          "10.30.0.5 \u00b7 dc2 \u00b7 active",
           "10.40.0.9",
         ],
       );
       assert.ok(rows.every((row) => row.enabled), "newly synced devices are enabled by default");
       assert.match(
         await text(browser, "#netbox-status-line"),
-        /^4 devices cached \(4 enabled\) \u00b7 last synced /,
+        /^5 devices cached \(5 enabled\) \u00b7 last synced /,
       );
 
-      const cache = await waitForCache(dataDir, (value) => value.devices?.length === 4, "four devices");
+      const cache = await waitForCache(dataDir, (value) => value.devices?.length === 5, "five devices");
       assert.equal(cache.version, 2);
-      assert.deepEqual(cache.devices.map((device) => device.netbox_id), [101, 102, 103, 106]);
+      assert.deepEqual(cache.devices.map((device) => device.netbox_id), [101, 102, 103, 105, 106]);
       assert.deepEqual(
         cache.devices.map((device) => device.address),
-        ["10.10.0.1", "10.10.0.2", "10.20.0.1", "10.40.0.9"],
+        ["10.10.0.1", "10.10.0.2", "10.20.0.1", "10.30.0.5", "10.40.0.9"],
       );
       assert.deepEqual(cache.sync_report, {
         fetched: 5,
         no_primary_ip: 1,
-        skipped_platform: 1,
-        unmatched_platforms: ["juniper-junos"],
+        skipped_platform: 0,
+        unmatched_platforms: [],
       });
       assert.deepEqual(cache.geo.regions.map((node) => node.slug), ["emea"]);
       assert.deepEqual(cache.geo.sites.map((node) => node.slug), ["dc1", "dc2"]);
@@ -449,13 +450,14 @@ const tests = [
       // Devices nest under their location, else site, else the NetBox root.
       assert.deepEqual(
         await hostRowIds(browser),
-        ["netbox:101", "netbox:102", "netbox:103", "netbox:106"],
+        ["netbox:101", "netbox:102", "netbox:103", "netbox:105", "netbox:106"],
         "host rows must appear once each, in tree order",
       );
       const hosts = await hostById(browser);
       assert.equal(hosts.get("netbox:101").group_id, "__netbox__:loc:rack-1");
       assert.equal(hosts.get("netbox:102").group_id, "__netbox__:loc:rack-2");
       assert.equal(hosts.get("netbox:103").group_id, "__netbox__:site:dc2");
+      assert.equal(hosts.get("netbox:105").group_id, "__netbox__:site:dc2");
       assert.equal(hosts.get("netbox:106").group_id, "__netbox__");
       assert.equal(hosts.get("netbox:101").hostname, "10.10.0.1", "the CIDR suffix must be stripped");
       assert.equal(hosts.get("netbox:101").source, "netbox");
@@ -476,7 +478,7 @@ const tests = [
       const local = await invoke(browser, "save_host", { host: LOCAL_HOST });
 
       assert.equal(await syncAndWait(browser, /^Synced 5 devices/), SYNC_OK_TOAST);
-      await waitForDeviceRows(browser, 4);
+      await waitForDeviceRows(browser, 5);
 
       // User-owned state on a synced device: an overlay and a disabled device.
       await invoke(browser, "netbox_set_device_overlay", {
@@ -574,10 +576,11 @@ const tests = [
         !devices.some((device) => device.netbox_id === 104),
         "a device with no primary IP is counted, not synced",
       );
-      assert.ok(
-        !devices.some((device) => device.netbox_id === 105),
-        "a device on an unmapped platform is skipped under the default policy",
-      );
+      const junos = devices.find((device) => device.netbox_id === 105);
+      assert.ok(junos, "a device on the mapped Junos platform must sync");
+      assert.equal(junos.name, "mystery-box");
+      assert.equal(junos.address, "10.30.0.5");
+      assert.equal(junos.platform, "juniper-junos", "the juniper-junos slug maps to itself");
 
       const bare = devices.find((device) => device.netbox_id === 106);
       assert.ok(bare, "a device with every optional field absent must still sync");
@@ -590,11 +593,11 @@ const tests = [
       assert.equal(bare.status, "");
       assert.equal(bare.enabled, true);
 
-      const cache = await waitForCache(dataDir, (value) => value.devices?.length === 4, "four devices");
+      const cache = await waitForCache(dataDir, (value) => value.devices?.length === 5, "five devices");
       assert.equal(cache.sync_report.no_primary_ip, 1, "the missing primary IP must be reported");
       assert.equal(cache.sync_report.fetched, 5);
 
-      await waitForDeviceRows(browser, 4);
+      await waitForDeviceRows(browser, 5);
       const bareRow = (await deviceRows(browser)).find((row) => row.id === 106);
       assert.equal(
         bareRow.meta,
@@ -605,6 +608,14 @@ const tests = [
       const hosts = await hostById(browser);
       assert.equal(hosts.get("netbox:106").group_id, "__netbox__", "no site puts the device in the NetBox root");
       await expandGroup(browser, "__netbox__");
+      await expandGroup(browser, "__netbox__:region:emea");
+      await expandGroup(browser, "__netbox__:site:dc2");
+      const junosTooltip = await hostTooltip(browser, "netbox:105");
+      assert.equal(
+        junosTooltip["Platform"],
+        "Juniper Junos OS",
+        "a Junos device must be labelled from the platform metadata, not its slug",
+      );
       const tooltip = await hostTooltip(browser, "netbox:106");
       assert.equal(tooltip["Hostname/IP"], "10.40.0.9");
       assert.equal(tooltip["Platform"], "Linux Bash");
@@ -617,7 +628,7 @@ const tests = [
     async run(browser, dataDir) {
       await configureSource(browser);
       assert.equal(await syncAndWait(browser, /^Synced 5 devices/), SYNC_OK_TOAST);
-      await waitForDeviceRows(browser, 4);
+      await waitForDeviceRows(browser, 5);
       // Nav groups start collapsed, so without this the row snapshot below
       // would be empty and the "tree untouched" assertions would be vacuous.
       for (const id of [
@@ -638,8 +649,8 @@ const tests = [
         groups: await invoke(browser, "get_host_groups"),
         rows: await hostRowIds(browser),
       };
-      assert.equal(before.devices.length, 4);
-      assert.equal(before.rows.length, 4, "the expanded tree must render all four synced hosts");
+      assert.equal(before.devices.length, 5);
+      assert.equal(before.rows.length, 5, "the expanded tree must render all five synced hosts");
 
       // Test Connection does not read Retry-After, the device fetch does, so
       // the 429 wording differs between the two paths by design.
@@ -773,7 +784,7 @@ const tests = [
     async run(browser) {
       await configureSource(browser);
       assert.equal(await syncAndWait(browser, /^Synced 5 devices/), SYNC_OK_TOAST);
-      await waitForDeviceRows(browser, 4);
+      await waitForDeviceRows(browser, 5);
       await invoke(browser, "test_netbox_set_scenario", { scenario: "refresh" });
       assert.equal(await syncAndWait(browser, /^Synced 3 devices$/), SYNC_REFRESH_TOAST);
       await waitForDeviceRows(browser, 3);

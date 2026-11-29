@@ -242,6 +242,20 @@ const TMOS_INDEX = platform(
   { prefix_commands: { tmsh: { unlocks: ["tmsh"] } } },
 );
 
+const JUNOS_INDEX = platform(
+  "juniper-junos",
+  // knowledge-base/juniper-junos/index.yaml — `>` operational, `#`
+  // configuration, and `%` for the FreeBSD shell (`user@host%` or
+  // `user@host:~ %`).
+  {
+    operational: "^[\\w.\\-]+@[\\w.\\-]+>$",
+    configuration: "^[\\w.\\-]+@[\\w.\\-]+#$",
+    shell: "^[\\w.\\-]+@[\\w.\\-]+(?::[^%]*)?%$",
+  },
+  "operational",
+  ["^[Pp]assword:\\s*$"],
+);
+
 /**
  * linux-bash: no prompt patterns, so mode never changes and passthrough never
  * arms — the fixture's coverage is the learned-prompt echo re-sync and the
@@ -543,7 +557,92 @@ const F5_TMOS: Fixture = {
   },
 };
 
-const FIXTURES: ReadonlyArray<Fixture> = [LINUX_BASH, CISCO_IOSXE, CISCO_NXOS, F5_TMOS];
+/**
+ * juniper-junos: operational → configuration → operational → shell. The first
+ * prompt is `default_mode`, so the banner is a detection with no mode change;
+ * each later prompt is one. The final partial command proves the mode filter:
+ * only the shell set can supply the ghost.
+ */
+const JUNIPER_JUNOS: Fixture = {
+  label: "juniper-junos",
+  index: JUNOS_INDEX,
+  commands: [
+    command("show version", { mode: "operational" }),
+    command("show interfaces terse", { mode: "operational" }),
+    command("configure", { mode: "operational" }),
+    command("set system host-name", { mode: "configuration" }),
+    command("commit", { mode: "configuration" }),
+    command("exit", { mode: "configuration" }),
+    command("start shell", { mode: "operational" }),
+    command("cli", { mode: "shell" }),
+  ],
+  steps: [
+    // Banner (OSC title + bold) ending in the operational prompt. `default_mode`
+    // is operational, so this detection changes no mode.
+    out("\x1b]0;lab-junos\x07\x1b[1mJunos OS lab device\x1b[0m\r\n\r\nlab@lab-junos>"),
+    idle(300),
+    // Line editing: `showw` → `show` → `ver`.
+    type("showw"),
+    out("showw"),
+    key("\x7f"),
+    out("\b \b"),
+    type("ver"),
+    out("ver"),
+    key(...repeat("\x1b[D", 3)),
+    type(" "),
+    out("\r\nlab@lab-junos>show ver"),
+    idle(400),
+    key("\r"),
+    out("\r\nlab@lab-junos>show ver\r\nJunos: 24.4R1.9\r\nModel: vSRX\r\n"),
+    idle(2100),
+    // Prompt after the output, still operational.
+    out("\r\nlab@lab-junos>"),
+    idle(300),
+    // `configure` → configuration mode (mode change 1).
+    type("configure"),
+    out("configure"),
+    key("\r"),
+    out("\r\nEntering configuration mode\r\n\r\n[edit]\r\nlab@lab-junos#"),
+    idle(300),
+    // `exit` → back to operational (mode change 2).
+    type("exit"),
+    out("exit"),
+    key("\r"),
+    out("\r\nExiting configuration mode\r\n\r\nlab@lab-junos>"),
+    idle(300),
+    // `start shell` → the FreeBSD `%` prompt (mode change 3).
+    type("start shell"),
+    out("start shell"),
+    key("\r"),
+    out("\r\nlab@lab-junos%"),
+    idle(300),
+    // A partial shell command: the ghost comes from the shell mode only.
+    type("cl"),
+    out("cl"),
+    idle(60),
+  ],
+  expected: {
+    line: "cl",
+    mode: "shell",
+    secret: false,
+    passthrough: false,
+    receivingOutput: false,
+    input: "cl",
+    ghost: "i",
+    dropdown: true,
+    prompts: 5,
+    modeChanges: 3,
+    secrets: 0,
+  },
+};
+
+const FIXTURES: ReadonlyArray<Fixture> = [
+  LINUX_BASH,
+  CISCO_IOSXE,
+  CISCO_NXOS,
+  JUNIPER_JUNOS,
+  F5_TMOS,
+];
 
 // ─── Replay ─────────────────────────────────────────────────────────────────
 

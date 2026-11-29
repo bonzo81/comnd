@@ -632,6 +632,7 @@ body.tv-resizing * {
    without !important — this file is imported before _host-screen.css. */
 .hs-host-badge.badge-iosxe { color: var(--color-accent); }
 .hs-host-badge.badge-nxos { color: var(--color-badge-nxos); }
+.hs-host-badge.badge-junos { color: var(--color-badge-junos); }
 .hs-host-badge.badge-tmos { color: var(--color-warning); }
 .hs-host-badge.badge-bash { color: var(--color-success); }
 

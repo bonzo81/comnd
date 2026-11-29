@@ -6,6 +6,7 @@
 export const PLATFORM_META: Record<string, { badge: string; label: string }> = {
   "cisco-iosxe": { badge: "IOS", label: "Cisco IOS-XE" },
   "cisco-nxos": { badge: "NXOS", label: "Cisco NX-OS" },
+  "juniper-junos": { badge: "JUNOS", label: "Juniper Junos OS" },
   "f5-tmos": { badge: "F5", label: "F5 TMOS" },
   "linux-bash": { badge: "BASH", label: "Linux Bash" },
 };
@@ -13,6 +14,7 @@ export const PLATFORM_META: Record<string, { badge: string; label: string }> = {
 export const PLATFORM_COLOR_CLASS: Record<string, string> = {
   "cisco-iosxe": "badge-iosxe",
   "cisco-nxos": "badge-nxos",
+  "juniper-junos": "badge-junos",
   "f5-tmos": "badge-tmos",
   "linux-bash": "badge-bash",
 };

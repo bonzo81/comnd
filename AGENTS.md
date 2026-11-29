@@ -8,7 +8,7 @@ Comnd is a cross-platform desktop SSH client with context-aware command suggesti
 
 **Stack:** Tauri v2 (Rust) + TypeScript/Vite frontend + xterm.js terminal emulator
 
-**Target platforms:** Windows, macOS, Linux desktop app; network devices (Linux/bash, Cisco IOS-XE, Cisco NX-OS, F5 BIG-IP TMOS)
+**Target platforms:** Windows, macOS, Linux desktop app; network devices (Linux/bash, Cisco IOS-XE, Cisco NX-OS, Juniper Junos OS, F5 BIG-IP TMOS)
 
 ## Documentation Hierarchy
 
@@ -155,6 +155,8 @@ docs/                   # Specification documents, implementation plans, roadmap
 knowledge-base/         # YAML knowledge bases per platform
   cisco-iosxe/          # index.yaml + commands/<category>.yaml
   cisco-nxos/           # same layout
+  juniper-junos/        # same layout (operational/interfaces/routing/switching/
+                        #   security/system/monitoring/shell)
   f5-tmos/              # same layout
   linux-bash/           # same layout
 ```
