@@ -7,6 +7,7 @@ mod ssh;
 // The mock SSH server backs the debug-only smoke commands and the unit tests
 // that drive a real connect, so it has to exist in test builds of either
 // profile (`cargo test --release` compiles tests with `debug_assertions` off).
+mod archive;
 mod config;
 mod credentials;
 #[cfg(test)]
@@ -678,10 +679,10 @@ pub fn run() {
                 hosts::move_host_group,
                 open_url_cmd,
                 hosts::delete_host_group,
-                paths::commands::export_data,
-                paths::commands::import_data,
-                paths::commands::scan_merge,
-                paths::commands::apply_merge,
+                archive::commands::export_data,
+                archive::commands::import_data,
+                archive::commands::scan_merge,
+                archive::commands::apply_merge,
                 paths::commands::restart_app,
                 replay::replay_list,
                 replay::replay_save,
