@@ -12,9 +12,19 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      # vitest and its coverage provider share one release train:
+      # @vitest/coverage-v8 peer-requires an exact match on vitest, so separate
+      # bumps cannot install and every job that runs `npm ci` fails.
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       minor-and-patch:
         patterns:
           - "*"
+        exclude-patterns:
+          - "vitest"
+          - "@vitest/*"
         update-types:
           - "minor"
           - "patch"
