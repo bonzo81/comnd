@@ -908,7 +908,13 @@ mod tests {
             .unwrap()
             .join("knowledge-base");
 
-        for platform in ["cisco-iosxe", "cisco-nxos", "f5-tmos", "linux-bash"] {
+        for platform in [
+            "cisco-iosxe",
+            "cisco-nxos",
+            "juniper-junos",
+            "f5-tmos",
+            "linux-bash",
+        ] {
             let tmp = TempDir::new("idx-test");
             let user_index = tmp.join("index.yaml");
             create_platform_index(&bundled, platform, &user_index, None).unwrap();

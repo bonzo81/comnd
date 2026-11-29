@@ -806,7 +806,7 @@ export class SettingsScreen {
               <option value="skip" ${cfg?.platform_policy !== "fallback" ? "selected" : ""}>Skip the device</option>
               <option value="fallback" ${cfg?.platform_policy === "fallback" ? "selected" : ""}>Use the fallback platform</option>
             </select>`,
-            "Known NetBox platform slugs (cisco-ios, nx-os, f5-tmos, ubuntu) map automatically. This rule also covers devices with no platform.",
+            "Known NetBox platform slugs (cisco-ios, nx-os, f5-tmos, juniper-junos, ubuntu) map automatically. This rule also covers devices with no platform.",
             "netbox-platform-policy")}
           <div class="settings-row" id="netbox-fallback-field"${cfg?.platform_policy === "fallback" ? "" : " hidden"}>
             <div class="settings-row-text">
@@ -816,6 +816,7 @@ export class SettingsScreen {
               <select class="form-input form-input-sm" id="netbox-platform-fallback">
                 ${platformOpt("cisco-iosxe", "Cisco IOS-XE")}
                 ${platformOpt("cisco-nxos", "Cisco NX-OS")}
+                ${platformOpt("juniper-junos", "Juniper Junos OS")}
                 ${platformOpt("f5-tmos", "F5 TMOS")}
                 ${platformOpt("linux-bash", "Linux Bash")}
               </select>
@@ -823,7 +824,7 @@ export class SettingsScreen {
           </div>
           ${this.rowBlock("Platform overrides", `
             <textarea class="form-input" id="netbox-platform-overrides" rows="3"
-                      placeholder="juniper-junos=linux-bash">${escHtml(overridesText)}</textarea>`,
+                      placeholder="arista-eos=linux-bash">${escHtml(overridesText)}</textarea>`,
             "One per line: netbox-slug=platform. This wins over the built-in table.",
             "netbox-platform-overrides")}
 

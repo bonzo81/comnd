@@ -91,7 +91,7 @@ pub struct NetBoxGeo {
 // ─── Platform mapping (plan §7.2) ───────────────────────────────────
 
 /// NetBox platform slug → comnd platform. Materialized hosts must carry
-/// one of the four VALID_PLATFORMS values.
+/// a known KB platform id.
 const PLATFORM_TABLE: &[(&str, &str)] = &[
     ("cisco-ios", "cisco-iosxe"),
     ("ios", "cisco-iosxe"),
@@ -100,6 +100,9 @@ const PLATFORM_TABLE: &[(&str, &str)] = &[
     ("cisco-nx-os", "cisco-nxos"),
     ("nx-os", "cisco-nxos"),
     ("nxos", "cisco-nxos"),
+    ("juniper-junos", "juniper-junos"),
+    ("junos", "juniper-junos"),
+    ("juniper", "juniper-junos"),
     ("f5-tmos", "f5-tmos"),
     ("tmos", "f5-tmos"),
     ("big-ip", "f5-tmos"),
@@ -868,14 +871,19 @@ mod tests {
         assert_eq!(map_platform("big-ip"), Some("f5-tmos"));
         assert_eq!(map_platform("ubuntu"), Some("linux-bash"));
         assert_eq!(map_platform("rhel"), Some("linux-bash"));
-        assert_eq!(map_platform("juniper-junos"), None);
+        assert_eq!(map_platform("juniper-junos"), Some("juniper-junos"));
+        assert_eq!(map_platform("junos"), Some("juniper-junos"));
+        assert_eq!(map_platform("juniper"), Some("juniper-junos"));
         assert_eq!(map_platform("foo-os"), None);
+
+        // A slug the table still does not know is skipped by default.
+        assert_eq!(map_platform("arista-eos"), None);
     }
 
     #[test]
     fn test_platform_policy_skip_fallback_override() {
         let skip = PlatformPolicy::default();
-        assert_eq!(skip.resolve(Some("juniper-junos")), None);
+        assert_eq!(skip.resolve(Some("arista-eos")), None);
         assert_eq!(skip.resolve(None), None);
 
         let fallback = PlatformPolicy {
@@ -1056,7 +1064,7 @@ mod tests {
             cfg.validate(&PlatformRegistry::builtin()).is_err(),
             "fallback without a platform"
         );
-        cfg.platform_fallback = Some("juniper-junos".into());
+        cfg.platform_fallback = Some("arista-eos".into());
         assert!(
             cfg.validate(&PlatformRegistry::builtin()).is_err(),
             "invalid fallback platform"

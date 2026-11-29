@@ -1,0 +1,19 @@
+id: juniper-junos
+name: Juniper Junos OS
+description: Juniper Junos OS for MX, EX, SRX and PTX platforms
+reference_url: "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/"
+versions:
+  - "23.x"
+  - "24.x"
+  - "25.x"
+  - "26.x"
+prompt_patterns:
+  operational: '^[\w.\-]+@[\w.\-]+>$'
+  configuration: '^[\w.\-]+@[\w.\-]+#$'
+  shell: '^[\w.\-]+@[\w.\-]+(?::[^%]*)?%$'
+secret_prompt_patterns:
+  - '^[Pp]assword:\s*$'
+  - '^[Nn]ew [Pp]assword:\s*$'
+  - '^[Rr]etype new [Pp]assword:\s*$'
+default_mode: operational
+negation_prefix: null

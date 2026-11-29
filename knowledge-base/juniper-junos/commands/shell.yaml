@@ -1,0 +1,251 @@
+commands:
+  - name: cli
+    syntax: "cli"
+    tokens:
+      - lit: cli
+    description: |
+      Returns from the FreeBSD shell to the Junos CLI.
+
+      The shell prompt is 'user@host%'; after 'cli' the prompt becomes
+      'user@host>'. From a shell opened with 'start shell', 'exit' returns to
+      the CLI; only an initial login shell exits the device.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: cli
+        description: Back to the Junos CLI
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - system
+
+  - name: ls
+    syntax: "ls [-l | -a | -h | -R] [<path>]"
+    tokens:
+      - lit: ls
+      - choice: ["-l", "-a", "-h", "-R"]
+        optional: true
+        repeatable: true
+        descriptions:
+          "-l": Long listing
+          "-a": Include hidden entries
+          "-h": Human-readable sizes
+          "-R": Recurse into directories
+      - var: path
+        type: free
+        optional: true
+        description: Directory or file to list
+    description: |
+      Lists files in the shell.
+
+      The Junos shell is FreeBSD csh, so the flags are the BSD ones. Use
+      'file list' from the CLI when you do not want to open a shell session.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: ls -l /var/log
+        description: Long listing of the log directory
+      - command: ls -lh /config
+        description: Human-readable sizes
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - filesystem
+
+  - name: cat
+    syntax: "cat [-n] <path>"
+    tokens:
+      - lit: cat
+      - choice: ["-n"]
+        optional: true
+        descriptions:
+          "-n": Number the output lines
+      - var: path
+        type: free
+        description: File to print
+    description: |
+      Prints a file to the terminal.
+
+      Output is not paged by default, so pipe through 'more' for a long file. A
+      configuration saved with '| save' can be read back this way.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: cat /var/log/messages
+        description: Print a log file
+      - command: cat -n /config/juniper.conf
+        description: Number the lines
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - filesystem
+
+  - name: grep
+    syntax: "grep [-i | -v | -n | -r] <pattern> [<path>]"
+    tokens:
+      - lit: grep
+      - choice: ["-i", "-v", "-n", "-r"]
+        optional: true
+        repeatable: true
+        descriptions:
+          "-i": Ignore case
+          "-v": Invert the match
+          "-n": Show line numbers
+          "-r": Recurse through directories
+      - var: pattern
+        type: free
+        description: Regular expression to match
+      - var: path
+        type: free
+        optional: true
+        description: File or directory to search
+    description: |
+      Searches files for a pattern.
+
+      In the shell this reads files on the device. In the CLI, the equivalent is
+      the '| match' pipe filter, which works on command output instead.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: grep -i error /var/log/messages
+        description: Case-insensitive search of the log
+      - command: grep -rn 192.0.2.1 /var/log
+        description: Recursive, numbered search
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - text
+
+  - name: ps
+    syntax: "ps [aux | -ef | -ax]"
+    tokens:
+      - lit: ps
+      - choice: [aux, "-ef", "-ax"]
+        optional: true
+        descriptions:
+          aux: BSD style, every process
+          "-ef": System V style, full command lines
+          "-ax": Every process, BSD columns
+    description: |
+      Lists processes on the Routing Engine.
+
+      'ps aux' is the usual form. For a process list sorted by CPU with Junos
+      labels, use 'show system processes extensive' in the CLI instead.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: ps aux
+        description: Every process with CPU and memory
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - process
+
+  - name: df
+    syntax: "df [-h]"
+    tokens:
+      - lit: df
+      - choice: ["-h"]
+        optional: true
+        descriptions:
+          "-h": Human-readable sizes
+    description: |
+      Shows free space per mounted filesystem.
+
+      The Junos equivalent in the CLI is 'show system storage'. A full /var or
+      /tmp is the usual reason a commit fails on a healthy-looking device.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: df -h
+        description: Human-readable free space
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - filesystem
+      - storage
+
+  - name: ifconfig
+    syntax: "ifconfig [<interface>]"
+    tokens:
+      - lit: ifconfig
+      - var: interface
+        type: free
+        optional: true
+        description: Interface to show, e.g. em0
+    description: |
+      Shows FreeBSD interface configuration and counters.
+
+      On Junos, em0 is usually the out-of-band management interface. Traffic
+      interfaces are owned by the Packet Forwarding Engine, so the CLI's 'show
+      interfaces' is the authoritative view for those.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: ifconfig
+        description: Every interface
+      - command: ifconfig em0
+        description: Management interface only
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - networking
+
+  - name: netstat
+    syntax: "netstat [-rn | -an | -i]"
+    tokens:
+      - lit: netstat
+      - choice: ["-rn", "-an", "-i"]
+        optional: true
+        descriptions:
+          "-rn": Routing table, numeric
+          "-an": All sockets, numeric
+          "-i": Interface statistics
+    description: |
+      Shows sockets, the kernel routing table or interface statistics.
+
+      The kernel table here is the Routing Engine's, not the forwarding table
+      the data plane uses. 'show route' is the authoritative view for traffic.
+    category: shell
+    mode: shell
+    aliases: []
+    examples:
+      - command: netstat -rn
+        description: Management routing table
+      - command: netstat -an
+        description: Listening and established sockets
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - shell
+      - networking

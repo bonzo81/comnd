@@ -1,0 +1,365 @@
+commands:
+  - name: show system uptime
+    syntax: "show system uptime"
+    tokens:
+      - lit: show system uptime
+    description: |
+      Shows the current time, how long the Routing Engine has been up and how
+      long the protocols have been running.
+
+      A protocol uptime shorter than the system uptime means the routing
+      process restarted, which explains a session that dropped without a reboot.
+    category: system
+    mode: operational
+    aliases:
+      - sh system uptime
+    examples:
+      - command: show system uptime
+        description: Clock, boot time and protocol uptime
+    versions:
+      introduced: "7.4"
+      deprecated: null
+      notes: Juniper documents the command as introduced before 7.4.
+    tags:
+      - system
+      - troubleshooting
+
+  - name: show system storage
+    syntax: "show system storage [detail]"
+    tokens:
+      - lit: show system storage
+      - lit: detail
+        optional: true
+    description: |
+      Shows free space on each filesystem.
+
+      A full /var or /tmp is a common cause of failed commits and log loss.
+      'request system storage cleanup' reclaims it.
+    category: system
+    mode: operational
+    aliases:
+      - sh system storage
+    examples:
+      - command: show system storage
+        description: Free space per filesystem
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - storage
+      - troubleshooting
+
+  - name: exit
+    syntax: "exit"
+    tokens:
+      - lit: exit
+    description: |
+      Leaves configuration mode and returns the prompt to '>'.
+
+      If the candidate configuration has uncommitted changes, the device asks
+      you to confirm. Answer no, then 'rollback 0' to discard them, or
+      'commit' to apply them.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: exit
+        description: Return to operational mode
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - system
+
+  - name: commit
+    syntax: "commit [comment <text>] [confirmed [<minutes>]] [and-quit]"
+    tokens:
+      - lit: commit
+      - lit: comment
+        optional: true
+      - var: text
+        type: free
+        optional: true
+        description: Commit comment recorded in the log
+      - lit: confirmed
+        optional: true
+      - var: minutes
+        type: numeric
+        min: 1
+        max: 65535
+        optional: true
+        description: Minutes before an unconfirmed commit rolls back
+      - lit: and-quit
+        optional: true
+    description: |
+      Applies the candidate configuration to the running configuration.
+
+      Nothing changes on the device until a commit succeeds. 'confirmed' starts
+      a rollback timer: the change reverts on its own unless a second plain
+      'commit' confirms it, which is the safe way to make a change over a link
+      you might break.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: commit
+        description: Apply the candidate configuration
+      - command: commit confirmed 5
+        description: Apply for five minutes, then roll back unless confirmed
+      - command: commit comment "change request CHG0012345"
+        description: Apply with a log comment
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - system
+
+  - name: commit check
+    syntax: "commit check"
+    tokens:
+      - lit: commit check
+    description: |
+      Validates the candidate configuration without applying it.
+
+      It reports syntax and consistency errors, such as an interface referenced
+      by a protocol but not configured, before the change goes live.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: commit check
+        description: Validate and print errors
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - system
+
+  - name: rollback
+    syntax: "rollback [<revision>]"
+    tokens:
+      - lit: rollback
+      - var: revision
+        type: numeric
+        min: 0
+        max: 49
+        optional: true
+        description: Revision number, 0 being the most recent saved
+    description: |
+      Replaces the candidate configuration with an earlier committed revision.
+
+      Rollback loads the old configuration but does not apply it: run 'commit'
+      afterwards. 'rollback 0' restores the last committed state and discards
+      uncommitted edits.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: rollback 1
+        description: Load the previous committed revision
+      - command: rollback 0
+        description: Discard uncommitted edits
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - configuration
+      - system
+      - rollback
+
+  - name: set system host-name
+    syntax: "set system host-name <name>"
+    tokens:
+      - lit: set
+      - lit: system host-name
+      - var: name
+        type: free
+        description: Hostname for the device
+    description: |
+      Sets the device hostname.
+
+      The hostname appears in the prompt, in syslog messages and in SNMP
+      sysName, so keep it short and unique per device.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system host-name edge-rtr-01
+        description: Name the device
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+
+  - name: set system name-server
+    syntax: "set system name-server <address>"
+    tokens:
+      - lit: set
+      - lit: system name-server
+      - var: address
+        type: free
+        description: Resolver IPv4 or IPv6 address
+    description: |
+      Adds a DNS resolver.
+
+      The statement is repeatable: run it once per resolver. Without one,
+      commands that resolve names wait on a timeout and then print numbers.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system name-server 192.0.2.53
+        description: Add a resolver
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+      - dns
+
+  - name: set system ntp server
+    syntax: "set system ntp server <address>"
+    tokens:
+      - lit: set
+      - lit: system ntp server
+      - var: address
+        type: free
+        description: NTP server address
+    description: |
+      Configures an NTP server for clock sync.
+
+      Log timestamps, certificate validation and IPsec rekeying all depend on an
+      accurate clock, so NTP belongs in every baseline.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system ntp server 192.0.2.123
+        description: Add an NTP server
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+      - ntp
+
+  - name: set system syslog host
+    syntax: "set system syslog host <address> any any"
+    tokens:
+      - lit: set
+      - lit: system syslog host
+      - var: address
+        type: free
+        description: Syslog collector address
+      - lit: any
+      - lit: any
+    description: |
+      Sends every log facility at every severity to a remote collector.
+
+      The two 'any' keywords are the facility and the severity. Narrow them
+      ('interactive any', 'firewall any') once the collector is receiving, so
+      the device is not sending more than the collector needs.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system syslog host 192.0.2.60 any any
+        description: Send everything to a collector
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+      - logging
+
+  - name: set system login user class
+    syntax: "set system login user <name> class <class>"
+    tokens:
+      - lit: set
+      - lit: system login user
+      - var: name
+        type: free
+        description: Login name
+      - lit: class
+      - choice: [super-user, operator, read-only, unauthorized]
+        descriptions:
+          super-user: Full configuration access
+          operator: clear, network, reset, trace and view commands
+          read-only: Operational commands only
+          unauthorized: No access until authorised
+    description: |
+      Assigns a login class to a local user.
+
+      The class decides the permission bits. An operator can run clear,
+      network, reset, trace and view commands, but cannot enter configuration
+      mode or start a shell. A read-only user can only view. Pair the class
+      with an authentication method on the same user.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system login user netops class super-user
+        description: Give a user full access
+      - command: set system login user auditor class read-only
+        description: Give a user operational access only
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+      - access
+
+  - name: set system services ssh
+    syntax: "set system services ssh [root-login <allow | deny | deny-password>]"
+    tokens:
+      - lit: set
+      - lit: system services ssh
+      - lit: root-login
+        optional: true
+      - choice: [allow, deny, deny-password]
+        optional: true
+        descriptions:
+          allow: Root may log in over SSH
+          deny: Root may not log in over SSH
+          deny-password: Root may log in with a key only
+    description: |
+      Enables the SSH server, or adjusts how root may log in.
+
+      'root-login deny-password' is the usual hardening setting: keys still
+      work, passwords do not.
+    category: system
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set system services ssh
+        description: Enable SSH with defaults
+      - command: set system services ssh root-login deny-password
+        description: Allow root by key only
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - system
+      - configuration
+      - ssh

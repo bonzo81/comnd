@@ -469,6 +469,11 @@ mod tests {
         assert_platform_clean("linux-bash");
     }
 
+    #[test]
+    fn test_junos_loads_clean() {
+        assert_platform_clean("juniper-junos");
+    }
+
     // ─── Custom KB: user-wins merge + provenance (docs/10 § Part 1) ────
 
     #[test]

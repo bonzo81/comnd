@@ -81,6 +81,7 @@
   --color-platform-tint-nxos: rgba(56, 189, 248, 0.06);
   --color-platform-tint-tmos: rgba(245, 158, 11, 0.06);
   --color-platform-tint-bash: rgba(34, 197, 94, 0.04);
+  --color-platform-tint-junos: rgba(132, 180, 20, 0.06);
 
   /* Typography */
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -144,6 +145,7 @@
   --color-overlay-solid: rgba(15, 23, 42, 0.92);
   --color-suggestion-fade: rgba(15, 23, 42, 0.8);
   --color-badge-nxos: #38BDF8;
+  --color-badge-junos: #A3E635;
   --color-accent-soft: rgba(34, 197, 94, 0.12);
   /* Text on a --color-accent fill (the primary button and the switch knob).
      Ink, not white: white on #22C55E is 2.28:1 and on the hover fill 1.74:1,
@@ -199,6 +201,7 @@
   --color-overlay-solid: rgba(248, 250, 252, 0.92);
   --color-suggestion-fade: rgba(248, 250, 252, 0.8);
   --color-badge-nxos: #075985;
+  --color-badge-junos: #3F6212;
   --color-accent-soft: rgba(22, 163, 74, 0.12);
   --color-on-accent: #FFFFFF;
 
@@ -237,6 +240,7 @@
   --color-overlay-solid: rgba(33,34,44,0.92);
   --color-suggestion-fade: rgba(40,42,54,0.85);
   --color-badge-nxos: #8be9fd;
+  --color-badge-junos: #8CE99A;
   --color-accent-soft: rgba(189,147,249,0.14);
   /* Ink, like :root: white on #bd93f9 is 2.41:1 and 2.02:1 on hover. */
   --color-on-accent: #0A0F1C;
@@ -276,6 +280,7 @@
   --color-overlay-solid: rgba(31,31,25,0.92);
   --color-suggestion-fade: rgba(39,40,34,0.85);
   --color-badge-nxos: #66d9ef;
+  --color-badge-junos: #A6E22E;
   --color-accent-soft: rgba(253,151,31,0.14);
   /* Ink, like :root: white on #fd971f is 2.18:1 and 1.78:1 on hover. */
   --color-on-accent: #0A0F1C;
@@ -321,6 +326,7 @@
   --color-overlay-solid: rgba(253,246,227,0.92);
   --color-suggestion-fade: rgba(253,246,227,0.85);
   --color-badge-nxos: #075985;
+  --color-badge-junos: #4A5D00;
   --color-accent-soft: rgba(38,139,210,0.14);
   --color-on-accent: #FFFFFF;
 
@@ -359,6 +365,7 @@
   --color-overlay-solid: rgba(42,47,56,0.92);
   --color-suggestion-fade: rgba(46,52,64,0.85);
   --color-badge-nxos: #B8DCE8;               /* nord9, raised for AA on elevated */
+  --color-badge-junos: #B8E986;              /* lime, raised for AA on elevated */
   --color-accent-soft: rgba(136,192,208,0.14);
   --color-on-accent: #2e3440;
 

@@ -212,8 +212,8 @@ fn devices_page1() -> Vec<serde_json::Value> {
     ]
 }
 
-/// Page 2: one plain device, one without a primary IP, one on an
-/// unmapped platform, and the bare device.
+/// Page 2: one plain device, one without a primary IP, one on a Junos
+/// platform, and the bare device.
 fn devices_page2() -> Vec<serde_json::Value> {
     vec![
         device(

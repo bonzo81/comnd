@@ -1,0 +1,446 @@
+commands:
+  - name: show route
+    syntax: "show route [<prefix>] [brief | detail] [| match <regex>]"
+    tokens:
+      - lit: show route
+      - var: prefix
+        type: free
+        optional: true
+        description: Destination prefix, e.g. 192.0.2.0/24
+      - choice: [brief, detail, exact]
+        optional: true
+        descriptions:
+          brief: One line per route
+          detail: Full route attributes
+          exact: Only the exact prefix, no longer matches
+      - pipe: true
+        filters:
+          - lit: match
+            var: regex
+            type: free
+          - lit: except
+            var: regex
+            type: free
+          - lit: count
+          - lit: no-more
+        optional: true
+        repeatable: true
+    description: |
+      Displays the IPv4 routing table: destination, protocol, preference, next
+      hop and the interface traffic leaves by.
+
+      Without a prefix it prints every route on the device, which on a full BGP
+      table is very large. Pipe through '| match' or '| count' instead.
+    category: routing
+    mode: operational
+    aliases:
+      - sh route
+    examples:
+      - command: show route 192.0.2.0/24
+        description: Routes for one prefix
+      - command: show route | count
+        description: How many routes the table holds
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - troubleshooting
+
+  - name: show route summary
+    syntax: "show route summary"
+    tokens:
+      - lit: show route summary
+    description: |
+      Totals the routing table by protocol, with each protocol's preference and
+      the number of routes it contributes.
+
+      A quick check that BGP or OSPF is actually feeding the table after a
+      change.
+    category: routing
+    mode: operational
+    aliases:
+      - sh route summary
+    examples:
+      - command: show route summary
+        description: Route counts per protocol
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - troubleshooting
+
+  - name: show route protocol
+    syntax: "show route protocol <protocol>"
+    tokens:
+      - lit: show route protocol
+      - choice: [bgp, ospf, isis, static, direct, aggregate, ldp, evpn]
+    description: |
+      Lists only the routes learned from one protocol.
+
+      Useful for separating what OSPF or IS-IS contributed from what came in
+      over BGP, especially when a prefix appears with an unexpected preference.
+    category: routing
+    mode: operational
+    aliases: []
+    examples:
+      - command: show route protocol ospf
+        description: Routes learned by OSPF
+      - command: show route protocol bgp
+        description: Routes learned by BGP
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - ospf
+      - bgp
+
+  - name: show route forwarding-table
+    syntax: "show route forwarding-table [destination <prefix>]"
+    tokens:
+      - lit: show route forwarding-table
+      - lit: destination
+        optional: true
+      - var: prefix
+        type: free
+        optional: true
+        description: Destination prefix in the forwarding table
+    description: |
+      Shows the forwarding table the Packet Forwarding Engine actually uses,
+      which is separate from the routing table.
+
+      If the routing table has a prefix but this table does not, the route did
+      not make it into hardware. That is the check after a next-hop change.
+    category: routing
+    mode: operational
+    aliases:
+      - sh route forwarding-table
+    examples:
+      - command: show route forwarding-table destination 192.0.2.0/24
+        description: Look up one prefix in hardware
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - forwarding
+      - troubleshooting
+
+  - name: show ospf neighbor
+    syntax: "show ospf neighbor [<interface>] [detail]"
+    tokens:
+      - lit: show ospf neighbor
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Interface to list neighbours for
+      - lit: detail
+        optional: true
+    description: |
+      Lists OSPF adjacencies and their state.
+
+      A neighbour that never leaves 'ExStart' usually means an MTU mismatch; one
+      that sits in 'Init' means hellos are getting in but not out.
+    category: routing
+    mode: operational
+    aliases:
+      - sh ospf nei
+    examples:
+      - command: show ospf neighbor
+        description: Adjacency states
+      - command: show ospf neighbor detail
+        description: Add area, timers and counters
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - ospf
+      - troubleshooting
+
+  - name: show bgp summary
+    syntax: "show bgp summary"
+    tokens:
+      - lit: show bgp summary
+    description: |
+      Shows every BGP session with its state, uptime, received prefix count and
+      the number of messages queued.
+
+      A session in 'Active' is retrying, so the far end or the path in between
+      is refusing TCP port 179.
+    category: routing
+    mode: operational
+    aliases:
+      - sh bgp sum
+    examples:
+      - command: show bgp summary
+        description: Session state and prefix counts
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - bgp
+      - troubleshooting
+
+  - name: show bgp neighbor
+    syntax: "show bgp neighbor [<address>]"
+    tokens:
+      - lit: show bgp neighbor
+      - var: address
+        type: free
+        optional: true
+        description: Neighbour address, e.g. 192.0.2.2
+    description: |
+      Shows the full state of one BGP session: capabilities exchanged, timers,
+      import and export policy names, and the last notification received.
+
+      The notification is usually the whole answer to 'why did this session
+      drop'.
+    category: routing
+    mode: operational
+    aliases: []
+    examples:
+      - command: show bgp neighbor 192.0.2.2
+        description: Detail for one session
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - bgp
+      - troubleshooting
+
+  - name: show isis adjacency
+    syntax: "show isis adjacency [detail]"
+    tokens:
+      - lit: show isis adjacency
+      - lit: detail
+        optional: true
+    description: |
+      Lists IS-IS adjacencies by interface, with level, state and hold time.
+
+      'detail' adds the area and the last transition, which is what tells you
+      whether a flap is recent or long standing.
+    category: routing
+    mode: operational
+    aliases:
+      - sh isis adj
+    examples:
+      - command: show isis adjacency
+        description: Adjacency states
+      - command: show isis adjacency detail
+        description: Add transition history
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - isis
+      - troubleshooting
+
+  - name: set routing-options static route next-hop
+    syntax: "set routing-options static route <prefix> next-hop <next-hop>"
+    tokens:
+      - lit: set
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix, e.g. 0.0.0.0/0
+      - lit: next-hop
+      - var: next-hop
+        type: free
+        description: Next-hop address or interface
+    description: |
+      Adds a static route that forwards matching traffic to a next hop.
+
+      Static routes default to preference 5, and a lower preference wins, so a
+      default static route beats OSPF (10) and BGP (170). Raise the preference
+      to make the static route less preferred.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set routing-options static route 0.0.0.0/0 next-hop 192.0.2.1
+        description: Default route via an upstream
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static
+
+  - name: set routing-options static route discard
+    syntax: "set routing-options static route <prefix> discard"
+    tokens:
+      - lit: set
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix, e.g. 198.51.100.0/24
+      - lit: discard
+    description: |
+      Adds a null route: matching traffic is dropped silently.
+
+      Use it to blackhole a prefix without sending ICMP unreachable messages.
+      The 'reject' form is the variant that sends ICMP unreachable.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set routing-options static route 198.51.100.0/24 discard
+        description: Null route a prefix
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static
+
+  - name: set routing-options static route reject
+    syntax: "set routing-options static route <prefix> reject"
+    tokens:
+      - lit: set
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix, e.g. 198.51.100.0/24
+      - lit: reject
+    description: |
+      Adds a null route that sends ICMP unreachable for matching traffic.
+
+      The 'discard' form drops traffic silently. Use 'reject' when the sender
+      should be told the destination is unreachable.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set routing-options static route 198.51.100.0/24 reject
+        description: Null route with ICMP unreachable
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static
+
+  - name: set protocols ospf area interface
+    syntax: "set protocols ospf area <area-id> interface <interface>"
+    tokens:
+      - lit: set
+      - lit: protocols ospf
+      - lit: area
+      - var: area-id
+        type: free
+        description: Area in dotted form, e.g. 0.0.0.0
+      - lit: interface
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface to enable OSPF on
+    description: |
+      Enables OSPF on an interface inside an area.
+
+      The area must already exist as a statement or be created by this command.
+      Junos defaults Ethernet interfaces to the broadcast network type, which
+      uses DR/BDR election and forms adjacencies normally. On a point-to-point
+      link, set 'interface-type p2p' on both ends so the setting matches the
+      peer.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set protocols ospf area 0.0.0.0 interface ge-0/0/0.0
+        description: Put a link into the backbone area
+      - command: set protocols ospf area 0.0.0.1 interface ae0.0
+        description: Put a LAG into a non-backbone area
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - ospf
+
+  - name: set protocols bgp group neighbor
+    syntax: "set protocols bgp group <name> neighbor <address>"
+    tokens:
+      - lit: set
+      - lit: protocols bgp
+      - lit: group
+      - var: group-name
+        type: free
+        description: BGP group name
+      - lit: neighbor
+      - var: address
+        type: free
+        description: Neighbour address
+    description: |
+      Adds a BGP neighbour to a group in the candidate configuration.
+
+      Group-level settings (type, peer-as, export policy) apply to every
+      neighbour in the group, so set those on the group rather than per peer.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set protocols bgp group EBGP neighbor 192.0.2.2
+        description: Add a neighbour to an external group
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - bgp
+
+  - name: delete routing-options static route
+    syntax: "delete routing-options static route <prefix>"
+    tokens:
+      - lit: delete
+      - lit: routing-options
+      - lit: static route
+      - var: prefix
+        type: free
+        description: Destination prefix to remove
+    description: |
+      Removes a static route from the candidate configuration.
+
+      Deleting the route statement removes every attribute beneath it,
+      including next hops and preferences. Commit to apply.
+    category: routing
+    mode: configuration
+    aliases: []
+    examples:
+      - command: delete routing-options static route 0.0.0.0/0
+        description: Remove the default route
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - routing
+      - configuration
+      - static

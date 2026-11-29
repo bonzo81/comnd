@@ -1691,52 +1691,49 @@ async function launchAndConnect(browser, dataDir) {
   return host;
 }
 
-// Suggestions are off until the controls menu's checkbox is checked, and the
-// menu is rebuilt on every open, so act through actOn and prove the state by
-// reopening the menu rather than holding a handle across the render.
-// `syncTerminalControlsMenu` writes aria-checked after the items exist, so a
-// missing attribute is "state unknown", never "off" — the persisted value can
-// be on. A click can also be lost while the menu is torn down under parallel
-// workers, so re-check and retry once instead of assuming one click landed.
+/**
+ * Open the terminal controls menu and wait for a rendered item.
+ *
+ * The menu is rebuilt on every open and a stale node can be removed while a
+ * click is landing under parallel workers. Clicking the trigger when the menu
+ * is already open closes it, so check for a real item first; if a stale menu
+ * vanishes while waiting, retry the open instead of reading a dead node.
+ */
+async function openControlsMenu(browser, message) {
+  const ready = () => browser.execute(() => {
+    const trigger = document.querySelector(".tv-menu-btn");
+    return trigger?.getAttribute("aria-expanded") === "true"
+      && !!document.querySelector("#tv-control-menu .ctx-item");
+  });
+  const expanded = () => browser.execute(
+    () => document.querySelector(".tv-menu-btn")?.getAttribute("aria-expanded") === "true",
+  );
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!(await expanded())) await actOn(browser, ".tv-menu-btn");
+    try {
+      await browser.waitUntil(ready, { timeout: 2000, interval: 100, timeoutMsg: message });
+      return;
+    } catch {
+      // A closing menu set aria-expanded false; loop and open it again.
+    }
+  }
+  await browser.waitUntil(ready, { timeout: WAIT_MS, interval: 100, timeoutMsg: message });
+}
+
+// Suggestion scenarios need suggestions on, but the controls menu is rebuilt on
+// every open and a click can be lost while it closes under parallel workers.
+// Set the same persisted key and dispatch the same preference event the menu
+// writes, then let the app's own listener read it back. The menu wiring itself
+// is asserted in `terminal-chrome`.
 async function enableSuggestions(browser) {
-  const item = '#tv-control-menu .ctx-item[data-control="suggestions"]';
-  const checked = async () => browser.execute(() =>
-    document.querySelector('#tv-control-menu .ctx-item[data-control="suggestions"]')
-      ?.getAttribute("aria-checked") ?? null,
-  );
-
-  const open = async (message) => {
-    const alreadyOpen = await browser.execute(
-      () => document.getElementById("tv-control-menu") !== null,
-    );
-    if (!alreadyOpen) await actOn(browser, ".tv-menu-btn");
-    await waitForSelector(browser, item, message);
-    await browser.waitUntil(
-      async () => (await checked()) !== null,
-      {
-        timeout: 5000,
-        timeoutMsg: "Suggestions: the menu checkbox never reported its state",
-      },
-    );
-  };
-
-  await open("Suggestions: the controls menu did not open");
-  if ((await checked()) !== "true") {
-    await actOn(browser, item);
-  }
-
-  await open("Suggestions: the controls menu did not reopen");
-  if ((await checked()) !== "true") {
-    await actOn(browser, item);
-    await open("Suggestions: the controls menu did not reopen");
-  }
-  await waitFor(
-    browser,
-    () => document.querySelector('#tv-control-menu .ctx-item[data-control="suggestions"]')
-      ?.getAttribute("aria-checked") === "true",
-    "Suggestions: the menu checkbox never reported checked",
-  );
-  await browser.keys("\uE00C");
+  await browser.execute(() => {
+    try {
+      localStorage.setItem("comnd-suggestions", "1");
+    } catch {
+      // Storage refused: the app's in-memory value is not reachable from here.
+    }
+    window.dispatchEvent(new CustomEvent("comnd:suggestions", { detail: true }));
+  });
 }
 
 /** Wait until the ghost shows exactly `text` in a box the user can actually see. */
@@ -3100,8 +3097,7 @@ async function main() {
 
         // 4. Toggle wiring: each checkbox applies the existing behaviour and
         //    reports its state.
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not open for timestamps");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not open for timestamps");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="timestamps"]');
         await waitFor(
           browser,
@@ -3109,8 +3105,7 @@ async function main() {
             ?? false,
           "Terminal chrome: the timestamps toggle did not reach the terminal",
         );
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not reopen for timestamps");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen for timestamps");
         await waitFor(
           browser,
           () => document.querySelector('#tv-control-menu .ctx-item[data-control="timestamps"]')
@@ -3125,11 +3120,9 @@ async function main() {
         );
 
         // Auto-copy is the third checkbox; its state is persisted the same way.
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not open for auto-copy");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not open for auto-copy");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="auto-copy"]');
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not reopen for auto-copy");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen for auto-copy");
         await waitFor(
           browser,
           () => document.querySelector('#tv-control-menu .ctx-item[data-control="auto-copy"]')
@@ -3139,8 +3132,7 @@ async function main() {
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="auto-copy"]');
 
         // Theme cycles and its label names the next state.
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not open for the theme");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not open for the theme");
         assert.match(
           await browser.execute(() => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"]')
             ?.textContent ?? ""),
@@ -3148,8 +3140,7 @@ async function main() {
           "Terminal chrome: the theme item does not name the current and next theme",
         );
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="theme"]');
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not reopen after the theme change");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen after the theme change");
         assert.match(
           await browser.execute(() => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"]')
             ?.textContent ?? ""),
@@ -3206,8 +3197,7 @@ async function main() {
         // A menu opened over the terminal must not outlive that view: its items
         // would still act on the hidden terminal. Mod+, switches to Settings,
         // whose global listener runs while the menu owns focus.
-        await actOn(browser, ".tv-menu-btn");
-        await waitForSelector(browser, "#tv-control-menu", "Terminal chrome: the menu did not open before leaving the terminal");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not open before leaving the terminal");
         await sendKeys(browser, ["\uE009", ",", "\uE000"]);
         await waitFor(
           browser,

@@ -418,9 +418,9 @@ mod tests {
 
         assert_eq!(report.fetched, 5);
         assert_eq!(report.no_primary_ip, 1);
-        assert!(
-            report.skipped_platform >= 1,
-            "mock serves an unmapped platform slug: {:?}",
+        assert_eq!(
+            report.skipped_platform, 0,
+            "every mock device is on a mapped platform: {:?}",
             report
         );
         // `fetched` counts the raw devices the API returned (those with no

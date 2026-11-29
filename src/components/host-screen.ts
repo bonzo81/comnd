@@ -339,6 +339,7 @@ export class HostScreen {
                 <option value="auto" ${(!h?.highlight_profile || h?.highlight_profile === "auto") ? "selected" : ""}>Auto (use platform)</option>
                 <option value="cisco-iosxe" ${h?.highlight_profile === "cisco-iosxe" ? "selected" : ""}>Cisco IOS-XE</option>
                 <option value="cisco-nxos" ${h?.highlight_profile === "cisco-nxos" ? "selected" : ""}>Cisco NX-OS</option>
+                <option value="juniper-junos" ${h?.highlight_profile === "juniper-junos" ? "selected" : ""}>Juniper Junos OS</option>
                 <option value="f5-tmos" ${h?.highlight_profile === "f5-tmos" ? "selected" : ""}>F5 TMOS</option>
                 <option value="linux-bash" ${h?.highlight_profile === "linux-bash" ? "selected" : ""}>Linux Bash</option>
                 <option value="none" ${h?.highlight_profile === "none" ? "selected" : ""}>Off (no highlighting)</option>

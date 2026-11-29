@@ -1,0 +1,404 @@
+commands:
+  - name: show interfaces
+    syntax: "show interfaces [<interface>] [| match <regex>]"
+    tokens:
+      - lit: show interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Interface name, e.g. ge-0/0/0 or ae0
+      - pipe: true
+        filters:
+          - lit: match
+            var: regex
+            type: free
+          - lit: except
+            var: regex
+            type: free
+          - lit: count
+          - lit: no-more
+        optional: true
+        repeatable: true
+    description: |
+      Shows link state, addresses and counters for one interface, or the
+      summary state of every interface.
+
+      Junos names interfaces by type and slot: ge-0/0/0 is a Gigabit Ethernet
+      port, xe-0/0/0 a 10 Gigabit port, ae0 a LAG and lo0 the loopback.
+    category: interfaces
+    mode: operational
+    aliases:
+      - sh int
+    examples:
+      - command: show interfaces ge-0/0/0
+        description: Detail for one port
+      - command: show interfaces | match "Physical link|Description"
+        description: Link state with descriptions
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - troubleshooting
+
+  - name: show interfaces terse
+    syntax: "show interfaces terse [<interface>]"
+    tokens:
+      - lit: show interfaces terse
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Interface name, e.g. ge-0/0/0
+    description: |
+      One line per interface: name, admin state, link state and configured
+      addresses. The fastest way to see which ports are up and what addressing
+      each one carries.
+    category: interfaces
+    mode: operational
+    aliases:
+      - sh int terse
+    examples:
+      - command: show interfaces terse
+        description: Every interface in one screen
+      - command: show interfaces terse ge-0/0/0
+        description: One interface only
+    versions:
+      introduced: "7.4"
+      deprecated: null
+      notes: Juniper documents the command as introduced before 7.4; the PTX variant is dated 12.1.
+    tags:
+      - interfaces
+      - troubleshooting
+
+  - name: show interfaces extensive
+    syntax: "show interfaces <interface> extensive"
+    tokens:
+      - lit: show interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: extensive
+    description: |
+      Shows every counter and error class the interface keeps: input and output
+      bytes, discards, CRC and framing errors, and MAC statistics.
+
+      Use it when a link is up but traffic is degraded — a rising CRC or
+      'errors' count points at the physical path, not the configuration.
+    category: interfaces
+    mode: operational
+    aliases: []
+    examples:
+      - command: show interfaces ge-0/0/0 extensive
+        description: Full counters for one port
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - troubleshooting
+      - counters
+
+  - name: show interfaces diagnostics optics
+    syntax: "show interfaces <interface> diagnostics optics"
+    tokens:
+      - lit: show interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. xe-0/0/0
+      - lit: diagnostics optics
+    description: |
+      Reads the digital optical monitoring values the transceiver reports:
+      transmit and receive power, temperature, voltage and bias current.
+
+      Compare receive power against the transceiver's own alarm thresholds to
+      separate a dirty or failing optic from a remote-end problem.
+    category: interfaces
+    mode: operational
+    aliases: []
+    examples:
+      - command: show interfaces xe-0/0/0 diagnostics optics
+        description: Optical levels for one port
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - optics
+      - troubleshooting
+
+  - name: show lldp neighbors
+    syntax: "show lldp neighbors [detail]"
+    tokens:
+      - lit: show lldp neighbors
+      - lit: detail
+        optional: true
+    description: |
+      Lists the devices advertising themselves on each port, and the port they
+      advertise from.
+
+      'detail' adds management addresses, system description and VLAN
+      information. On EX switches LLDP is on by default; on routers it needs
+      'set protocols lldp interface all'.
+    category: interfaces
+    mode: operational
+    aliases:
+      - sh lldp nei
+    examples:
+      - command: show lldp neighbors
+        description: Neighbour summary per port
+      - command: show lldp neighbors detail
+        description: Full neighbour records
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - discovery
+
+  - name: show arp
+    syntax: "show arp [no-resolve] [interface <interface>]"
+    tokens:
+      - lit: show arp
+      - lit: no-resolve
+        optional: true
+      - lit: interface
+        optional: true
+      - var: interface
+        type: enumerable
+        source: device
+        optional: true
+        description: Interface to list
+    description: |
+      Shows the IPv4 address-to-MAC bindings the Routing Engine has learned.
+
+      'no-resolve' prints addresses instead of names, which is faster and
+      cannot be delayed by a missing PTR record.
+    category: interfaces
+    mode: operational
+    aliases:
+      - sh arp
+    examples:
+      - command: show arp no-resolve
+        description: Bindings with numeric addresses
+      - command: show arp interface ge-0/0/0.0
+        description: Bindings learned on one unit
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - layer2
+      - troubleshooting
+
+  - name: set interfaces description
+    syntax: "set interfaces <interface> description <text>"
+    tokens:
+      - lit: set
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: description
+      - var: text
+        type: free
+        description: Free-text label for the port
+    description: |
+      Labels an interface in the candidate configuration. The description is
+      what 'show interfaces' and the LLDP neighbour display, so put the circuit
+      id or peer name here.
+
+      Nothing takes effect until 'commit' runs.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set interfaces ge-0/0/0 description "uplink to core-1"
+        description: Label the port
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+
+  - name: set interfaces disable
+    syntax: "set interfaces <interface> disable"
+    tokens:
+      - lit: set
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: disable
+    description: |
+      Administratively disables an interface.
+
+      The link goes down when the configuration is committed. Junos has no
+      'shutdown' keyword: 'disable' is the whole command, and 'delete
+      interfaces <interface> disable' brings the port back.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set interfaces ge-0/0/0 disable
+        description: Take the port out of service
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+
+  - name: set interfaces mtu
+    syntax: "set interfaces <interface> mtu <bytes>"
+    tokens:
+      - lit: set
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. xe-0/0/0
+      - lit: mtu
+      - var: bytes
+        type: numeric
+        min: 256
+        max: 9192
+        description: MTU in bytes
+    description: |
+      Sets the maximum transmission unit for an interface.
+
+      Both ends of a link must agree, or large packets are silently dropped.
+      Junos allows up to 9192 bytes for jumbo frames on most platforms.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set interfaces xe-0/0/0 mtu 9192
+        description: Enable jumbo frames
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+      - mtu
+
+  - name: set interfaces unit family inet address
+    syntax: "set interfaces <interface> unit <unit> family inet address <address>"
+    tokens:
+      - lit: set
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: unit
+      - var: unit
+        type: numeric
+        min: 0
+        max: 16385
+        description: Logical unit number
+      - lit: family inet address
+      - var: address
+        type: free
+        description: Address and prefix length, e.g. 192.0.2.1/24
+    description: |
+      Assigns an IPv4 address to a logical unit.
+
+      Physical interfaces start at unit 0. Give each VLAN or subinterface its
+      own unit number, and add 'family inet6 address' for IPv6.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24
+        description: Address the physical port
+      - command: set interfaces ge-0/0/0 unit 100 family inet address 198.51.100.1/30
+        description: Address a VLAN subinterface
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+      - ipv4
+
+  - name: delete interfaces description
+    syntax: "delete interfaces <interface> description"
+    tokens:
+      - lit: delete
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: description
+    description: |
+      Removes an interface's description from the candidate configuration.
+
+      Junos has no negation prefix: 'delete' names the statement to remove, and
+      the whole subtree under it goes with it. Commit to apply.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: delete interfaces ge-0/0/0 description
+        description: Clear the description
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+
+  - name: delete interfaces unit family inet address
+    syntax: "delete interfaces <interface> unit <unit> family inet address"
+    tokens:
+      - lit: delete
+      - lit: interfaces
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface name, e.g. ge-0/0/0
+      - lit: unit
+      - var: unit
+        type: numeric
+        min: 0
+        max: 16385
+        description: Logical unit number
+      - lit: family inet address
+    description: |
+      Removes the IPv4 address statements from a logical unit.
+
+      Deleting a statement removes everything beneath it, so this clears every
+      address on that unit, not one of several. Commit to apply.
+    category: interfaces
+    mode: configuration
+    aliases: []
+    examples:
+      - command: delete interfaces ge-0/0/0 unit 0 family inet address
+        description: Unaddress the unit
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - interfaces
+      - configuration
+      - ipv4

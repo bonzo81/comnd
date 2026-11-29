@@ -25,6 +25,17 @@ knowledge-base/
       security.yaml
       monitoring.yaml
   cisco-nxos/
+  juniper-junos/
+    index.yaml
+    commands/
+      operational.yaml
+      interfaces.yaml
+      routing.yaml
+      switching.yaml
+      security.yaml
+      system.yaml
+      monitoring.yaml
+      shell.yaml
   f5-tmos/
   linux-bash/
 ```
@@ -97,7 +108,7 @@ commands:
 
 **`category`** — Logical grouping: `networking`, `routing`, `system`, `security`, `monitoring`, and so on. It must match an existing category used in other entries.
 
-**`mode`** — Which CLI mode the command is valid in. The mode must match a prompt pattern defined in the `index.yaml` file for that platform. Common values for Cisco platforms: `user-exec`, `privileged-exec`, `global-config`, `interface-config`, `routing-config`. For F5: `tmsh-root`, `ltm`, `net`, `sys`. For Linux: `shell`.
+**`mode`** — Which CLI mode the command is valid in. The mode must match a prompt pattern defined in the `index.yaml` file for that platform. Common values for Cisco platforms: `user-exec`, `privileged-exec`, `global-config`, `interface-config`, `routing-config`. For Junos: `operational`, `configuration`, `shell`. For F5: `tmsh-root`, `ltm`, `net`, `sys`. For Linux: `shell`.
 
 **`examples`** — At least one example with a `command` and `description`. These appear as clickable entries in the side panel for quick reference.
 

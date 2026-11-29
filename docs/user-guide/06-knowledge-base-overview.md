@@ -2,13 +2,14 @@
 
 ## What's Included
 
-Comnd ships with four platform knowledge bases. Each KB is self-contained. Commands are described in full for that platform. No cross-references are needed at runtime.
+Comnd ships with five platform knowledge bases. Each KB is self-contained. Commands are described in full for that platform. No cross-references are needed at runtime.
 
 | Platform ID | Covers |
 |---|---|
 | `linux-bash` | General Linux/bash commands — networking, filesystem, process management, package tools |
 | `cisco-iosxe` | Cisco IOS-XE — routers, Catalyst switches, ASR and ISR platforms |
 | `cisco-nxos` | Cisco NX-OS — Nexus data center switches |
+| `juniper-junos` | Juniper Junos OS — MX, EX, SRX and PTX platforms |
 | `f5-tmos` | F5 BIG-IP TMOS / tmsh — load balancers, application delivery controllers |
 
 When you connect to a device, you select the platform in the host settings. Comnd loads the knowledge base for that platform and uses it for suggestion matching. If you change the platform assignment, the suggestion data changes immediately — no restart needed.
@@ -43,6 +44,11 @@ Comnd detects the current CLI mode from the device prompt. This determines which
 - In `Router#` (privileged exec mode) → you see `show` commands, `ping`, `traceroute`
 - In `Router(config)#` (global config mode) → you see config commands like `hostname`, `interface`, `ip route`
 - In `Router(config-if)#` (interface config mode) → you see interface-specific config commands like `ip address`, `shutdown`
+
+**Example:** On a Juniper Junos OS device:
+- In `lab@lab-junos>` (operational mode) → you see `show`, `ping`, `request` and `clear` commands
+- In `lab@lab-junos#` (configuration mode) → you see `set`, `delete`, `commit` and `rollback`
+- In `lab@lab-junos%` (shell) → you see Unix commands such as `cli`, `ls` and `ifconfig`
 
 The current mode is shown on the session tab's tooltip.
 

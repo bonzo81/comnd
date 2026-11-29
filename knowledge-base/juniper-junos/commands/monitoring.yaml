@@ -1,0 +1,215 @@
+commands:
+  - name: show log messages
+    syntax: "show log messages [| match <regex> | last <count>]"
+    tokens:
+      - lit: show log messages
+      - pipe: true
+        filters:
+          - lit: match
+            var: regex
+            type: free
+          - lit: except
+            var: regex
+            type: free
+          - lit: last
+            var: count
+            type: numeric
+          - lit: count
+          - lit: no-more
+        optional: true
+        repeatable: true
+    description: |
+      Shows /var/log/messages: interface transitions, protocol events, login
+      records and commit messages.
+
+      This is the first log to read after an unexpected change. Pipe through
+      '| last 50' or '| match' rather than scrolling a busy device's whole
+      history.
+    category: monitoring
+    mode: operational
+    aliases:
+      - sh log messages
+    examples:
+      - command: show log messages
+        description: The whole log
+      - command: show log messages | last 50
+        description: The most recent entries only
+      - command: show log messages | match ge-0/0/0
+        description: Entries mentioning one interface
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - logging
+      - troubleshooting
+
+  - name: show log
+    syntax: "show log <file>"
+    tokens:
+      - lit: show log
+      - var: file
+        type: free
+        description: Log file name under /var/log
+    description: |
+      Shows any log file in /var/log, not just messages.
+
+      Useful names are 'interactive-commands' (every CLI command run) and the
+      per-protocol logs written by syslog configuration. 'file list /var/log'
+      shows what exists.
+    category: monitoring
+    mode: operational
+    aliases: []
+    examples:
+      - command: show log interactive-commands
+        description: Commands entered on this device
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - logging
+
+  - name: show system alarms
+    syntax: "show system alarms"
+    tokens:
+      - lit: show system alarms
+    description: |
+      Lists outstanding system alarms, such as a failed fan, a bad disk or a
+      configuration that is running on a degraded RE.
+
+      Alarms clear themselves when the condition is fixed, so an alarm that
+      survives a reboot is the one to chase.
+    category: monitoring
+    mode: operational
+    aliases:
+      - sh system alarms
+    examples:
+      - command: show system alarms
+        description: Current alarms
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - health
+      - troubleshooting
+
+  - name: show chassis alarms
+    syntax: "show chassis alarms"
+    tokens:
+      - lit: show chassis alarms
+    description: |
+      Lists chassis alarms: power supply, fan tray, temperature and hardware
+      faults.
+
+      These are the alarms that matter for staying up. A fan alarm is urgent;
+      the chassis will shut down on temperature if it is ignored.
+    category: monitoring
+    mode: operational
+    aliases:
+      - sh chassis alarms
+    examples:
+      - command: show chassis alarms
+        description: Chassis-level alarms
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - hardware
+      - health
+
+  - name: monitor traffic interface
+    syntax: "monitor traffic interface <interface> [matching <expression>]"
+    tokens:
+      - lit: monitor traffic interface
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface to capture on
+      - lit: matching
+        optional: true
+      - var: expression
+        type: free
+        optional: true
+        description: Berkeley packet filter expression
+    description: |
+      Captures packets on an interface and prints them in tcpdump format.
+
+      The capture runs on the Routing Engine, so it sees what the RE receives,
+      not what the forwarding hardware drops. Press Ctrl+C to stop; there is no
+      write to disk.
+    category: monitoring
+    mode: operational
+    aliases: []
+    examples:
+      - command: monitor traffic interface ge-0/0/0
+        description: Capture everything on one port
+      - command: monitor traffic interface ge-0/0/0 matching "host 192.0.2.1"
+        description: Capture one conversation
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - troubleshooting
+      - packet-capture
+
+  - name: monitor interface
+    syntax: "monitor interface <interface>"
+    tokens:
+      - lit: monitor interface
+      - var: interface
+        type: enumerable
+        source: device
+        description: Interface to poll
+    description: |
+      Refreshes one interface's counters once a second until you quit.
+
+      Watch the byte and error counters move while you reproduce a fault; a
+      count that climbs only under load is a physical or duplex problem.
+    category: monitoring
+    mode: operational
+    aliases:
+      - monitor int
+    examples:
+      - command: monitor interface ge-0/0/0
+        description: Live counters for one port
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - interfaces
+      - counters
+
+  - name: show system processes extensive
+    syntax: "show system processes extensive"
+    tokens:
+      - lit: show system processes extensive
+    description: |
+      Lists processes sorted by CPU use.
+
+      On a busy device the routing protocol process at the top of this list is
+      the usual answer to 'why are adjacencies flapping'.
+    category: monitoring
+    mode: operational
+    aliases:
+      - sh system processes extensive
+    examples:
+      - command: show system processes extensive
+        description: Processes by CPU use
+    versions:
+      introduced: "12.1"
+      deprecated: null
+      notes: null
+    tags:
+      - monitoring
+      - health

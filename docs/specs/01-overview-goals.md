@@ -65,9 +65,10 @@ Built with **Tauri v2** (Rust backend + web frontend). Uses the OS native webvie
 | `linux-bash` | Linux / Unix bash shell | General bash, common distros |
 | `cisco-iosxe` | Cisco IOS-XE | Routers, Cat switches, ASR, ISR |
 | `cisco-nxos` | Cisco NX-OS | Nexus data centre switches |
+| `juniper-junos` | Juniper Junos OS | MX, EX, SRX and PTX platforms |
 | `f5-tmos`   | F5 BIG-IP TMOS / tmsh | Load balancers, application delivery |
 
-Additional platforms added post-MVP (Junos, Palo Alto PAN-OS, Aruba, etc.)
+Additional platforms added post-MVP (Palo Alto PAN-OS, Aruba, etc.)
 
 
 ---

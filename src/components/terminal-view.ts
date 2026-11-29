@@ -131,6 +131,7 @@ function getSearchDecorations(): ISearchDecorationOptions {
 const MODE_TINTS: Record<string, string> = {
   "cisco-iosxe": "var(--color-platform-tint-iosxe)",
   "cisco-nxos": "var(--color-platform-tint-nxos)",
+  "juniper-junos": "var(--color-platform-tint-junos)",
   "f5-tmos": "var(--color-platform-tint-tmos)",
   "linux-bash": "var(--color-platform-tint-bash)",
   "config": "var(--color-platform-tint-iosxe)",

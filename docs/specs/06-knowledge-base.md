@@ -40,6 +40,12 @@ knowledge-base/
     index.yaml
     commands/
       ...
+  juniper-junos/
+    index.yaml
+    commands/
+      operational.yaml
+      interfaces.yaml
+      ...
   f5-tmos/
     index.yaml
     commands/
@@ -294,6 +300,8 @@ The existing `mode` field already gates which commands appear in which prompt co
 Each platform defines its own mode values. Commands use these in the `mode` field.
 
 **Cisco IOS-XE / NX-OS:** `user-exec`, `privileged-exec`, `global-config`, `interface-config`, `routing-config`, `line-config`
+
+**Juniper Junos OS:** `operational`, `configuration`, `shell`. Junos declares no `negation_prefix`: a configuration change that removes a statement is authored as its own `delete ...` entry alongside the `set ...` entry, so no engine support is needed.
 
 **F5 TMOS:** `tmsh-root`, `ltm`, `net`, `sys`, `bash`
 
