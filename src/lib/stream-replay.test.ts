@@ -253,7 +253,7 @@ const JUNOS_INDEX = platform(
     shell: "^[\\w.\\-]+@[\\w.\\-]+(?::[^%]*)?%$",
   },
   "operational",
-  ["^[Pp]assword:\\s*$"],
+  ["^[Pp]assword:\\s*$", "^[Nn]ew [Pp]assword:\\s*$", "^[Rr]etype new [Pp]assword:\\s*$"],
 );
 
 /**

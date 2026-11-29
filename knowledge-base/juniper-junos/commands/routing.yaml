@@ -251,7 +251,7 @@ commands:
       - troubleshooting
 
   - name: set routing-options static route
-    syntax: "set routing-options static route <prefix> next-hop <next-hop>"
+    syntax: "set routing-options static route <prefix> (next-hop <next-hop> | discard | reject)"
     tokens:
       - lit: set
       - lit: routing-options
@@ -259,16 +259,22 @@ commands:
       - var: prefix
         type: free
         description: Destination prefix, e.g. 0.0.0.0/0
-      - lit: next-hop
+      - choice: [next-hop, discard, reject]
+        descriptions:
+          next-hop: Forward traffic to an address or interface
+          discard: Drop matching traffic silently
+          reject: Drop matching traffic and return ICMP unreachable
       - var: next-hop
         type: free
-        description: Next-hop address or interface
+        optional: true
+        description: Next-hop address or interface (only with next-hop)
     description: |
       Adds a static route to the candidate configuration.
 
       Use 'discard' or 'reject' in place of a next hop for a null route. Static
-      routes default to preference 5, so they lose to OSPF and BGP unless the
-      preference is raised.
+      routes default to preference 5, and a lower preference wins, so a default
+      static route beats OSPF (10) and BGP (170). Raise the preference to make
+      the static route less preferred.
     category: routing
     mode: configuration
     aliases: []
@@ -304,8 +310,10 @@ commands:
       Enables OSPF on an interface inside an area.
 
       The area must already exist as a statement or be created by this command.
-      Junos defaults to point-to-point links as broadcast network type, so set
-      'interface-type p2p' on a routed port, or the adjacency never forms.
+      Junos defaults Ethernet interfaces to the broadcast network type, which
+      uses DR/BDR election and forms adjacencies normally. On a point-to-point
+      link, set 'interface-type p2p' on both ends so the setting matches the
+      peer.
     category: routing
     mode: configuration
     aliases: []

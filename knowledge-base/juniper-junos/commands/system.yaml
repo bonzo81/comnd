@@ -17,9 +17,9 @@ commands:
       - command: show system uptime
         description: Clock, boot time and protocol uptime
     versions:
-      introduced: "12.1"
+      introduced: "7.4"
       deprecated: null
-      notes: null
+      notes: Juniper documents the command as introduced before 7.4.
     tags:
       - system
       - troubleshooting
@@ -302,15 +302,16 @@ commands:
       - choice: [super-user, operator, read-only, unauthorized]
         descriptions:
           super-user: Full configuration access
-          operator: Operational commands and limited config
+          operator: clear, network, reset, trace and view commands
           read-only: Operational commands only
           unauthorized: No access until authorised
     description: |
       Assigns a login class to a local user.
 
-      The class decides both the permission bits and the login prompt: an
-      operator gets '%' rather than '>', and a read-only user cannot enter
-      configuration mode. Pair it with an authentication method on the same user.
+      The class decides the permission bits. An operator can run clear,
+      network, reset, trace and view commands, but cannot enter configuration
+      mode or start a shell. A read-only user can only view. Pair the class
+      with an authentication method on the same user.
     category: system
     mode: configuration
     aliases: []

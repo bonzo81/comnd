@@ -7,7 +7,8 @@ commands:
       Returns from the FreeBSD shell to the Junos CLI.
 
       The shell prompt is 'user@host%'; after 'cli' the prompt becomes
-      'user@host>'. 'exit' logs out of the device instead.
+      'user@host>'. From a shell opened with 'start shell', 'exit' returns to
+      the CLI; only an initial login shell exits the device.
     category: shell
     mode: shell
     aliases: []

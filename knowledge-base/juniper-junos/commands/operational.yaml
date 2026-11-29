@@ -1,6 +1,6 @@
 commands:
   - name: show version
-    syntax: "show version [brief | detail]"
+    syntax: "show version [brief | detail] [| match <regex> | except <regex> | count | no-more]"
     tokens:
       - lit: show version
       - choice: [brief, detail]
@@ -95,7 +95,7 @@ commands:
       - troubleshooting
 
   - name: show configuration
-    syntax: "show configuration [| display set | match <regex> | except <regex> | count]"
+    syntax: "show configuration [| display set | match <regex> | except <regex> | count | no-more]"
     tokens:
       - lit: show configuration
       - pipe: true
@@ -201,8 +201,8 @@ commands:
     mode: operational
     aliases: []
     examples:
-      - command: ping 192.0.2.1
-        description: Default five probes
+      - command: ping 192.0.2.1 count 5
+        description: Five probes (without count, Junos pings continuously)
       - command: ping 192.0.2.1 count 20 rapid
         description: Fast burst of twenty probes
     versions:
@@ -214,7 +214,7 @@ commands:
       - reachability
 
   - name: traceroute
-    syntax: "traceroute <host> [no-resolve] [as-number-lookup] [ttl <number>]"
+    syntax: "traceroute <host> [no-resolve | as-number-lookup] [ttl <number>]"
     tokens:
       - lit: traceroute
       - var: host
@@ -439,9 +439,9 @@ commands:
       - command: start shell user root
         description: Root shell, if the login is permitted to
     versions:
-      introduced: "12.1"
+      introduced: "7.4"
       deprecated: null
-      notes: null
+      notes: Juniper documents the command as introduced before 7.4.
     tags:
       - shell
       - system

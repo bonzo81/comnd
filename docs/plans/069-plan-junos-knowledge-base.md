@@ -73,8 +73,8 @@ mapping, docs and tests.
 
 - Config sub-context is coarse: `[edit interfaces]` banners do not change the
   prompt, so all config commands share `configuration` mode.
-- Only the login `Password:` prompt is guarded; `New password:` /
-  `Retype new password:` are not included unless observed.
+- `Password:`, `New password:` and `Retype new password:` are guarded. Other
+  vendor-specific prompt variants are not included unless observed.
 - Exact shell command list is left to authoring (common Unix commands plus
   `cli`, `start shell`, `file ...`).
 - Junos highlighter keyword sets are left to implementation, matched to

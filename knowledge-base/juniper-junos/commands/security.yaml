@@ -41,13 +41,13 @@ commands:
       - firewall
 
   - name: show security flow session
-    syntax: "show security flow session [summary] [extensive]"
+    syntax: "show security flow session [summary | extensive]"
     tokens:
       - lit: show security flow session
       - choice: [summary, extensive]
         optional: true
         descriptions:
-          summary: One line per session
+          summary: Aggregate session counters, not per-session rows
           extensive: Add byte counts and flags
     description: |
       Shows the sessions the flow module is tracking.
@@ -63,7 +63,7 @@ commands:
       - command: show security flow session
         description: Active sessions
       - command: show security flow session summary
-        description: Session counts per protocol
+        description: Aggregate counters, not individual sessions
     versions:
       introduced: "12.1"
       deprecated: null
@@ -83,8 +83,9 @@ commands:
       Lists IKE phase 1 security associations with their state and exchange
       type.
 
-      An SA that stays 'Matured' or flaps points at a proposal mismatch or a
-      NAT device in the path rather than the policy itself.
+      'UP' means the SA negotiated; 'DOWN' means it has not. An SA that stays
+      'DOWN', disappears, or repeatedly renegotiates points at a proposal
+      mismatch or a NAT device in the path rather than the policy itself.
     category: security
     mode: operational
     aliases:

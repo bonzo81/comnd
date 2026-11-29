@@ -1,8 +1,13 @@
 commands:
   - name: show ethernet-switching table
-    syntax: "show ethernet-switching table [<vlan>] [brief | detail]"
+    syntax: "show ethernet-switching table [vlan-name <vlan> | vlan <vlan>] [brief | detail | extensive]"
     tokens:
       - lit: show ethernet-switching table
+      - choice: [vlan-name, vlan]
+        optional: true
+        descriptions:
+          vlan-name: ELS switches, such as QFX and EX
+          vlan: Non-ELS switches
       - var: vlan
         type: free
         optional: true
@@ -25,6 +30,8 @@ commands:
         description: Every learned MAC
       - command: show ethernet-switching table detail
         description: Add entry flags and age
+      - command: show ethernet-switching table vlan-name users
+        description: Scope to the VLAN named users on an ELS switch
     versions:
       introduced: "12.1"
       deprecated: null
@@ -104,8 +111,10 @@ commands:
     description: |
       Shows the spanning-tree role and state per port.
 
-      A port stuck in 'Discarding' that should be forwarding is blocked by a
-      loop somewhere upstream, not by its own configuration.
+      A port stuck in 'Discarding' that should be forwarding can be blocked by
+      an upstream loop or by local root protection putting it in a
+      root-inconsistent state. Check the role and any protection state before
+      assuming the cause is upstream.
     category: switching
     mode: operational
     aliases:
@@ -134,9 +143,10 @@ commands:
     description: |
       Shows LACP state for each member link of an aggregated interface.
 
-      A member must be 'Active' and 'Collecting distributing'. A link showing
-      'Defaulted' is not receiving LACP PDUs, which is usually a mismatch
-      between active and passive modes at the two ends.
+      A healthy member shows 'Collecting distributing' and may be Active or
+      Passive; only one end must be Active, so active/passive is valid. A
+      passive/passive pair cannot initiate negotiation. A link showing
+      'Defaulted' is not receiving LACP PDUs.
     category: switching
     mode: operational
     aliases:
@@ -210,8 +220,10 @@ commands:
       Puts a switch port into a VLAN.
 
       The port must be in family ethernet-switching, not family inet: a port is
-      either switched or routed. Untagged traffic takes the members configured
-      here; tag additional VLANs on the same port with the same statement.
+      either switched or routed. On an access port, the single member VLAN
+      carries untagged traffic. On a trunk, 'vlan members' only lists allowed
+      VLANs; untagged traffic enters the native VLAN, which is configured
+      separately with 'native-vlan-id'.
     category: switching
     mode: configuration
     aliases: []
@@ -240,14 +252,15 @@ commands:
     description: |
       Removes a VLAN from the candidate configuration.
 
-      Deleting the VLAN also removes its member assignments. Commit to apply,
-      and check for ports left with no VLAN first.
+      Deleting the VLAN removes the 'vlans' subtree, but not interface
+      membership stored under 'interfaces'. Remove or reassign those
+      references explicitly before committing.
     category: switching
     mode: configuration
     aliases: []
     examples:
       - command: delete vlans users
-        description: Remove the VLAN and its assignments
+        description: Remove the VLAN (interface memberships remain)
     versions:
       introduced: "12.1"
       deprecated: null

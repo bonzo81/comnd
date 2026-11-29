@@ -66,9 +66,9 @@ commands:
       - command: show interfaces terse ge-0/0/0
         description: One interface only
     versions:
-      introduced: "12.1"
+      introduced: "7.4"
       deprecated: null
-      notes: null
+      notes: Juniper documents the command as introduced before 7.4; the PTX variant is dated 12.1.
     tags:
       - interfaces
       - troubleshooting

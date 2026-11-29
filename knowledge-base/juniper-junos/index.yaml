@@ -13,5 +13,7 @@ prompt_patterns:
   shell: '^[\w.\-]+@[\w.\-]+(?::[^%]*)?%$'
 secret_prompt_patterns:
   - '^[Pp]assword:\s*$'
+  - '^[Nn]ew [Pp]assword:\s*$'
+  - '^[Rr]etype new [Pp]assword:\s*$'
 default_mode: operational
 negation_prefix: null
