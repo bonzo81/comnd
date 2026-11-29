@@ -348,8 +348,8 @@ Cancel button available at all stages. On failure, error overlay with retry butt
     side.
 * Chrome tint, progress bar, toast entrance, the terminal frame's focus tint and the navigation are the
   animated transitions. **The side panel's width is not one of them** — it lands in a single frame,
-  because the arrow-key resizer calls `applyWidth()` then `fitAddon.fit()` in the same tick, so FitAddon
-  would measure the pre-transition width and the grid would settle on the wrong column count. What
+  because the arrow-key resizer sets the width and the terminal's ResizeObserver fits the new content
+  box before the next paint, so no frame shows the pre-transition width. What
   settles in the panel is its content (220ms), when the panel opens or its tab changes; a resize does
   not settle it, since nothing is arriving. Animating the pane itself would show the old terminal
   through it and read as an overlay, which ADR-003 forbids.

@@ -29,7 +29,7 @@ Communication between frontend and backend via Tauri v2's IPC command system (ty
   * On network drop: detect via read timeout, show "Disconnected" overlay with reconnect button
   * On intentional disconnect (user closes session or types `exit`): clean channel/session teardown
 * **SSH agent forwarding:** Not in MVP. Post-MVP consideration.
-* **Terminal size negotiation:** Initial terminal dimensions sent on channel open. On window resize (including sidebar open/close), a PTY resize request is sent to the remote host so output reformats correctly.
+* **Terminal size negotiation:** Initial terminal dimensions sent on channel open. On window resize (including sidebar open/close), a PTY resize request is sent to the remote host so output reformats correctly. A single `ResizeObserver` on the terminal container — plus xterm's screen box, which moves on a font-size or line-height change — drives every refit; there is no other fit path.
 
 ## Connection Error Handling
 

@@ -334,9 +334,8 @@ class App {
       Math.min(MAX_WIDTH, Math.floor(this.bodyRow.clientWidth * 0.4)),
     );
 
-    // The terminal refits and re-anchors its ghost text from the window resize
-    // event, so announce the layout change once per frame rather than
-    // reaching into it from here.
+    // The nav tooltip is fixed to the viewport, so announce the layout change
+    // once per frame; the terminal refits from its own ResizeObserver.
     let frame = 0;
     const settle = () => {
       if (frame) return;
@@ -1146,7 +1145,8 @@ class App {
       t.view.setPanelActive(t.sessionId === sessionId);
     }
 
-    // Fit terminal after showing
+    // Kept: an explicit fit for the caller that knows the tab just appeared;
+    // the observer also fires on the new box before the next paint.
     requestAnimationFrame(() => {
       tab.view.fit();
       tab.view.applyChromeTint();
