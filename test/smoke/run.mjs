@@ -1700,64 +1700,40 @@ async function launchAndConnect(browser, dataDir) {
  * vanishes while waiting, retry the open instead of reading a dead node.
  */
 async function openControlsMenu(browser, message) {
-  const item = "#tv-control-menu .ctx-item";
+  const ready = () => browser.execute(() => {
+    const trigger = document.querySelector(".tv-menu-btn");
+    return trigger?.getAttribute("aria-expanded") === "true"
+      && !!document.querySelector("#tv-control-menu .ctx-item");
+  });
+  const expanded = () => browser.execute(
+    () => document.querySelector(".tv-menu-btn")?.getAttribute("aria-expanded") === "true",
+  );
   for (let attempt = 0; attempt < 4; attempt++) {
-    const hasItem = await browser.execute(
-      () => !!document.querySelector("#tv-control-menu .ctx-item"),
-    );
-    if (!hasItem) await actOn(browser, ".tv-menu-btn");
+    if (!(await expanded())) await actOn(browser, ".tv-menu-btn");
     try {
-      await waitForSelector(browser, item, message, { timeout: 2000 });
+      await browser.waitUntil(ready, { timeout: 2000, interval: 100, timeoutMsg: message });
       return;
     } catch {
-      // The stale menu closed during the wait; loop and click the trigger again.
+      // A closing menu set aria-expanded false; loop and open it again.
     }
   }
-  await waitForSelector(browser, item, message);
+  await browser.waitUntil(ready, { timeout: WAIT_MS, interval: 100, timeoutMsg: message });
 }
 
-// Suggestions are off until the controls menu's checkbox is checked, and the
-// menu is rebuilt on every open, so act through actOn and prove the state by
-// reopening the menu rather than holding a handle across the render.
-// `syncTerminalControlsMenu` writes aria-checked after the items exist, so a
-// missing attribute is "state unknown", never "off" — the persisted value can
-// be on. A click can also be lost while the menu is torn down under parallel
-// workers, so re-check and retry once instead of assuming one click landed.
+// Suggestion scenarios need suggestions on, but the controls menu is rebuilt on
+// every open and a click can be lost while it closes under parallel workers.
+// Set the same persisted key and dispatch the same preference event the menu
+// writes, then let the app's own listener read it back. The menu wiring itself
+// is asserted in `terminal-chrome`.
 async function enableSuggestions(browser) {
-  const item = '#tv-control-menu .ctx-item[data-control="suggestions"]';
-  const checked = async () => browser.execute(() =>
-    document.querySelector('#tv-control-menu .ctx-item[data-control="suggestions"]')
-      ?.getAttribute("aria-checked") ?? null,
-  );
-
-  const open = async (message) => {
-    await openControlsMenu(browser, message);
-    await browser.waitUntil(
-      async () => (await checked()) !== null,
-      {
-        timeout: 5000,
-        timeoutMsg: "Suggestions: the menu checkbox never reported its state",
-      },
-    );
-  };
-
-  await open("Suggestions: the controls menu did not open");
-  if ((await checked()) !== "true") {
-    await actOn(browser, item);
-  }
-
-  await open("Suggestions: the controls menu did not reopen");
-  if ((await checked()) !== "true") {
-    await actOn(browser, item);
-    await open("Suggestions: the controls menu did not reopen");
-  }
-  await waitFor(
-    browser,
-    () => document.querySelector('#tv-control-menu .ctx-item[data-control="suggestions"]')
-      ?.getAttribute("aria-checked") === "true",
-    "Suggestions: the menu checkbox never reported checked",
-  );
-  await browser.keys("\uE00C");
+  await browser.execute(() => {
+    try {
+      localStorage.setItem("comnd-suggestions", "1");
+    } catch {
+      // Storage refused: the app's in-memory value is not reachable from here.
+    }
+    window.dispatchEvent(new CustomEvent("comnd:suggestions", { detail: true }));
+  });
 }
 
 /** Wait until the ghost shows exactly `text` in a box the user can actually see. */
