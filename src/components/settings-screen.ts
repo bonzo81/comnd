@@ -112,7 +112,7 @@ function inlineStatusClass(kind: "ok" | "err" | "progress" | ""): string {
 
 export class SettingsScreen {
   private container: HTMLElement | null = null;
-  private itemId = "llm";
+  private itemId = "general";
   private config: AppConfig | null = null;
   /** One transactional save path for every config field on this screen.
    *  Exposed so page-level tests can assert each control is wired to the

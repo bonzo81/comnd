@@ -313,6 +313,32 @@ describe("SettingsScreen — stale async page loads", () => {
   });
 });
 
+describe("SettingsScreen — initial page (#259)", () => {
+  async function mountFresh() {
+    const h = createHarness();
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    return { container, screen };
+  }
+
+  it("opens on General, not LLM API / KB Import", async () => {
+    const { container } = await mountFresh();
+    expect(container.querySelector(".settings-nav-item.active")?.getAttribute("data-item-id")).toBe("general");
+    expect(container.querySelector("#ts-format")).not.toBeNull();
+    expect(container.querySelector("#llm-url")).toBeNull();
+  });
+
+  it("renders and highlights the LLM pane when it is selected", async () => {
+    const { container, screen } = await mountFresh();
+    screen.setItem("llm");
+    expect(container.querySelector(".settings-nav-item.active")?.getAttribute("data-item-id")).toBe("llm");
+    expect(container.querySelector("#llm-url")).not.toBeNull();
+  });
+});
+
 describe("SettingsScreen — config save wiring (#148)", () => {
   interface Wire {
     name: string;

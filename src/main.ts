@@ -95,7 +95,7 @@ class App {
   private kbScreenWrapper: HTMLElement;
   private settingsWrapper: HTMLElement;
   private settingsScreen: SettingsScreen;
-  private settingsItemId = "llm";
+  private settingsItemId = "general";
   private replayWrapper: HTMLElement | null = null;
   private replayScreen: ReplayScreen | null = null;
   private contentCol: HTMLElement;
