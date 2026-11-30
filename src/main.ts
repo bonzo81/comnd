@@ -49,6 +49,7 @@ import {
   SECTION_TITLES, SHORTCUT_DEFS, SHORTCUT_SECTIONS,
 } from "./lib/shortcuts";
 import { initContextMenu, setToggleState } from "./lib/a11y";
+import { buildControlsMenu, syncControlsMenu } from "./lib/terminal-controls-menu";
 import { tabText } from "./lib/tab-description";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -1413,32 +1414,7 @@ class App {
 
     this.closeTerminalControlsMenu(false);
 
-    const menu = document.createElement("div");
-    menu.className = "context-menu";
-    menu.id = "tv-control-menu";
-
-    const item = (control: string, label: string, role: "menuitem" | "menuitemcheckbox") => {
-      const el = document.createElement("div");
-      el.className = "ctx-item";
-      el.dataset.control = control;
-      el.setAttribute("role", role);
-      el.textContent = label;
-      menu.appendChild(el);
-      return el;
-    };
-    const divider = () => {
-      const el = document.createElement("div");
-      el.className = "ctx-divider";
-      menu.appendChild(el);
-    };
-
-    item("timestamps", "Line timestamps", "menuitemcheckbox");
-    item("suggestions", "Command suggestions", "menuitemcheckbox");
-    item("auto-copy", "Auto-copy on selection", "menuitemcheckbox");
-    item("highlight", "Output highlighting", "menuitemcheckbox");
-    divider();
-    item("theme", "Terminal theme", "menuitem");
-    item("search", "Search scrollback", "menuitem");
+    const menu = buildControlsMenu();
 
     menu.addEventListener("click", (e) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>(".ctx-item");
@@ -1495,31 +1471,14 @@ class App {
   /** Paint the open menu from the active session's current control state. */
   private syncTerminalControlsMenu(): void {
     const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
-    if (!view) return;
+    if (!view || !this.controlsMenuEl) return;
     const state = view.getControlState();
-
-    const setChecked = (control: string, on: boolean, disabled = false) => {
-      const item = this.controlsMenuEl?.querySelector<HTMLElement>(
-        `.ctx-item[data-control="${control}"]`,
-      );
-      if (!item) return;
-      item.setAttribute("aria-checked", String(on));
-      item.classList.toggle("ctx-disabled", disabled);
-      if (disabled) item.setAttribute("aria-disabled", "true");
-      else item.removeAttribute("aria-disabled");
-    };
-    setChecked("timestamps", state.timestamps);
-    setChecked("suggestions", state.suggestions);
-    setChecked("auto-copy", state.autoCopy);
-    setChecked("highlight", state.highlight, !state.highlightAvailable);
-
-    const theme = this.controlsMenuEl?.querySelector<HTMLElement>(
-      '.ctx-item[data-control="theme"]',
+    syncControlsMenu(
+      this.controlsMenuEl,
+      state,
+      `Terminal theme: ${terminalThemeLabel(state.theme)}`
+        + ` — next ${terminalThemeLabel(nextTerminalTheme(state.theme))}`,
     );
-    if (theme) {
-      theme.textContent = `Terminal theme: ${terminalThemeLabel(state.theme)}`
-        + ` — next ${terminalThemeLabel(nextTerminalTheme(state.theme))}`;
-    }
   }
 
   private closeTerminalControlsMenu(restoreFocus = true): void {

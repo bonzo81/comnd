@@ -205,13 +205,21 @@ separate top bar or device status bar.
   sessions to the same host keep the same label). Hovering a tab shows host
   name, hostname, platform + version, detected mode and connection state; the
   same facts are the tab's accessible description (`aria-describedby`),
-  refreshed in place when status or mode changes. Tabs keep the
-  `tablist`/`tab` roles and Tab reachability.
+  refreshed in place when status or mode changes. A tab paints the same
+  full-height rounded row as a nav host row (32px at the default scale, 6px
+  radius, the shared hover tint); the active tab keeps its accent underline.
+  Tabs keep the `tablist`/`tab` roles and Tab reachability.
 * **Controls menu** — the sliders button opens a `role="menu"` popover with
   line timestamps, command suggestions, auto-copy on selection, output
   highlighting (disabled for a host with no highlighter), terminal theme and
   scrollback search. The first four are `menuitemcheckbox` items exposing
-  `aria-checked`; theme and search are plain `menuitem`s. Enter/Space opens,
+  `aria-checked` and a visible accent tick in a fixed marker column, so a
+  sighted user reads the same state an assistive technology is told and the
+  label cannot shift when a state flips; the tick is `aria-hidden` so the state
+  is not announced twice. A row that cannot be toggled is disabled — muted with
+  the not-allowed cursor, no hover surface, and the reason in its tooltip — and
+  the open menu repaints in place when a shortcut or another tab changes the
+  state. Theme and search are plain `menuitem`s. Enter/Space opens,
   arrows/Home/End move, Enter/Space applies, Escape or Tab closes and returns
   focus to the button.
 * **≡ panel button** — icon-only, toggles the side panel and keeps

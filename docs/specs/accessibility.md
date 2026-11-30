@@ -15,7 +15,10 @@ Implemented and verified by code review + build:
   (`tablist`/`tab`, each with an `aria-describedby` device summary), status
   regions (`role="status"`, `role="alert"`, `aria-live`).
 - Toggle controls expose state: the controls menu's checkbox items use
-  `aria-checked`; nav section headers use `aria-expanded`; the icon-only
+  `aria-checked` and show a matching accent tick (the marker is `aria-hidden`,
+  so the state is announced once); a row that cannot be toggled is disabled
+  with the app-wide treatment and names the reason in its tooltip; nav section
+  headers use `aria-expanded`; the icon-only
   session-tab-bar panel button uses `aria-expanded` + `aria-controls`.
 - Visible keyboard focus indicators on all controls: a global
   `*:focus-visible` outline (2px accent, see `src/styles/main.css`) plus

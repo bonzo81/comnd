@@ -16,6 +16,33 @@
   font-size: var(--font-size-base);
 }
 
+/* Menu checkbox rows keep a fixed marker column, so the labels line up and the
+   row cannot shift when a state flips. aria-checked is the state itself; the
+   tick is its visible half and stays out of the accessible name. */
+.ctx-item[role="menuitemcheckbox"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ctx-check {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+  visibility: hidden;
+}
+
+.ctx-check svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ctx-item[aria-checked="true"] > .ctx-check {
+  visibility: visible;
+}
+
 .ctx-item:hover {
   background: var(--color-surface-selected);
 }
@@ -30,9 +57,18 @@
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
+/* Disabled rows use the app-wide disabled language (half opacity plus the
+   not-allowed cursor) and drop the hover surface. Pointer events stay on so
+   the cursor and the reason in the tooltip work; the click guard is in the
+   handler. */
 .ctx-item.ctx-disabled {
-  opacity: 0.45;
-  pointer-events: none;
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ctx-item.ctx-disabled:hover,
+.ctx-item.ctx-disabled:focus {
+  background: none;
 }
 
 .ctx-danger {
