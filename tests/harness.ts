@@ -426,6 +426,7 @@ export const TERMINAL_MEMBERS = [
   "onResize",
   "onScroll",
   "onSelectionChange",
+  "onWriteParsed",
   "open",
   "options",
   "registerDecoration",
@@ -472,6 +473,7 @@ export interface TerminalFake {
   emitScroll(y: number): void;
   emitRender(start: number, end: number): void;
   emitSelectionChange(): void;
+  emitWriteParsed(): void;
   /** Run the handler registered through `attachCustomKeyEventHandler`
    *  (defaults to `true`, i.e. xterm would handle the key). */
   handleKey(e: KeyboardEvent): boolean;
@@ -482,6 +484,7 @@ type RenderHandler = (event: { start: number; end: number }) => void;
 type ResizeHandler = (size: { cols: number; rows: number }) => void;
 type ScrollHandler = (newPosition: number) => void;
 type SelectionHandler = () => void;
+type WriteParsedHandler = () => void;
 
 function subscribe<T>(handlers: Set<T>, handler: T): Disposable {
   handlers.add(handler);
@@ -507,6 +510,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
   const resizeHandlers = new Set<ResizeHandler>();
   const scrollHandlers = new Set<ScrollHandler>();
   const selectionHandlers = new Set<SelectionHandler>();
+  const writeParsedHandlers = new Set<WriteParsedHandler>();
 
   let customKeyHandler: ((e: KeyboardEvent) => boolean) | null = null;
   let selection = "";
@@ -633,6 +637,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     resizeHandlers.clear();
     scrollHandlers.clear();
     selectionHandlers.clear();
+    writeParsedHandlers.clear();
     selection = "";
   };
 
@@ -670,6 +675,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     onResize: (handler: ResizeHandler) => subscribe(resizeHandlers, handler),
     onScroll: (handler: ScrollHandler) => subscribe(scrollHandlers, handler),
     onSelectionChange: (handler: SelectionHandler) => subscribe(selectionHandlers, handler),
+    onWriteParsed: (handler: WriteParsedHandler) => subscribe(writeParsedHandlers, handler),
     attachCustomKeyEventHandler: (handler: (e: KeyboardEvent) => boolean): void => {
       customKeyHandler = handler;
     },
@@ -724,6 +730,9 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     },
     emitSelectionChange: (): void => {
       for (const handler of [...selectionHandlers]) handler();
+    },
+    emitWriteParsed: (): void => {
+      for (const handler of [...writeParsedHandlers]) handler();
     },
     handleKey: (e: KeyboardEvent): boolean => (customKeyHandler ? customKeyHandler(e) : true),
   };

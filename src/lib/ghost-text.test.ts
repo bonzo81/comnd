@@ -49,7 +49,7 @@ function makeGhost(cursorX = 3) {
     container.remove();
   });
 
-  return { ghost, buffer: fake.buffer, el, badge, cellWidth: rect.width / 10 };
+  return { ghost, fake, buffer: fake.buffer, el, badge, cellWidth: rect.width / 10 };
 }
 
 afterEach(() => {
@@ -95,6 +95,20 @@ describe("GhostText — positioning", () => {
     ghost.reposition();
 
     expect(parseFloat(el.style.left)).toBe(before);
+  });
+
+  it("re-anchors on parsed output, so a late echo does not leave it over the typed cells", () => {
+    const { ghost, fake, buffer, el, cellWidth } = makeGhost(3);
+    ghost.showPayload({ kind: "text", text: "faces" }, 0);
+    const before = parseFloat(el.style.left);
+
+    // The echo lands after the ghost painted: the parse is what moves the
+    // cursor, and the glyphs must follow it instead of staying over the cells
+    // the echo just wrote.
+    buffer.cursorX = 4;
+    fake.emitWriteParsed();
+
+    expect(parseFloat(el.style.left) - before).toBe(cellWidth);
   });
 });
 

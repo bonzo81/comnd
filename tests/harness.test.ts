@@ -182,6 +182,7 @@ describe("terminal fake", () => {
       "onResize",
       "onScroll",
       "onSelectionChange",
+      "onWriteParsed",
       "open",
       "options",
       "registerDecoration",
@@ -279,16 +280,19 @@ describe("terminal fake", () => {
     const resize = fake.terminal.onResize((s) => seen.push(s));
     const scroll = fake.terminal.onScroll((y) => seen.push(y));
     const selection = fake.terminal.onSelectionChange(() => seen.push("selection"));
+    const writeParsed = fake.terminal.onWriteParsed(() => seen.push("parsed"));
 
     fake.emitData("a");
     fake.emitResize(40, 12);
     fake.emitScroll(3);
     fake.emitSelectionChange();
-    expect(seen).toEqual(["a", { cols: 40, rows: 12 }, 3, "selection"]);
+    fake.emitWriteParsed();
+    expect(seen).toEqual(["a", { cols: 40, rows: 12 }, 3, "selection", "parsed"]);
 
-    for (const disposable of [data, resize, scroll, selection]) disposable.dispose();
+    for (const disposable of [data, resize, scroll, selection, writeParsed]) disposable.dispose();
     fake.emitData("b");
-    expect(seen).toHaveLength(4);
+    fake.emitWriteParsed();
+    expect(seen).toHaveLength(5);
   });
 
   it("delivers render events and drops them on unsubscribe and dispose", () => {
