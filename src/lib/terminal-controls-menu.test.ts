@@ -25,28 +25,43 @@ afterEach(() => {
 });
 
 describe("buildControlsMenu", () => {
-  it("puts search first, then the theme, then the toggles", () => {
+  it("puts the search field first, then the theme, then the toggles", () => {
     const menu = buildControlsMenu();
 
     expect(menu.id).toBe("tv-control-menu");
     expect(menu.className).toBe("context-menu");
+    expect(menu.firstElementChild?.className).toBe("ctx-search-row");
     expect(controls(menu)).toEqual([
-      "search",
       "theme",
       "timestamps",
       "suggestions",
       "auto-copy",
       "highlight",
     ]);
-    // The divider separates the two action rows from the settings rows.
+    // The divider separates the theme row from the settings rows.
     expect([...menu.children][2].className).toBe("ctx-divider");
+  });
+
+  it("builds an empty search field that searches as it is typed", () => {
+    const menu = buildControlsMenu();
+    const field = menu.querySelector<HTMLInputElement>(".ctx-search");
+
+    expect(field).not.toBeNull();
+    expect(field!.type).toBe("search");
+    expect(field!.value).toBe("");
+    expect(field!.getAttribute("aria-label")).toBe("Search scrollback");
+    expect(field!.placeholder).toContain("Search");
+    // The shared input class carries the styling; the menu only positions it.
+    expect(field!.classList.contains("form-input")).toBe(true);
+    expect(field!.classList.contains("form-input-sm")).toBe(true);
+    // A live region so the count is announced as it changes.
+    expect(menu.querySelector(".ctx-search-count")?.getAttribute("aria-live")).toBe("polite");
   });
 
   it("gives every row a name, an info tip and the control glyph at the right edge", () => {
     const menu = buildControlsMenu();
 
     const expected: Array<[control: string, label: string]> = [
-      ["search", "Search scrollback"],
       ["theme", "Terminal theme"],
       ["timestamps", "Line timestamps"],
       ["suggestions", "Command suggestions"],
@@ -65,11 +80,11 @@ describe("buildControlsMenu", () => {
       expect(tip).not.toBeNull();
       expect(tip!.textContent!.length).toBeGreaterThan(label.length);
 
-      const control_ = row.querySelector<HTMLElement>(":scope > .ctx-control");
-      expect(control_).not.toBeNull();
-      expect(control_!.getAttribute("aria-hidden")).toBe("true");
-      expect(control_!.querySelector("svg")).not.toBeNull();
-      // No pill switch: the icon in the control slot is the toggle.
+      const controlEl = row.querySelector<HTMLElement>(":scope > .ctx-control");
+      expect(controlEl).not.toBeNull();
+      expect(controlEl!.getAttribute("aria-hidden")).toBe("true");
+      expect(controlEl!.querySelector("svg")).not.toBeNull();
+      // The icon in the control slot is the toggle; no switch sits beside it.
       expect(row.querySelector(".settings-switch")).toBeNull();
     }
   });
@@ -77,7 +92,7 @@ describe("buildControlsMenu", () => {
   it("leaves the tip closed until the info glyph is used", () => {
     const menu = buildControlsMenu();
     const tips = [...menu.querySelectorAll(".settings-info-tip")];
-    expect(tips.length).toBe(6);
+    expect(tips.length).toBe(5);
     for (const tip of tips) expect(tip.closest(".ctx-info")?.hasAttribute("data-tip-open")).toBe(false);
   });
 
@@ -86,9 +101,7 @@ describe("buildControlsMenu", () => {
     for (const control of ["timestamps", "suggestions", "auto-copy", "highlight"]) {
       expect(item(menu, control).getAttribute("role")).toBe("menuitemcheckbox");
     }
-    for (const control of ["search", "theme"]) {
-      expect(item(menu, control).getAttribute("role")).toBe("menuitem");
-    }
+    expect(item(menu, "theme").getAttribute("role")).toBe("menuitem");
   });
 });
 
@@ -116,7 +129,6 @@ describe("syncControlsMenu", () => {
     syncControlsMenu(menu, { ...ALL_OFF, theme: "cream" });
     expect(theme.querySelector(".ctx-label")?.textContent).toBe("Terminal theme: Cream");
     expect(theme.querySelector(".settings-info-tip")?.textContent).toContain("Next: Light");
-    // The control glyph follows the theme.
     expect(theme.querySelector(".ctx-control")?.innerHTML).not.toBe(darkGlyph);
   });
 

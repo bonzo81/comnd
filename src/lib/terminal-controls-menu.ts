@@ -38,7 +38,6 @@ const TOGGLE_ROWS: Array<[control: string, label: string]> = [
  * Settings row has between its label and its info tooltip.
  */
 const ROW_DESCRIPTIONS: Record<string, string> = {
-  search: "Search this terminal's scrollback and step through the matches.",
   theme: "Cycle the terminal colour scheme.",
   timestamps: "Show when each line of output arrived, in a gutter beside the terminal.",
   suggestions: "Suggest commands from the knowledge base for this platform as you type.",
@@ -182,19 +181,33 @@ export function buildControlsMenu(): HTMLElement {
   menu.className = "context-menu";
   menu.id = "tv-control-menu";
 
-  // Search first: it is the one row that starts something rather than changing
-  // a setting, and it is reached most often mid-session.
-  const search = document.createElement("div");
-  search.className = "ctx-item";
-  search.dataset.control = "search";
-  search.setAttribute("role", "menuitem");
-  search.setAttribute("aria-label", ROW_DESCRIPTIONS.search);
-  search.append(
-    labelSpan("Search scrollback"),
-    infoSpan(ROW_DESCRIPTIONS.search),
-    controlSpan(ROW_ICONS.search),
-  );
-  menu.appendChild(search);
+  // The search field is the first row, not a row that opens one: typing goes
+  // straight into the scrollback, and the shortcut lands here with the caret
+  // already in place.
+  const searchRow = document.createElement("div");
+  searchRow.className = "ctx-search-row";
+  searchRow.setAttribute("role", "none");
+
+  const glyph = document.createElement("span");
+  glyph.className = "ctx-search-icon";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.innerHTML = ROW_ICONS.search;
+
+  const field = document.createElement("input");
+  field.type = "search";
+  field.className = "form-input form-input-sm ctx-search";
+  field.placeholder = "Search scrollback…";
+  field.setAttribute("aria-label", "Search scrollback");
+  field.autocomplete = "off";
+  field.spellcheck = false;
+
+  const count = document.createElement("span");
+  count.className = "ctx-search-count";
+  count.setAttribute("aria-live", "polite");
+  count.setAttribute("aria-label", "Matches");
+
+  searchRow.append(glyph, field, count);
+  menu.appendChild(searchRow);
 
   // Theme keeps its name and current value on screen: the glyph and the name
   // both change with the theme, so the click confirms itself.

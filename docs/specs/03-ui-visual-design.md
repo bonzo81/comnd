@@ -209,27 +209,25 @@ separate top bar or device status bar.
   full-height rounded row as a nav host row (32px at the default scale, 6px
   radius, the shared hover tint); the active tab keeps its accent underline.
   Tabs keep the `tablist`/`tab` roles and Tab reachability.
-* **Controls menu** — the sliders button opens a `role="menu"` popover, in this
-  order: scrollback search, terminal theme, a divider, then line timestamps,
-  command suggestions, auto-copy on selection and output highlighting (disabled
-  for a host with no highlighter). Rows are compact, like the collapsed toolbar:
-  each leads with the glyph that toolbar used for the same control, and a
-  toggle row ends in the same pill switch the Settings page uses, so on/off
-  reads the same way everywhere. The row's name is not painted inline — it is a
-  tooltip on hover and on keyboard focus, styled as the Settings info tip,
-  opened to the left because the menu is anchored to the window's right edge;
-  `aria-label` carries the same name for assistive technology. The switch is
-  decorative: out of the tab order, hidden from assistive technology and never
-  the click target, because the row is the menu item and `aria-checked` is the
-  single source of the state. A tick column was tried and rejected: it read as
-  a to-do list. The theme row is the one row that keeps visible text: its glyph
-  (moon, half moon, low sun, sun) and its name follow the active theme, and its
-  tooltip names the theme a click would switch to. A row that cannot be toggled
-  is disabled — muted with the not-allowed cursor, no hover surface, and the
-  reason in its tooltip and accessible name — and the open menu repaints in
-  place when a shortcut or another tab changes the state.
-  Enter/Space opens, arrows/Home/End move, Enter/Space applies, Escape or Tab
-  closes and returns focus to the button.
+* **Controls menu** — the sliders button opens a `role="menu"` popover. The
+  first row is the scrollback search field itself, not a row that opens one:
+  typing searches as it goes, the match count sits at the field's right edge in
+  a live region, `Enter` steps forward and `Shift+Enter` back, and
+  `Ctrl+Shift+F` opens the menu with the caret already in the field. A divider
+  separates the field and the theme row from the settings rows: line
+  timestamps, command suggestions, auto-copy on selection and output
+  highlighting (disabled for a host with no highlighter). A row copies a
+  Settings row — the name, the small (i) whose tooltip carries the fuller
+  description, then the control at the right edge. That control is the row's
+  own glyph, and it is the toggle: accent while the setting is on, tertiary
+  while it is off. The theme row is the one row kept above the settings: its
+  glyph (moon, half moon, low sun, sun) and its name both follow the active
+  theme, and its tooltip names the theme a click would apply. Rows carry
+  `menuitem`/`menuitemcheckbox` with `aria-checked`; the glyph and the (i) are
+  `aria-hidden` because the row's accessible name already carries the label and
+  description, plus the reason when a row is disabled. Closing the menu drops
+  the search highlights. Enter/Space opens, arrows/Home/End move, Enter/Space
+  applies, Escape or Tab closes and returns focus to the button.
 * **≡ panel button** — icon-only, toggles the side panel and keeps
   `aria-expanded` and `aria-controls="tv-sidebar"`. `Ctrl+Shift+B` reaches the
   same lifecycle (spec 07), and a rebinding updates `aria-keyshortcuts`.

@@ -3038,7 +3038,7 @@ async function main() {
           expanded: document.querySelector(".tv-menu-btn")?.getAttribute("aria-expanded"),
           haspopup: document.querySelector(".tv-menu-btn")?.getAttribute("aria-haspopup"),
           role: document.querySelector("#tv-control-menu")?.getAttribute("role"),
-          focused: document.activeElement?.dataset?.control ?? null,
+          focusedSearch: document.activeElement?.classList.contains("ctx-search") ?? false,
           items: [...document.querySelectorAll("#tv-control-menu .ctx-item")].map((el) => ({
             control: el.dataset.control,
             role: el.getAttribute("role"),
@@ -3049,28 +3049,26 @@ async function main() {
         assert.equal(opened.expanded, "true", "Terminal chrome: the menu button did not report aria-expanded");
         assert.equal(opened.haspopup, "menu", "Terminal chrome: the menu button does not advertise aria-haspopup");
         assert.equal(opened.role, "menu", "Terminal chrome: the popover is not a role=\"menu\"");
-        assert.equal(opened.focused, "timestamps",
-          "Terminal chrome: opening the menu did not focus its first item");
+        assert(opened.focusedSearch,
+          "Terminal chrome: opening the menu did not focus the search field");
         assert.deepEqual(
           opened.items.map((item) => item.control),
-          ["timestamps", "suggestions", "auto-copy", "highlight", "theme", "search"],
-          "Terminal chrome: the menu does not host all six controls",
+          ["theme", "timestamps", "suggestions", "auto-copy", "highlight"],
+          "Terminal chrome: the menu does not host the theme and the four toggles in order",
         );
         assert.deepEqual(
-          opened.items.slice(0, 4).map((item) => item.role),
-          ["menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox"],
-          "Terminal chrome: the toggles are not menuitemcheckbox items",
+          opened.items.map((item) => item.role),
+          ["menuitem", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox"],
+          "Terminal chrome: the menu rows do not carry the expected roles",
         );
-        assert.equal(opened.items[4].role, "menuitem");
-        assert.equal(opened.items[5].role, "menuitem");
         // This host has highlight_profile "none": the toggle must be disabled.
-        assert.equal(opened.items[3].disabled, true,
+        assert.equal(opened.items.find((item) => item.control === "highlight")?.disabled, true,
           "Terminal chrome: output highlighting is not disabled for a host with no highlighter");
 
         await browser.keys("\uE015"); // ArrowDown
         assert.equal(
           await browser.execute(() => document.activeElement?.dataset?.control ?? null),
-          "suggestions",
+          "theme",
           "Terminal chrome: ArrowDown did not move menu focus",
         );
 
@@ -3131,34 +3129,56 @@ async function main() {
         );
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="auto-copy"]');
 
-        // Theme cycles and its label names the next state.
+        // Theme cycles; its name and its tip name the current and next state.
         await openControlsMenu(browser, "Terminal chrome: the menu did not open for the theme");
-        assert.match(
-          await browser.execute(() => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"]')
-            ?.textContent ?? ""),
-          /Terminal theme: Dark — next Warm charcoal/,
-          "Terminal chrome: the theme item does not name the current and next theme",
-        );
+        const themeFacts = () => browser.execute(() => ({
+          label: document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .ctx-label')
+            ?.textContent ?? "",
+          tip: document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .settings-info-tip')
+            ?.textContent ?? "",
+          glyph: document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .ctx-control')
+            ?.innerHTML ?? "",
+        }));
+        const darkFacts = await themeFacts();
+        assert.equal(darkFacts.label, "Terminal theme: Dark",
+          "Terminal chrome: the theme item does not name the current theme");
+        assert.match(darkFacts.tip, /Next: Warm charcoal\./,
+          "Terminal chrome: the theme item does not name the next theme");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="theme"]');
         await openControlsMenu(browser, "Terminal chrome: the menu did not reopen after the theme change");
-        assert.match(
-          await browser.execute(() => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"]')
-            ?.textContent ?? ""),
-          /Terminal theme: Warm charcoal — next Cream/,
-          "Terminal chrome: the theme did not cycle",
-        );
+        const warmFacts = await themeFacts();
+        assert.equal(warmFacts.label, "Terminal theme: Warm charcoal",
+          "Terminal chrome: the theme did not cycle");
+        assert.match(warmFacts.tip, /Next: Cream\./,
+          "Terminal chrome: the theme tip did not follow the change");
+        assert.notEqual(warmFacts.glyph, darkFacts.glyph,
+          "Terminal chrome: the theme glyph did not change with the theme");
 
-        // Search opens the transient bar and focuses its input.
-        await actOn(browser, '#tv-control-menu .ctx-item[data-control="search"]');
+        // The search field is the menu's first row and typing searches at once.
+        const searchOpen = await browser.execute(() => {
+          const field = document.querySelector("#tv-control-menu .ctx-search");
+          return {
+            exists: !!field,
+            focused: document.activeElement === field,
+            label: field?.getAttribute("aria-label") ?? "",
+          };
+        });
+        assert(searchOpen.exists, "Terminal chrome: the menu has no search field");
+        assert.equal(searchOpen.label, "Search scrollback",
+          "Terminal chrome: the search field has no accessible name");
+        assert(searchOpen.focused,
+          "Terminal chrome: opening the menu did not put the caret in the search field");
+
+        await browser.keys("Welcome");
         await waitFor(browser, () => {
-          const bar = document.querySelector(".tv-search-bar");
-          return !!bar && !bar.classList.contains("hidden");
-        }, "Terminal chrome: the search item did not open the search bar");
-        assert(
-          await browser.execute(() => document.activeElement?.classList.contains("tv-search-input") ?? false),
-          "Terminal chrome: the search item did not focus the search input",
-        );
-        await browser.keys("\uE00C"); // close the transient search bar
+          const count = document.querySelector("#tv-control-menu .ctx-search-count");
+          return /^\d+$/.test(count?.textContent ?? "") && Number(count?.textContent) > 0;
+        }, "Terminal chrome: the menu search field did not report a match count");
+        const searchValue = await browser.execute(() =>
+          document.querySelector("#tv-control-menu .ctx-search")?.value ?? "");
+        assert.equal(searchValue, "Welcome",
+          "Terminal chrome: the search field did not keep what was typed");
+        await browser.keys("\uE00C"); // Escape closes the menu and drops the marks
 
         // 5. The panel toggle is icon-only, sits beside the menu button, and
         //    keeps its aria-expanded state.

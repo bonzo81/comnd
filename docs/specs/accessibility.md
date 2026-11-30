@@ -15,16 +15,19 @@ Implemented and verified by code review + build:
   (`tablist`/`tab`, each with an `aria-describedby` device summary), status
   regions (`role="status"`, `role="alert"`, `aria-live`).
 - Toggle controls expose state: the controls menu's checkbox rows use
-  `aria-checked` and show the same pill switch as the Settings page (the switch
-  is decorative, out of the tab order and `aria-hidden`, so the state is
-  announced once from the row — a tick was rejected as the cue because it reads
-  as a to-do list); their names are not painted inline but are always present as
-  `aria-label` and shown visually in a tooltip on hover **and** `:focus-visible`,
-  so no name is pointer-only. A row that cannot be toggled is disabled
-  with the app-wide treatment and names the reason in its tooltip and accessible
-  name; nav section
+  `aria-checked` and paint their control glyph accent-on/tinted-off, so the
+  glyph in the control slot is the toggle itself (a tick was rejected as the
+  cue because it reads as a to-do list, and a separate switch beside the glyph
+  read as two controls for one setting); each row also carries the Settings
+  info (i), whose tooltip repeats the accessible description, and the row's
+  accessible name carries label + description. A row that cannot be toggled is
+  disabled with the app-wide treatment and names the reason in its tooltip and
+  accessible name; nav section
   headers use `aria-expanded`; the icon-only
   session-tab-bar panel button uses `aria-expanded` + `aria-controls`.
+- The scrollback search field is the controls menu's first row: it has an
+  `aria-label`, and its match count is a `aria-live="polite"` region, so the
+  result count is announced as the query changes.
 - Visible keyboard focus indicators on all controls: a global
   `*:focus-visible` outline (2px accent, see `src/styles/main.css`) plus
   component-specific focus styles for context-menu items, session tabs, KB

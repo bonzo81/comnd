@@ -14,7 +14,7 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | `Escape` | Dismiss dropdown / controls menu / side panel, returning focus to the terminal or the menu button | Dropdown, menu or panel open |
 | `↑` / `↓` | Navigate dropdown (if open) / pass through to remote (if closed) | Terminal |
 | `Enter`  | Send command to remote (always); closes dropdown if open | Terminal |
-| `Ctrl+Shift+F` | Search terminal scrollback | Terminal |
+| `Ctrl+Shift+F` | Search terminal scrollback (opens the controls menu with the search field focused) | Terminal |
 | `Ctrl+Shift+B` | Open side panel → undock it into its own window → dock it back | Terminal |
 | `Ctrl+Shift+W` | Close active tab (with confirm) | Terminal |
 | `Ctrl+Shift+Q` | Disconnect active session (with confirm) | Terminal |

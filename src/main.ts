@@ -117,6 +117,7 @@ class App {
   private controlsMenuEl: HTMLElement | null = null;
   private controlsMenuOutside: ((e: MouseEvent) => void) | null = null;
   private controlsMenuUnsubPrefs: (() => void) | null = null;
+  private controlsMenuUnsubSearch: (() => void) | null = null;
   private panelStateUnsub: (() => void) | null = null;
   private terminalArea: HTMLElement;
 
@@ -1096,6 +1097,12 @@ class App {
       () => this.closeTab(sessionId),
       (hostId) => this.connectHostById(hostId),
     );
+    // The scrollback-search shortcut opens the controls menu, whose first row
+    // is the search field; the caret lands there ready to type.
+    view.onOpenSearchCb = () => {
+      this.activateTab(sessionId);
+      this.openTerminalControlsMenu();
+    };
     // Failed attempts keep their tab open for Retry but hold no SSH session,
     // Failed attempts keep their tab open for Retry but hold no SSH session,
     // so the tab must follow each transition, not just tab add/remove.
@@ -1423,7 +1430,7 @@ class App {
       if (!target || target.classList.contains("ctx-disabled")) return;
       const control = target.dataset.control;
       // Return focus to the trigger; an action that needs focus elsewhere
-      // (scrollback search) takes it after this.
+      // takes it after this.
       this.closeTerminalControlsMenu();
       switch (control) {
         case "timestamps": view.toggleTimestamps(); break;
@@ -1431,9 +1438,27 @@ class App {
         case "auto-copy": view.toggleAutoCopy(); break;
         case "highlight": view.toggleOutputHighlight(); break;
         case "theme": view.cycleTerminalTheme(); break;
-        case "search": view.openSearch(); break;
       }
     });
+
+    // The search field is the menu's first row: typing searches the scrollback
+    // as it goes, Enter steps forward and Shift+Enter back.
+    const search = menu.querySelector<HTMLInputElement>(".ctx-search");
+    const searchCount = menu.querySelector<HTMLElement>(".ctx-search-count");
+    if (search) {
+      this.controlsMenuUnsubSearch = view.onSearchResults((n) => {
+        if (searchCount) searchCount.textContent = n > 0 ? String(n) : "";
+      });
+      search.addEventListener("input", () => {
+        view.search(search.value);
+      });
+      search.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        e.stopPropagation();
+        view.search(search.value, e.shiftKey ? -1 : 1);
+      });
+    }
 
     document.body.appendChild(menu);
     this.controlsMenuEl = menu;
@@ -1449,6 +1474,10 @@ class App {
 
     trigger.setAttribute("aria-expanded", "true");
     initContextMenu(menu, () => this.closeTerminalControlsMenu());
+    // The field is the reason the menu exists now: open with the caret in it
+    // and the previous query selected, so typing replaces it.
+    search?.focus();
+    search?.select();
 
     // A preference change from a shortcut or another tab must reach the open
     // menu's checked state, not only the next time it opens.
@@ -1480,12 +1509,17 @@ class App {
   private closeTerminalControlsMenu(restoreFocus = true): void {
     this.controlsMenuUnsubPrefs?.();
     this.controlsMenuUnsubPrefs = null;
+    this.controlsMenuUnsubSearch?.();
+    this.controlsMenuUnsubSearch = null;
     if (this.controlsMenuOutside) {
       document.removeEventListener("mousedown", this.controlsMenuOutside);
       this.controlsMenuOutside = null;
     }
     this.controlsMenuEl?.remove();
     this.controlsMenuEl = null;
+    // The marks belong to the menu: closing it drops them.
+    const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
+    view?.clearSearch();
     const trigger = this.sessionTabBar?.querySelector<HTMLElement>(".tv-menu-btn");
     trigger?.setAttribute("aria-expanded", "false");
     if (restoreFocus) trigger?.focus();
