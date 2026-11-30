@@ -118,6 +118,9 @@ class App {
   private controlsMenuOutside: ((e: MouseEvent) => void) | null = null;
   private controlsMenuUnsubPrefs: (() => void) | null = null;
   private controlsMenuUnsubSearch: (() => void) | null = null;
+  /** The session view whose search the open menu drives, so closing clears the
+   *  marks on that view even if the active tab changed meanwhile. */
+  private controlsMenuView: TerminalView | null = null;
   private panelStateUnsub: (() => void) | null = null;
   private terminalArea: HTMLElement;
 
@@ -1098,9 +1101,11 @@ class App {
       (hostId) => this.connectHostById(hostId),
     );
     // The scrollback-search shortcut opens the controls menu, whose first row
-    // is the search field; the caret lands there ready to type.
+    // is the search field; the caret lands there ready to type. An already
+    // active tab skips activation, because activateTab() focuses the terminal
+    // on the next frame and would pull the caret back out of the field.
     view.onOpenSearchCb = () => {
-      this.activateTab(sessionId);
+      if (this.activeTabId !== sessionId) this.activateTab(sessionId);
       this.openTerminalControlsMenu();
     };
     // Failed attempts keep their tab open for Retry but hold no SSH session,
@@ -1422,6 +1427,7 @@ class App {
     this.closeTerminalControlsMenu(false);
 
     const menu = buildControlsMenu();
+    this.controlsMenuView = view;
 
     menu.addEventListener("click", (e) => {
       // The info glyph opens its own tip; it is not the row's control.
@@ -1457,6 +1463,9 @@ class App {
       });
       search.addEventListener("keydown", (e) => {
         if (e.key !== "Enter") return;
+        // An IME confirmation is not a request to step matches; it must reach
+        // the field so the composed text is committed.
+        if (e.isComposing) return;
         e.preventDefault();
         e.stopPropagation();
         view.search(search.value, e.shiftKey ? -1 : 1);
@@ -1525,11 +1534,13 @@ class App {
       document.removeEventListener("mousedown", this.controlsMenuOutside);
       this.controlsMenuOutside = null;
     }
+    const hadMenu = this.controlsMenuEl !== null;
     this.controlsMenuEl?.remove();
     this.controlsMenuEl = null;
-    // The marks belong to the menu: closing it drops them.
-    const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
-    view?.clearSearch();
+    // The marks belong to the session that opened the menu, not to whichever tab
+    // is active by the time it closes — switching tabs closes it.
+    if (hadMenu) this.controlsMenuView?.clearSearch();
+    this.controlsMenuView = null;
     const trigger = this.sessionTabBar?.querySelector<HTMLElement>(".tv-menu-btn");
     trigger?.setAttribute("aria-expanded", "false");
     if (restoreFocus) trigger?.focus();

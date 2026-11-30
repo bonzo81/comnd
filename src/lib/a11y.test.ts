@@ -74,6 +74,39 @@ describe("initContextMenu", () => {
     menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("leaves Space, Home, End and Enter to a text field inside the menu", () => {
+    const { menu, items } = menuWithItems({}, {});
+    const field = document.createElement("input");
+    field.type = "search";
+    menu.prepend(field);
+    initContextMenu(menu, () => {});
+    field.focus();
+
+    const onClick = vi.fn();
+    items[1].addEventListener("click", onClick);
+
+    for (const key of [" ", "Home", "End", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      field.dispatchEvent(event);
+      // Not swallowed: the browser still inserts the space and moves the caret.
+      expect(event.defaultPrevented).toBe(false);
+    }
+    // The row is not activated, and focus stays where the user is typing.
+    expect(onClick).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+
+    // Escape still dismisses the whole menu from the field.
+    const onClose = vi.fn();
+    document.body.innerHTML = "";
+    const second = menuWithItems({});
+    const secondField = document.createElement("input");
+    second.menu.prepend(secondField);
+    initContextMenu(second.menu, onClose);
+    secondField.focus();
+    secondField.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("setToggleState", () => {

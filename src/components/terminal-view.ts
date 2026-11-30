@@ -614,7 +614,10 @@ export class TerminalView {
   search(query: string, direction: 1 | -1 = 1): void {
     if (!this.searchAddon) return;
     if (!query) {
-      this.searchAddon.clearDecorations();
+      // clearDecorations() drops the stored results without emitting a count
+      // change, so the zero has to be published here or the menu keeps the last
+      // count and its step arrows.
+      this.clearSearch();
       return;
     }
     // 0.16 takes the decorations as a nested option; spread at the top level
@@ -624,9 +627,10 @@ export class TerminalView {
     else this.searchAddon.findNext(query, opts);
   }
 
-  /** Drop the highlights and the match count (menu closed). */
+  /** Drop the highlights and reset the count (menu closed or query emptied). */
   clearSearch(): void {
     this.searchAddon?.clearDecorations();
+    for (const cb of this.searchSubscribers) cb(0);
   }
 
   /** Subscribe to match-count changes; returns the unsubscribe. */
