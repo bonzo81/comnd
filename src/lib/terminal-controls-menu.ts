@@ -201,12 +201,20 @@ export function buildControlsMenu(): HTMLElement {
   field.autocomplete = "off";
   field.spellcheck = false;
 
+  // The glyph rides inside the field, in the box's own left inset, and fades
+  // out once there is a query — placeholder behaviour, so the row's full width
+  // goes to the field. It follows the input in the DOM for the
+  // `:placeholder-shown` sibling rule that hides it.
+  const wrap = document.createElement("div");
+  wrap.className = "ctx-search-wrap";
+  wrap.append(field, glyph);
+
   const count = document.createElement("span");
   count.className = "ctx-search-count";
   count.setAttribute("aria-live", "polite");
   count.setAttribute("aria-label", "Matches");
 
-  searchRow.append(glyph, field, count);
+  searchRow.append(wrap, count);
   menu.appendChild(searchRow);
 
   // Theme keeps its name and current value on screen: the glyph and the name

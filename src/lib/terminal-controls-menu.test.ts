@@ -54,6 +54,11 @@ describe("buildControlsMenu", () => {
     // The shared input class carries the styling; the menu only positions it.
     expect(field!.classList.contains("form-input")).toBe(true);
     expect(field!.classList.contains("form-input-sm")).toBe(true);
+    // The glyph rides inside the field and hides on input, so it follows the
+    // input in the DOM (the :placeholder-shown sibling rule).
+    const glyph = field!.nextElementSibling as HTMLElement | null;
+    expect(glyph?.className).toBe("ctx-search-icon");
+    expect(glyph!.getAttribute("aria-hidden")).toBe("true");
     // A live region so the count is announced as it changes.
     expect(menu.querySelector(".ctx-search-count")?.getAttribute("aria-live")).toBe("polite");
   });
