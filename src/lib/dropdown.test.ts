@@ -67,14 +67,14 @@ function stubRowGeometry(rowHeight: number, visibleRows = 8) {
   install("offsetTop", {
     configurable: true,
     get(this: HTMLElement) {
-      if (!shown(this) || !this.classList.contains("choice-row")) return 0;
+      if (!shown(this) || !this.classList.contains("suggestion-item")) return 0;
       return Number(this.dataset.index ?? "0") * rowHeight;
     },
   });
   install("offsetHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return shown(this) && this.classList.contains("choice-row") ? rowHeight : 0;
+      return shown(this) && this.classList.contains("suggestion-item") ? rowHeight : 0;
     },
   });
   install("clientHeight", {
@@ -258,6 +258,31 @@ describe("Dropdown — selection", () => {
     expect(selectedIndex()).toBe("2");
     dropdown.moveUp();
     expect(selectedIndex()).toBe("1");
+  });
+});
+
+describe("Dropdown — capped list scrolling", () => {
+  it("scrolls the selected command row into the visible window", () => {
+    const { dropdown, container } = makeDropdown();
+    const list = container.querySelector<HTMLElement>(".suggestion-dropdown")!;
+    stubRowGeometry(32, 1);
+
+    dropdown.show(
+      [command("alpha"), command("beta"), command("gamma")].map((c) => makeResult(c)),
+      "",
+    );
+    expect(list.scrollTop).toBe(0);
+
+    // Two Down presses select a row below the one-row window; Tab must not
+    // accept a row the user cannot see.
+    dropdown.moveDown();
+    dropdown.moveDown();
+    expect(list.scrollTop).toBe(64);
+
+    dropdown.moveUp();
+    expect(list.scrollTop).toBe(32);
+    dropdown.moveUp();
+    expect(list.scrollTop).toBe(0);
   });
 });
 
@@ -593,6 +618,22 @@ describe("Dropdown — cursor anchoring", () => {
     originY: 8,
   };
 
+  /** jsdom lays nothing out; pin the choice header's rendered height. */
+  function stubHeaderHeight(height: number) {
+    const proto = HTMLElement.prototype;
+    const saved = Object.getOwnPropertyDescriptor(proto, "offsetHeight");
+    Object.defineProperty(proto, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("choice-header") ? height : 0;
+      },
+    });
+    cleanups.push(() => {
+      if (saved) Object.defineProperty(proto, "offsetHeight", saved);
+      else delete (proto as unknown as Record<string, unknown>).offsetHeight;
+    });
+  }
+
   it("anchors to the cursor column, one row below the cursor line", () => {
     const { dropdown, el } = makeAnchoredDropdown(anchor);
 
@@ -642,6 +683,24 @@ describe("Dropdown — cursor anchoring", () => {
     } finally {
       setDropdownPosition("cursor");
     }
+  });
+
+  it("reserves the choice header height when it flips above", () => {
+    stubHeaderHeight(20);
+    const tokens = systemctlTokens();
+    const custom = command("systemctl", { tokens, overrides: true });
+    const { dropdown, el } = makeAnchoredDropdown({ ...anchor, row: 18 });
+
+    dropdown.show(
+      [makeResult(custom, { tokenMatch: tokenMatchAt(tokens, 1) })],
+      "systemctl ",
+    );
+
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(true);
+    // Eight capped rows at the 20px fallback plus the 20px header, bottom
+    // anchored to the cursor row's top edge (368px) minus the 2px gap.
+    expect(el.style.top).toBe("186px");
+    expect(el.style.maxHeight).toBe("");
   });
 });
 

@@ -291,6 +291,24 @@ describe("terminal fake", () => {
     expect(seen).toHaveLength(4);
   });
 
+  it("delivers render events and drops them on unsubscribe and dispose", () => {
+    const fake = createTerminalFake();
+    const seen: Array<{ start: number; end: number }> = [];
+
+    const sub = fake.terminal.onRender((event) => seen.push(event));
+    fake.emitRender(2, 5);
+    expect(seen).toEqual([{ start: 2, end: 5 }]);
+
+    sub.dispose();
+    fake.emitRender(0, 1);
+    expect(seen).toHaveLength(1);
+
+    fake.terminal.onRender((event) => seen.push(event));
+    fake.terminal.dispose();
+    fake.emitRender(0, 0);
+    expect(seen).toHaveLength(1);
+  });
+
   it("records addons and keeps the custom key handler", () => {
     const fake = createTerminalFake();
     const addon = { activate: () => {}, dispose: () => {} };

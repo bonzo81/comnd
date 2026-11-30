@@ -124,7 +124,10 @@ export class Dropdown {
    * render(). A hidden list has nothing to place.
    */
   reposition(): void {
-    if (this._visible) this.position();
+    if (!this._visible) return;
+    this.position();
+    // A tighter cap can shrink the visible window under the selected row.
+    this.scrollSelectedIntoView();
   }
 
   /**
@@ -300,6 +303,9 @@ export class Dropdown {
     });
 
     this.position();
+    // A capped list is scrollable in every mode, so the selection Tab would
+    // accept must be the one on screen.
+    this.scrollSelectedIntoView();
   }
 
   /**
@@ -339,6 +345,7 @@ export class Dropdown {
       rowHeight,
       maxRows,
       gap: LIST_GAP_PX,
+      extraHeight: this.chromeHeight(),
       originX: anchor.originX,
       originY: anchor.originY,
     });
@@ -350,6 +357,18 @@ export class Dropdown {
     if (layout.clipped) this.el.style.maxHeight = `${layout.maxHeight}px`;
     else this.el.style.removeProperty("max-height");
     this.el.classList.toggle("suggestion-dropdown--above", layout.side === "above");
+  }
+
+  /**
+   * Height the list occupies outside its rows: the choice-mode header, the
+   * "more" indicator and the 1px borders. Reserved in the placement maths so a
+   * list flipped above the cursor does not overlap the cursor row by that much.
+   */
+  private chromeHeight(): number {
+    const part = (selector: string) =>
+      this.el.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0;
+    const borders = Math.max(0, this.el.offsetHeight - this.el.clientHeight);
+    return part(".choice-header") + part(".scroll-indicator") + borders;
   }
 
   private renderChoice() {
@@ -388,12 +407,13 @@ export class Dropdown {
   }
 
   /**
-   * Choice mode renders every option, unlike command rows which are capped at
-   * eight, so the selected row is scrolled into the visible window instead of
-   * being clipped (arrow keys can select a row below the fold).
+   * Keep the selected row inside the visible window. Choice mode renders every
+   * option and a capped command list can be shorter than its rows, so arrow
+   * keys can select below the fold; Tab must not accept a row the user cannot
+   * see. The scroll position is left alone when the row already fits.
    */
   private scrollSelectedIntoView() {
-    const sel = this.el.querySelector<HTMLElement>(".choice-row.selected");
+    const sel = this.el.querySelector<HTMLElement>(".suggestion-item.selected");
     if (!sel) return;
     // The dropdown is positioned, so rows' offsetParent is the dropdown and
     // offsetTop is already a scroll-content coordinate.

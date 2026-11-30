@@ -66,6 +66,18 @@ describe("layoutDropdown — side selection", () => {
     expect(layout.top + layout.maxHeight).toBeLessThanOrEqual(3 * 20);
   });
 
+  it("reserves the list's non-row height when it flips above", () => {
+    // The choice header, scroll indicator and borders add to the box; the
+    // placement has to reserve them or the flipped list's bottom edge lands
+    // inside the cursor row.
+    const layout = layoutDropdown(input({ cursorRow: 18, extraHeight: 22 }));
+
+    expect(layout.side).toBe("above");
+    expect(layout.maxHeight).toBe(102);
+    expect(layout.top + layout.maxHeight).toBe(18 * 20 - 2);
+    expect(layout.clipped).toBe(false);
+  });
+
   it("never covers the cursor row on either side", () => {
     for (let cursorRow = 0; cursorRow < 20; cursorRow++) {
       const layout = layoutDropdown(input({ cursorRow, originX: 8, originY: 8 }));

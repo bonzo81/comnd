@@ -33,6 +33,12 @@ export interface DropdownLayoutInput {
   requestedRows: number;
   /** Height of one row, px. */
   rowHeight: number;
+  /**
+   * Height the list adds around its rows, px: the choice-mode header, the
+   * scroll indicator and the borders. Part of the space the list reserves, so
+   * a flipped list's bottom edge stays above the cursor row.
+   */
+  extraHeight?: number;
   /** Hard row cap: MAX_ROWS, or READING_COMFORT_MAX_ROWS. */
   maxRows: number;
   /** Gap between the cursor row and the list, px. */
@@ -69,7 +75,7 @@ export function layoutDropdown(input: DropdownLayoutInput): DropdownLayout {
   const originX = input.originX ?? 0;
   const originY = input.originY ?? 0;
   const rows = Math.max(0, Math.min(input.requestedRows, input.maxRows));
-  const naturalHeight = rows * input.rowHeight;
+  const naturalHeight = rows * input.rowHeight + Math.max(0, input.extraHeight ?? 0);
 
   const cursorTop = originY + input.cursorRow * input.cellHeight;
   const cursorBottom = cursorTop + input.cellHeight;

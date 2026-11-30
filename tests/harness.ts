@@ -470,6 +470,7 @@ export interface TerminalFake {
   emitData(data: string): void;
   emitResize(cols: number, rows: number): void;
   emitScroll(y: number): void;
+  emitRender(start: number, end: number): void;
   emitSelectionChange(): void;
   /** Run the handler registered through `attachCustomKeyEventHandler`
    *  (defaults to `true`, i.e. xterm would handle the key). */
@@ -717,6 +718,9 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     },
     emitScroll: (y: number): void => {
       for (const handler of [...scrollHandlers]) handler(y);
+    },
+    emitRender: (start: number, end: number): void => {
+      for (const handler of [...renderHandlers]) handler({ start, end });
     },
     emitSelectionChange: (): void => {
       for (const handler of [...selectionHandlers]) handler();
