@@ -49,18 +49,22 @@ describe("buildControlsMenu", () => {
     expect(field).not.toBeNull();
     expect(field!.type).toBe("search");
     expect(field!.value).toBe("");
-    expect(field!.getAttribute("aria-label")).toBe("Search scrollback");
-    expect(field!.placeholder).toContain("Search");
+    expect(field!.getAttribute("aria-label")).toBe("Search terminal");
+    expect(field!.placeholder).toBe("Search terminal");
     // The shared input class carries the styling; the menu only positions it.
     expect(field!.classList.contains("form-input")).toBe(true);
     expect(field!.classList.contains("form-input-sm")).toBe(true);
-    // The glyph rides inside the field and hides on input, so it follows the
-    // input in the DOM (the :placeholder-shown sibling rule).
-    const glyph = field!.nextElementSibling as HTMLElement | null;
-    expect(glyph?.className).toBe("ctx-search-icon");
+    // The glyph and the count ride inside the field's insets, so the box spans
+    // the menu's width and the text never runs under either.
+    const wrap = field!.closest(".ctx-search-wrap");
+    expect(wrap).not.toBeNull();
+    const glyph = wrap!.querySelector<HTMLElement>(".ctx-search-icon");
+    expect(glyph).not.toBeNull();
     expect(glyph!.getAttribute("aria-hidden")).toBe("true");
     // A live region so the count is announced as it changes.
-    expect(menu.querySelector(".ctx-search-count")?.getAttribute("aria-live")).toBe("polite");
+    const count = wrap!.querySelector<HTMLElement>(".ctx-search-count");
+    expect(count).not.toBeNull();
+    expect(count!.getAttribute("aria-live")).toBe("polite");
   });
 
   it("gives every row a name, an info tip and the control glyph at the right edge", () => {

@@ -196,15 +196,14 @@ export function buildControlsMenu(): HTMLElement {
   const field = document.createElement("input");
   field.type = "search";
   field.className = "form-input form-input-sm ctx-search";
-  field.placeholder = "Search scrollback…";
-  field.setAttribute("aria-label", "Search scrollback");
+  field.placeholder = "Search terminal";
+  field.setAttribute("aria-label", "Search terminal");
   field.autocomplete = "off";
   field.spellcheck = false;
 
-  // The glyph rides inside the field, in the box's own left inset, and fades
-  // out once there is a query — placeholder behaviour, so the row's full width
-  // goes to the field. It follows the input in the DOM for the
-  // `:placeholder-shown` sibling rule that hides it.
+  // The glyph and the match count both ride inside the field's own insets, so
+  // the box spans the menu's width: the glyph keeps the text clear of it, and
+  // the count sits at the right edge.
   const wrap = document.createElement("div");
   wrap.className = "ctx-search-wrap";
   wrap.append(field, glyph);
@@ -214,7 +213,8 @@ export function buildControlsMenu(): HTMLElement {
   count.setAttribute("aria-live", "polite");
   count.setAttribute("aria-label", "Matches");
 
-  searchRow.append(wrap, count);
+  wrap.appendChild(count);
+  searchRow.append(wrap);
   menu.appendChild(searchRow);
 
   // Theme keeps its name and current value on screen: the glyph and the name

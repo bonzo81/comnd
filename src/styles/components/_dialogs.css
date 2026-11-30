@@ -16,14 +16,11 @@
   font-size: var(--font-size-base);
 }
 
-/* The menu's search field is its first row: the field claims the row's width,
-   the search glyph rides inside its left inset and fades out once there is a
-   query, and the match count trails. */
+/* The menu's search field is its first row and spans the menu's width: the
+   search glyph and the match count both sit in the field's own insets. */
 #tv-control-menu .ctx-search-row {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2) var(--space-1-5);
+  padding: var(--space-1) var(--space-1) var(--space-1-5);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -36,11 +33,12 @@
 
 #tv-control-menu .ctx-search {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
-  /* Room for the glyph while the box is empty; layout only, the shared input
-     class owns everything else. The inset changes once, on the first character,
-     so it is not animated — only the glyph's fade is. */
+  /* Room for the glyph and the count, which live inside the box; layout only,
+     the shared input class owns everything else. */
   padding-left: var(--space-8);
+  padding-right: var(--space-8);
 }
 
 #tv-control-menu .ctx-search-icon {
@@ -52,7 +50,6 @@
   transform: translateY(-50%);
   color: var(--color-text-tertiary);
   pointer-events: none;
-  transition: opacity 0.15s ease;
 }
 
 #tv-control-menu .ctx-search-icon svg {
@@ -60,23 +57,24 @@
   height: 100%;
 }
 
-/* Typing runs over the glyph: the text starts at the box's own inset and the
-   glyph fades out behind it, then comes back when the query is cleared. */
-#tv-control-menu .ctx-search:not(:placeholder-shown) {
-  padding-left: var(--space-3);
-}
-
-#tv-control-menu .ctx-search:not(:placeholder-shown) + .ctx-search-icon {
-  opacity: 0;
-}
-
+/* The count shares the box with the text rather than narrowing it. */
 #tv-control-menu .ctx-search-count {
-  flex: 0 0 auto;
-  min-width: 20px;
-  text-align: right;
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  min-width: 16px;
+  transform: translateY(-50%);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  pointer-events: none;
+}
+
+/* The native clear affordance would collide with the count; the field clears
+   when the query is emptied or the menu closes. */
+#tv-control-menu .ctx-search::-webkit-search-cancel-button {
+  display: none;
 }
 
 /* The session tab bar's controls menu (issue #254). A row copies a Settings
