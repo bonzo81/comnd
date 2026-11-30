@@ -255,8 +255,11 @@ Hidden by default. Opened via the icon-only panel button at the right end of the
 
 ## Dropdown Rendering
 
-* Anchored bottom-left of the terminal pane — never obscures the current input line
-* Maximum 8 visible items, scroll indicator if more
+* Anchored to the cursor cell: left-aligned to the cursor column (clamped to the terminal edges),
+  opening directly below the cursor line. When the space below cannot hold the list it flips above
+  the cursor and caps its height to that side, so it never covers the cursor row
+* Maximum 8 visible items (5 in Reading Comfort), scroll indicator if more; the visible height is
+  also capped to the space available on the chosen side
 * Each item: matched prefix shown in **bold** accent (e.g. **show ip** interface brief). The
   highlight grows with each character typed, carries into multi-word names, and holds the whole
   name once the line moves on to arguments
@@ -345,8 +348,9 @@ Cancel button available at all stages. On failure, error overlay with retry butt
     each `innerHTML` rebuild would replay it under the next character.
   * Ghost text glyphs never move *while typing* — only opacity interpolates, because the overlay has to
     land on the terminal cell grid. Its entrance additionally rises 3px and lands exactly on the cell, and
-    the dropdown rises 8px up to the prompt line. The panel's content settles 10px in from the terminal
-    side.
+    the dropdown rises 8px onto the prompt line (or settles 8px down onto it when it opened above the
+    cursor, so a flipped list never crosses the cursor row). The panel's content settles 10px in from
+    the terminal side.
 * Chrome tint, progress bar, toast entrance, the terminal frame's focus tint and the navigation are the
   animated transitions. **The side panel's width is not one of them** — it lands in a single frame,
   because the arrow-key resizer sets the width and the terminal's ResizeObserver fits the new content

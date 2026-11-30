@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Dropdown } from "./dropdown";
+import { Dropdown, type DropdownAnchor } from "./dropdown";
 import type { SuggestionResult, TokenMatch } from "./suggestion-engine";
 import type { Command, CommandToken } from "./tauri-api";
 import { command } from "../../tests/harness";
@@ -562,6 +562,69 @@ describe("Dropdown — choice mode", () => {
     dropdown.updateResults([]);
 
     expect(dropdown.isVisible()).toBe(false);
+  });
+});
+
+describe("Dropdown — cursor anchoring", () => {
+  function makeAnchoredDropdown(anchor: DropdownAnchor) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const dropdown = new Dropdown(container, vi.fn(), { anchor: () => anchor });
+    const el = container.querySelector(".suggestion-dropdown") as HTMLElement;
+    // jsdom has no layout; the sheet's measured width is what the positioning
+    // maths reads, so pin it for the test.
+    Object.defineProperty(el, "offsetWidth", { configurable: true, value: 320 });
+    cleanups.push(() => {
+      dropdown.destroy();
+      container.remove();
+    });
+    return { dropdown, el };
+  }
+
+  const anchor: DropdownAnchor = {
+    col: 4,
+    row: 2,
+    cellWidth: 10,
+    cellHeight: 20,
+    containerWidth: 800,
+    containerHeight: 400,
+    originX: 8,
+    originY: 8,
+  };
+
+  it("anchors to the cursor column, one row below the cursor line", () => {
+    const { dropdown, el } = makeAnchoredDropdown(anchor);
+
+    dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+    // Column 4 of a 10px grid, inset 8px; row 2 ends at 68px, plus the 2px gap.
+    expect(el.style.left).toBe("48px");
+    expect(el.style.top).toBe("70px");
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(false);
+    expect(el.style.maxHeight).toBe("");
+  });
+
+  it("flips above and caps the height when the space below is short", () => {
+    const { dropdown, el } = makeAnchoredDropdown({ ...anchor, containerHeight: 80 });
+
+    dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(true);
+    // Above the cursor row's top edge (48px), minus the gap and the cap.
+    expect(el.style.top).toBe("8px");
+    expect(el.style.maxHeight).toBe("38px");
+  });
+
+  it("clears the inline geometry on hide", () => {
+    const { dropdown, el } = makeAnchoredDropdown(anchor);
+    dropdown.show([makeResult(command("alpha"))], "");
+
+    dropdown.hide();
+
+    expect(el.style.top).toBe("");
+    expect(el.style.left).toBe("");
+    expect(el.style.maxHeight).toBe("");
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(false);
   });
 });
 

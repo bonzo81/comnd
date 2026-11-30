@@ -178,6 +178,7 @@ describe("terminal fake", () => {
       "getSelection",
       "loadAddon",
       "onData",
+      "onRender",
       "onResize",
       "onScroll",
       "onSelectionChange",

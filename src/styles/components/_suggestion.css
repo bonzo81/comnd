@@ -84,7 +84,9 @@
 /* ─── Suggestion Dropdown ──────────────────────────────────────────── */
 .suggestion-dropdown {
   position: absolute;
-  bottom: var(--space-8);
+  /* Position comes from the cursor cell (dropdown.ts): left/top are set inline
+     on every render, and this pair is only the pre-measurement default. */
+  top: 0;
   left: var(--space-2);
   /* Frosted, so the terminal stays present behind the list rather than the box
      reading as a hole cut in the window.
@@ -127,6 +129,19 @@
   from {
     opacity: 0.15;
     transform: translateY(8px);
+  }
+}
+
+/* Floated above the cursor (no room below): settle down onto the line instead
+   of rising through it, so the entrance never crosses the cursor row. */
+.suggestion-dropdown.suggestion-dropdown--enter.suggestion-dropdown--above {
+  animation-name: suggestion-settle-above;
+}
+
+@keyframes suggestion-settle-above {
+  from {
+    opacity: 0.15;
+    transform: translateY(-8px);
   }
 }
 

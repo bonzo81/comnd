@@ -422,6 +422,7 @@ export const TERMINAL_MEMBERS = [
   "getSelection",
   "loadAddon",
   "onData",
+  "onRender",
   "onResize",
   "onScroll",
   "onSelectionChange",
@@ -476,6 +477,7 @@ export interface TerminalFake {
 }
 
 type DataHandler = (data: string) => void;
+type RenderHandler = (event: { start: number; end: number }) => void;
 type ResizeHandler = (size: { cols: number; rows: number }) => void;
 type ScrollHandler = (newPosition: number) => void;
 type SelectionHandler = () => void;
@@ -500,6 +502,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
   const written: string[] = [];
   const addons: unknown[] = [];
   const dataHandlers = new Set<DataHandler>();
+  const renderHandlers = new Set<RenderHandler>();
   const resizeHandlers = new Set<ResizeHandler>();
   const scrollHandlers = new Set<ScrollHandler>();
   const selectionHandlers = new Set<SelectionHandler>();
@@ -625,6 +628,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     root?.remove();
     root = null;
     dataHandlers.clear();
+    renderHandlers.clear();
     resizeHandlers.clear();
     scrollHandlers.clear();
     selectionHandlers.clear();
@@ -661,6 +665,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
       addons.push(addon);
     },
     onData: (handler: DataHandler) => subscribe(dataHandlers, handler),
+    onRender: (handler: RenderHandler) => subscribe(renderHandlers, handler),
     onResize: (handler: ResizeHandler) => subscribe(resizeHandlers, handler),
     onScroll: (handler: ScrollHandler) => subscribe(scrollHandlers, handler),
     onSelectionChange: (handler: SelectionHandler) => subscribe(selectionHandlers, handler),
