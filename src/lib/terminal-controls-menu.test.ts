@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe("buildControlsMenu", () => {
-  it("builds the four checkbox rows with a decorative tick marker plus a label", () => {
+  it("builds the four toggle rows as menu items with an icon and the Settings switch", () => {
     const menu = buildControlsMenu();
 
     expect(menu.id).toBe("tv-control-menu");
@@ -29,11 +29,33 @@ describe("buildControlsMenu", () => {
     for (const control of ["timestamps", "suggestions", "auto-copy", "highlight"]) {
       const row = item(menu, control);
       expect(row.getAttribute("role")).toBe("menuitemcheckbox");
-      const check = row.querySelector<HTMLElement>(":scope > .ctx-check");
-      expect(check).not.toBeNull();
-      expect(check!.getAttribute("aria-hidden")).toBe("true");
-      expect(check!.querySelector("svg")).not.toBeNull();
+      const icon = row.querySelector<HTMLElement>(":scope > .ctx-icon");
+      expect(icon).not.toBeNull();
+      expect(icon!.getAttribute("aria-hidden")).toBe("true");
+      expect(icon!.querySelector("svg")).not.toBeNull();
       expect(row.querySelector(":scope > .ctx-label")?.textContent).toBeTruthy();
+
+      // The state shows as the Settings pill switch, which is decorative: out
+      // of the tab order, hidden from assistive tech, and never the click
+      // target. The row keeps aria-checked.
+      const wrap = row.querySelector<HTMLElement>(":scope > .ctx-switch");
+      expect(wrap).not.toBeNull();
+      expect(wrap!.getAttribute("aria-hidden")).toBe("true");
+      const box = wrap!.querySelector<HTMLInputElement>("input");
+      expect(box).not.toBeNull();
+      expect(box!.type).toBe("checkbox");
+      expect(box!.classList.contains("settings-switch")).toBe(true);
+      expect(box!.tabIndex).toBe(-1);
+    }
+  });
+
+  it("gives each control the icon the collapsed toolbar used", () => {
+    const menu = buildControlsMenu();
+
+    for (const control of ["timestamps", "suggestions", "auto-copy", "highlight"]) {
+      expect(
+        item(menu, control).querySelectorAll(".ctx-icon svg").length,
+      ).toBe(1);
     }
   });
 
@@ -43,14 +65,15 @@ describe("buildControlsMenu", () => {
     for (const control of ["theme", "search"]) {
       const row = item(menu, control);
       expect(row.getAttribute("role")).toBe("menuitem");
-      expect(row.querySelector(".ctx-check")).toBeNull();
+      expect(row.querySelector(".ctx-icon svg")).not.toBeNull();
+      expect(row.querySelector(".ctx-switch")).toBeNull();
     }
     expect(menu.querySelector(".ctx-divider")).not.toBeNull();
   });
 });
 
 describe("syncControlsMenu", () => {
-  it("paints each checkbox row from the state snapshot", () => {
+  it("paints each toggle row from the state snapshot", () => {
     const menu = buildControlsMenu();
     syncControlsMenu(menu, { ...ALL_OFF, timestamps: true, autoCopy: true }, "theme: dark");
 
@@ -58,7 +81,18 @@ describe("syncControlsMenu", () => {
     expect(item(menu, "suggestions").getAttribute("aria-checked")).toBe("false");
     expect(item(menu, "auto-copy").getAttribute("aria-checked")).toBe("true");
     expect(item(menu, "highlight").getAttribute("aria-checked")).toBe("false");
-    expect(item(menu, "theme").textContent).toBe("theme: dark");
+
+    // The decorative switch mirrors the row it sits on.
+    const switchOf = (control: string) =>
+      item(menu, control).querySelector<HTMLInputElement>(".ctx-switch input")!;
+    expect(switchOf("timestamps").checked).toBe(true);
+    expect(switchOf("suggestions").checked).toBe(false);
+    expect(switchOf("auto-copy").checked).toBe(true);
+    expect(switchOf("highlight").checked).toBe(false);
+    // The theme line repaints the label only; its icon must survive.
+    const theme = item(menu, "theme");
+    expect(theme.querySelector(".ctx-label")?.textContent).toBe("theme: dark");
+    expect(theme.querySelector(".ctx-icon svg")).not.toBeNull();
   });
 
   it("leaves an available row enabled", () => {

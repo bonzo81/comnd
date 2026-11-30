@@ -20,6 +20,21 @@ export interface MenuControlFlags {
 const UNAVAILABLE_HINT = "No output highlighting for this host";
 
 /**
+ * Each row leads with the glyph the old terminal toolbar used for the same
+ * control, and an on/off control carries the same pill switch the Settings
+ * page uses. A tick column was tried first and read as a to-do list, and a
+ * whole-row pressed button did not match the rest of the app's settings.
+ */
+const ROW_ICONS: Record<string, string> = {
+  timestamps: icons.clock,
+  suggestions: icons.lightbulb,
+  "auto-copy": icons.copy,
+  highlight: icons.paintbrush,
+  theme: icons.sun,
+  search: icons.search,
+};
+
+/**
  * Build the menu shell. The caller owns placement, the click handler and the
  * ARIA menu wiring, so this only produces the rows in their rest state.
  */
@@ -28,25 +43,38 @@ export function buildControlsMenu(): HTMLElement {
   menu.className = "context-menu";
   menu.id = "tv-control-menu";
 
+  // Rows stay plain menu items, like every other context menu in the app. The
+  // switch is decorative: the row is what is clicked and what holds focus, so
+  // aria-checked remains the single source of the state.
   const item = (control: string, label: string, role: "menuitem" | "menuitemcheckbox") => {
     const el = document.createElement("div");
     el.className = "ctx-item";
     el.dataset.control = control;
     el.setAttribute("role", role);
+
+    const icon = document.createElement("span");
+    icon.className = "ctx-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = ROW_ICONS[control] ?? "";
+
+    const text = document.createElement("span");
+    text.className = "ctx-label";
+    text.textContent = label;
+
+    el.append(icon, text);
+
     if (role === "menuitemcheckbox") {
-      // The tick is the visible half of aria-checked. aria-hidden keeps it out
-      // of the accessible name, which the label text already carries.
-      const check = document.createElement("span");
-      check.className = "ctx-check";
-      check.setAttribute("aria-hidden", "true");
-      check.innerHTML = icons.check;
-      const text = document.createElement("span");
-      text.className = "ctx-label";
-      text.textContent = label;
-      el.append(check, text);
-    } else {
-      el.textContent = label;
+      const wrap = document.createElement("span");
+      wrap.className = "ctx-switch";
+      wrap.setAttribute("aria-hidden", "true");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "settings-switch";
+      box.tabIndex = -1;
+      wrap.appendChild(box);
+      el.appendChild(wrap);
     }
+
     menu.appendChild(el);
     return el;
   };
@@ -85,12 +113,16 @@ export function syncControlsMenu(
     }
     if (disabled && hint) item.title = hint;
     else item.removeAttribute("title");
+    // The switch mirrors the row: it is decorative, so it follows the checked
+    // state but never owns it. The row's own dimming handles the disabled cue.
+    const box = item.querySelector<HTMLInputElement>(".ctx-switch input");
+    if (box) box.checked = checked;
   };
   apply("timestamps", state.timestamps);
   apply("suggestions", state.suggestions);
   apply("auto-copy", state.autoCopy);
   apply("highlight", state.highlight, !state.highlightAvailable, UNAVAILABLE_HINT);
 
-  const theme = menu.querySelector<HTMLElement>('.ctx-item[data-control="theme"]');
+  const theme = menu.querySelector<HTMLElement>('.ctx-item[data-control="theme"] .ctx-label');
   if (theme) theme.textContent = themeLine;
 }

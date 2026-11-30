@@ -212,16 +212,19 @@ separate top bar or device status bar.
 * **Controls menu** — the sliders button opens a `role="menu"` popover with
   line timestamps, command suggestions, auto-copy on selection, output
   highlighting (disabled for a host with no highlighter), terminal theme and
-  scrollback search. The first four are `menuitemcheckbox` items exposing
-  `aria-checked` and a visible accent tick in a fixed marker column, so a
-  sighted user reads the same state an assistive technology is told and the
-  label cannot shift when a state flips; the tick is `aria-hidden` so the state
-  is not announced twice. A row that cannot be toggled is disabled — muted with
-  the not-allowed cursor, no hover surface, and the reason in its tooltip — and
-  the open menu repaints in place when a shortcut or another tab changes the
-  state. Theme and search are plain `menuitem`s. Enter/Space opens,
-  arrows/Home/End move, Enter/Space applies, Escape or Tab closes and returns
-  focus to the button.
+  scrollback search. Every row leads with the glyph the old toolbar used for
+  that control, in a fixed 14px icon column so the labels line up. The first
+  four are `menuitemcheckbox` items exposing `aria-checked` and ending in the
+  same pill switch the Settings page uses, so on/off reads the same way
+  everywhere in the app; the switch is decorative — out of the tab order,
+  hidden from assistive technology, and never the click target, because the row
+  is the menu item. (A tick column was tried and rejected: it read as a to-do
+  list.) A row that cannot be toggled is disabled — muted with the not-allowed
+  cursor, no hover surface, and the reason in its tooltip — and the open menu
+  repaints in place when a shortcut or another tab changes the state. Theme and
+  search are plain `menuitem`s with their own glyphs and no switch.
+  Enter/Space opens, arrows/Home/End move, Enter/Space applies, Escape or Tab
+  closes and returns focus to the button.
 * **≡ panel button** — icon-only, toggles the side panel and keeps
   `aria-expanded` and `aria-controls="tv-sidebar"`. `Ctrl+Shift+B` reaches the
   same lifecycle (spec 07), and a rebinding updates `aria-keyshortcuts`.

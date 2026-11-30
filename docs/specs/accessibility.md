@@ -14,9 +14,11 @@ Implemented and verified by code review + build:
   list widgets (`listbox`/`option` with `aria-selected`), session tabs
   (`tablist`/`tab`, each with an `aria-describedby` device summary), status
   regions (`role="status"`, `role="alert"`, `aria-live`).
-- Toggle controls expose state: the controls menu's checkbox items use
-  `aria-checked` and show a matching accent tick (the marker is `aria-hidden`,
-  so the state is announced once); a row that cannot be toggled is disabled
+- Toggle controls expose state: the controls menu's checkbox rows use
+  `aria-checked` and show the same pill switch as the Settings page (the switch
+  is decorative, out of the tab order and `aria-hidden`, so the state is
+  announced once from the row — a tick was rejected as the cue because it reads
+  as a to-do list); a row that cannot be toggled is disabled
   with the app-wide treatment and names the reason in its tooltip; nav section
   headers use `aria-expanded`; the icon-only
   session-tab-bar panel button uses `aria-expanded` + `aria-controls`.

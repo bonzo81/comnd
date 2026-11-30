@@ -16,31 +16,47 @@
   font-size: var(--font-size-base);
 }
 
-/* Menu checkbox rows keep a fixed marker column, so the labels line up and the
-   row cannot shift when a state flips. aria-checked is the state itself; the
-   tick is its visible half and stays out of the accessible name. */
-.ctx-item[role="menuitemcheckbox"] {
+/* The session tab bar's controls menu (issue #254). Rows lead with the glyph
+   the collapsed toolbar used and, for the toggle rows, end with the same pill
+   switch the Settings page uses — one control language for on/off across the
+   app. The row itself stays a plain menu item: it is what is clicked and what
+   holds focus, so aria-checked remains the state an assistive technology
+   reads. */
+#tv-control-menu .ctx-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-.ctx-check {
+#tv-control-menu .ctx-icon {
   display: inline-flex;
   flex: 0 0 auto;
   width: 14px;
   height: 14px;
-  color: var(--color-accent);
-  visibility: hidden;
+  color: var(--color-text-tertiary);
 }
 
-.ctx-check svg {
+#tv-control-menu .ctx-icon svg {
   width: 100%;
   height: 100%;
 }
 
-.ctx-item[aria-checked="true"] > .ctx-check {
-  visibility: visible;
+#tv-control-menu .ctx-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Decorative copy of the Settings switch: it never takes the pointer, so the
+   click always lands on the row the handler owns, and it is out of the tab
+   order because the row is the focus target. */
+#tv-control-menu .ctx-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+#tv-control-menu .ctx-switch .settings-switch {
+  cursor: inherit;
 }
 
 .ctx-item:hover {
