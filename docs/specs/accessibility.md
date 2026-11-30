@@ -18,8 +18,11 @@ Implemented and verified by code review + build:
   `aria-checked` and show the same pill switch as the Settings page (the switch
   is decorative, out of the tab order and `aria-hidden`, so the state is
   announced once from the row — a tick was rejected as the cue because it reads
-  as a to-do list); a row that cannot be toggled is disabled
-  with the app-wide treatment and names the reason in its tooltip; nav section
+  as a to-do list); their names are not painted inline but are always present as
+  `aria-label` and shown visually in a tooltip on hover **and** `:focus-visible`,
+  so no name is pointer-only. A row that cannot be toggled is disabled
+  with the app-wide treatment and names the reason in its tooltip and accessible
+  name; nav section
   headers use `aria-expanded`; the icon-only
   session-tab-bar panel button uses `aria-expanded` + `aria-controls`.
 - Visible keyboard focus indicators on all controls: a global

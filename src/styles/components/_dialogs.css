@@ -16,16 +16,20 @@
   font-size: var(--font-size-base);
 }
 
-/* The session tab bar's controls menu (issue #254). Rows lead with the glyph
-   the collapsed toolbar used and, for the toggle rows, end with the same pill
-   switch the Settings page uses — one control language for on/off across the
-   app. The row itself stays a plain menu item: it is what is clicked and what
-   holds focus, so aria-checked remains the state an assistive technology
-   reads. */
+/* The session tab bar's controls menu (issue #254). Scrollback search and the
+   terminal theme lead the list, then the toggles. Rows are compact: the glyph
+   the collapsed toolbar used, and the Settings pill switch on the toggle rows.
+   Each row's name lives in a tooltip shown on hover and on keyboard focus —
+   the same treatment the Settings page gives its info tips — while aria-label
+   carries the name for assistive technology. */
 #tv-control-menu .ctx-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  /* One row rhythm: the switch, the theme text and an icon-only row would
+     otherwise be 34, 36 and 30px tall in the same list. */
+  min-height: 36px;
 }
 
 #tv-control-menu .ctx-icon {
@@ -52,11 +56,46 @@
 #tv-control-menu .ctx-switch {
   display: inline-flex;
   flex: 0 0 auto;
+  margin-left: auto;
   pointer-events: none;
 }
 
 #tv-control-menu .ctx-switch .settings-switch {
   cursor: inherit;
+}
+
+/* The Settings info tip, turned outwards: the menu is anchored to the right
+   edge of the window, so the tooltip opens to its left. */
+#tv-control-menu .ctx-tip {
+  position: absolute;
+  right: calc(100% + var(--space-2));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  visibility: hidden;
+  opacity: 0;
+  width: max-content;
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--prose-line-height);
+  letter-spacing: var(--font-tracking-none);
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+/* Focus-visible as well as hover: a keyboard user gets the same name a mouse
+   user does, so the labels are never pointer-only. */
+#tv-control-menu .ctx-item:hover .ctx-tip,
+#tv-control-menu .ctx-item:focus-visible .ctx-tip {
+  visibility: visible;
+  opacity: 1;
 }
 
 .ctx-item:hover {

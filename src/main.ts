@@ -28,7 +28,7 @@ import {
 } from "./lib/duplicate-session";
 import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
 import { getAppConfig, openUrl, setDuplicateSessionPolicy } from "./lib/tauri-api";
-import { getAppTheme, setAppTheme, terminalThemeLabel, nextTerminalTheme } from "./lib/theme";
+import { getAppTheme, setAppTheme } from "./lib/theme";
 import {
   isReadingComfortEnabled, enable as rcEnable, disable as rcDisable,
   update as rcUpdate, resetToPreset as rcReset, getReadingComfortState, RC_PRESET,
@@ -1472,13 +1472,7 @@ class App {
   private syncTerminalControlsMenu(): void {
     const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
     if (!view || !this.controlsMenuEl) return;
-    const state = view.getControlState();
-    syncControlsMenu(
-      this.controlsMenuEl,
-      state,
-      `Terminal theme: ${terminalThemeLabel(state.theme)}`
-        + ` — next ${terminalThemeLabel(nextTerminalTheme(state.theme))}`,
-    );
+    syncControlsMenu(this.controlsMenuEl, view.getControlState());
   }
 
   private closeTerminalControlsMenu(restoreFocus = true): void {
