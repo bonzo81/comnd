@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import type { Terminal } from "@xterm/xterm";
 import { SuggestionController } from "./suggestion-controller";
 import { LineTracker } from "./line-tracker";
 import { GhostText } from "./ghost-text";
@@ -13,12 +14,15 @@ const cmd = (name: string, mode = "bash"): Command =>
 
 const cleanups: Array<() => void> = [];
 
-function makeController(opts: { suggestionsToggleByte?: () => string | null } = {}) {
+function makeController(opts: {
+  suggestionsToggleByte?: () => string | null;
+  terminal?: Terminal;
+} = {}) {
   const sent: string[] = [];
   const inputAtSend: string[] = [];
   const container = document.createElement("div");
   document.body.appendChild(container);
-  const ghost = new GhostText(createTerminalFake().terminal, container);
+  const ghost = new GhostText(opts.terminal ?? createTerminalFake().terminal, container);
   let c!: SuggestionController;
   const dropdown = new Dropdown(container, (command, payload) => c.acceptFromDropdown(command, payload));
   const detail = vi.fn();
@@ -75,6 +79,84 @@ function ghostText(container: HTMLElement): string | null {
 function type(ctx: Ctx, text: string) {
   for (const ch of text) ctx.c.keyIn(ch);
 }
+
+/**
+ * A terminal whose buffer reports the cursor row, so the ghost's echo check has
+ * a screen to compare the typed input against. The shared fake reports no line
+ * and would therefore never defer.
+ */
+function screenTerminal(initialLine = "") {
+  const buffer = {
+    cursorX: initialLine.length,
+    cursorY: 0,
+    baseY: 0,
+    line: initialLine,
+    getLine(row: number) {
+      if (row !== buffer.baseY + buffer.cursorY) return undefined;
+      return {
+        translateToString(_trimRight = false, startCol = 0, endCol = buffer.line.length) {
+          return buffer.line.slice(startCol, endCol);
+        },
+        isWrapped: false,
+      };
+    },
+  };
+  const listeners: Array<() => void> = [];
+  const terminal = {
+    buffer: {
+      get active() {
+        return buffer;
+      },
+    },
+    rows: 10,
+    cols: 80,
+    options: {},
+    write: vi.fn(),
+    onWriteParsed: (listener: () => void) => {
+      listeners.push(listener);
+      return { dispose: () => listeners.splice(listeners.indexOf(listener), 1) };
+    },
+  } as unknown as Terminal;
+  return {
+    terminal,
+    buffer,
+    parseOutput: () => {
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+describe("SuggestionController — ghost echo hold", () => {
+  const curl = command("curl", {
+    mode: "bash",
+    tokens: [
+      { lit: "curl" },
+      { choice: ["-O", "-L"], optional: true, repeatable: true },
+    ],
+  });
+
+  it("holds the controller's ghost until the typed input is echoed", () => {
+    const screen = screenTerminal("user@host:~$ curl");
+    const ctx = makeController({ terminal: screen.terminal });
+    ctx.c.loadCommands([curl], "linux-bash", null);
+    ctx.c.setMode("bash");
+
+    type(ctx, "curl ");
+    vi.advanceTimersByTime(50);
+
+    // The space has not been echoed yet. Painting now would put the prediction
+    // in the cell the echo is about to write, which is the overlap this guards.
+    // Dropping the input at the showPayload call site makes this assertion fail.
+    expect(ctx.ghost.isShowing()).toBe(false);
+
+    screen.buffer.line += " ";
+    screen.buffer.cursorX += 1;
+    screen.parseOutput();
+
+    expect(ctx.ghost.isShowing()).toBe(true);
+    expect(ghostText(ctx.container)).toBe("-O");
+  });
+});
 
 describe("SuggestionController — query pipeline", () => {
   it("typing shows ghost for name match after debounce", () => {
