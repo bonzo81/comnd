@@ -84,7 +84,9 @@
 /* ─── Suggestion Dropdown ──────────────────────────────────────────── */
 .suggestion-dropdown {
   position: absolute;
-  bottom: var(--space-8);
+  /* Position comes from the cursor cell (dropdown.ts): left/top are set inline
+     on every render, and this pair is only the pre-measurement default. */
+  top: 0;
   left: var(--space-2);
   /* Frosted, so the terminal stays present behind the list rather than the box
      reading as a hole cut in the window.
@@ -110,7 +112,11 @@
   min-width: 320px;
   max-width: 500px;
   max-height: calc(8 * var(--space-8) + var(--space-1));
-  overflow: hidden;
+  /* A capped list scrolls in every mode, so the selected row can be kept in
+     view instead of being clipped; command rows only reach the cap when the
+     chosen side is tight or Reading Comfort limits them to five. */
+  overflow-x: hidden;
+  overflow-y: auto;
   z-index: 20;
   box-shadow: var(--shadow-lg);
   display: none;
@@ -130,15 +136,22 @@
   }
 }
 
+/* Floated above the cursor (no room below): settle down onto the line instead
+   of rising through it, so the entrance never crosses the cursor row. */
+.suggestion-dropdown.suggestion-dropdown--enter.suggestion-dropdown--above {
+  animation-name: suggestion-settle-above;
+}
+
+@keyframes suggestion-settle-above {
+  from {
+    opacity: 0.15;
+    transform: translateY(-8px);
+  }
+}
+
 /* Reading Comfort: cap visible choices at 5 (COGA ≤5, spec 12 §Preset values). */
 [data-reading-comfort="on"] .suggestion-dropdown {
   max-height: calc(5 * var(--space-8) + var(--space-1));
-}
-
-/* Choice mode renders every option (one row per allowed word), so the body
-   scrolls and the selected row is kept in view instead of being clipped. */
-.suggestion-dropdown.choice-mode {
-  overflow-y: auto;
 }
 
 /* The custom-override badge belongs to the command, so choice mode shows it

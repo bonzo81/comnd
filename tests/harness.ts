@@ -422,9 +422,11 @@ export const TERMINAL_MEMBERS = [
   "getSelection",
   "loadAddon",
   "onData",
+  "onRender",
   "onResize",
   "onScroll",
   "onSelectionChange",
+  "onWriteParsed",
   "open",
   "options",
   "registerDecoration",
@@ -438,6 +440,15 @@ export interface TerminalBufferState {
   cursorX: number;
   cursorY: number;
   baseY: number;
+  /**
+   * The app reads cursor-row lines through the ghost's echo check. The fake
+   * has no screen text, so it reports no line, which counts as caught up and
+   * keeps the ghost painting immediately in these tests.
+   */
+  getLine(row: number): {
+    translateToString(trimRight?: boolean, startCol?: number, endCol?: number): string;
+    isWrapped?: boolean;
+  } | undefined;
 }
 
 export interface TerminalFakeOptions {
@@ -469,16 +480,20 @@ export interface TerminalFake {
   emitData(data: string): void;
   emitResize(cols: number, rows: number): void;
   emitScroll(y: number): void;
+  emitRender(start: number, end: number): void;
   emitSelectionChange(): void;
+  emitWriteParsed(): void;
   /** Run the handler registered through `attachCustomKeyEventHandler`
    *  (defaults to `true`, i.e. xterm would handle the key). */
   handleKey(e: KeyboardEvent): boolean;
 }
 
 type DataHandler = (data: string) => void;
+type RenderHandler = (event: { start: number; end: number }) => void;
 type ResizeHandler = (size: { cols: number; rows: number }) => void;
 type ScrollHandler = (newPosition: number) => void;
 type SelectionHandler = () => void;
+type WriteParsedHandler = () => void;
 
 function subscribe<T>(handlers: Set<T>, handler: T): Disposable {
   handlers.add(handler);
@@ -492,6 +507,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     cursorX: init.cursorX ?? 0,
     cursorY: init.cursorY ?? 0,
     baseY: init.baseY ?? 0,
+    getLine: () => undefined,
   };
   let rows = init.rows ?? 24;
   let cols = init.cols ?? 80;
@@ -500,9 +516,11 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
   const written: string[] = [];
   const addons: unknown[] = [];
   const dataHandlers = new Set<DataHandler>();
+  const renderHandlers = new Set<RenderHandler>();
   const resizeHandlers = new Set<ResizeHandler>();
   const scrollHandlers = new Set<ScrollHandler>();
   const selectionHandlers = new Set<SelectionHandler>();
+  const writeParsedHandlers = new Set<WriteParsedHandler>();
 
   let customKeyHandler: ((e: KeyboardEvent) => boolean) | null = null;
   let selection = "";
@@ -625,9 +643,11 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     root?.remove();
     root = null;
     dataHandlers.clear();
+    renderHandlers.clear();
     resizeHandlers.clear();
     scrollHandlers.clear();
     selectionHandlers.clear();
+    writeParsedHandlers.clear();
     selection = "";
   };
 
@@ -661,9 +681,11 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
       addons.push(addon);
     },
     onData: (handler: DataHandler) => subscribe(dataHandlers, handler),
+    onRender: (handler: RenderHandler) => subscribe(renderHandlers, handler),
     onResize: (handler: ResizeHandler) => subscribe(resizeHandlers, handler),
     onScroll: (handler: ScrollHandler) => subscribe(scrollHandlers, handler),
     onSelectionChange: (handler: SelectionHandler) => subscribe(selectionHandlers, handler),
+    onWriteParsed: (handler: WriteParsedHandler) => subscribe(writeParsedHandlers, handler),
     attachCustomKeyEventHandler: (handler: (e: KeyboardEvent) => boolean): void => {
       customKeyHandler = handler;
     },
@@ -713,8 +735,14 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     emitScroll: (y: number): void => {
       for (const handler of [...scrollHandlers]) handler(y);
     },
+    emitRender: (start: number, end: number): void => {
+      for (const handler of [...renderHandlers]) handler({ start, end });
+    },
     emitSelectionChange: (): void => {
       for (const handler of [...selectionHandlers]) handler();
+    },
+    emitWriteParsed: (): void => {
+      for (const handler of [...writeParsedHandlers]) handler();
     },
     handleKey: (e: KeyboardEvent): boolean => (customKeyHandler ? customKeyHandler(e) : true),
   };

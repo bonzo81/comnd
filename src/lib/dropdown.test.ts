@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Dropdown } from "./dropdown";
+import { Dropdown, type DropdownAnchor } from "./dropdown";
+import { setDropdownPosition } from "./dropdown-prefs";
 import type { SuggestionResult, TokenMatch } from "./suggestion-engine";
 import type { Command, CommandToken } from "./tauri-api";
 import { command } from "../../tests/harness";
@@ -66,14 +67,14 @@ function stubRowGeometry(rowHeight: number, visibleRows = 8) {
   install("offsetTop", {
     configurable: true,
     get(this: HTMLElement) {
-      if (!shown(this) || !this.classList.contains("choice-row")) return 0;
+      if (!shown(this) || !this.classList.contains("suggestion-item")) return 0;
       return Number(this.dataset.index ?? "0") * rowHeight;
     },
   });
   install("offsetHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return shown(this) && this.classList.contains("choice-row") ? rowHeight : 0;
+      return shown(this) && this.classList.contains("suggestion-item") ? rowHeight : 0;
     },
   });
   install("clientHeight", {
@@ -257,6 +258,31 @@ describe("Dropdown — selection", () => {
     expect(selectedIndex()).toBe("2");
     dropdown.moveUp();
     expect(selectedIndex()).toBe("1");
+  });
+});
+
+describe("Dropdown — capped list scrolling", () => {
+  it("scrolls the selected command row into the visible window", () => {
+    const { dropdown, container } = makeDropdown();
+    const list = container.querySelector<HTMLElement>(".suggestion-dropdown")!;
+    stubRowGeometry(32, 1);
+
+    dropdown.show(
+      [command("alpha"), command("beta"), command("gamma")].map((c) => makeResult(c)),
+      "",
+    );
+    expect(list.scrollTop).toBe(0);
+
+    // Two Down presses select a row below the one-row window; Tab must not
+    // accept a row the user cannot see.
+    dropdown.moveDown();
+    dropdown.moveDown();
+    expect(list.scrollTop).toBe(64);
+
+    dropdown.moveUp();
+    expect(list.scrollTop).toBe(32);
+    dropdown.moveUp();
+    expect(list.scrollTop).toBe(0);
   });
 });
 
@@ -562,6 +588,119 @@ describe("Dropdown — choice mode", () => {
     dropdown.updateResults([]);
 
     expect(dropdown.isVisible()).toBe(false);
+  });
+});
+
+describe("Dropdown — cursor anchoring", () => {
+  function makeAnchoredDropdown(anchor: DropdownAnchor) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const dropdown = new Dropdown(container, vi.fn(), { anchor: () => anchor });
+    const el = container.querySelector(".suggestion-dropdown") as HTMLElement;
+    // jsdom has no layout; the sheet's measured width is what the positioning
+    // maths reads, so pin it for the test.
+    Object.defineProperty(el, "offsetWidth", { configurable: true, value: 320 });
+    cleanups.push(() => {
+      dropdown.destroy();
+      container.remove();
+    });
+    return { dropdown, el };
+  }
+
+  const anchor: DropdownAnchor = {
+    col: 4,
+    row: 2,
+    cellWidth: 10,
+    cellHeight: 20,
+    containerWidth: 800,
+    containerHeight: 400,
+    originX: 8,
+    originY: 8,
+  };
+
+  /** jsdom lays nothing out; pin the choice header's rendered height. */
+  function stubHeaderHeight(height: number) {
+    const proto = HTMLElement.prototype;
+    const saved = Object.getOwnPropertyDescriptor(proto, "offsetHeight");
+    Object.defineProperty(proto, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("choice-header") ? height : 0;
+      },
+    });
+    cleanups.push(() => {
+      if (saved) Object.defineProperty(proto, "offsetHeight", saved);
+      else delete (proto as unknown as Record<string, unknown>).offsetHeight;
+    });
+  }
+
+  it("anchors to the cursor column, one row below the cursor line", () => {
+    const { dropdown, el } = makeAnchoredDropdown(anchor);
+
+    dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+    // Column 4 of a 10px grid, inset 8px; row 2 ends at 68px, plus the 2px gap.
+    expect(el.style.left).toBe("48px");
+    expect(el.style.top).toBe("70px");
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(false);
+    expect(el.style.maxHeight).toBe("");
+  });
+
+  it("flips above and caps the height when the space below is short", () => {
+    const { dropdown, el } = makeAnchoredDropdown({ ...anchor, containerHeight: 80 });
+
+    dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(true);
+    // Above the cursor row's top edge (48px), minus the gap and the cap.
+    expect(el.style.top).toBe("8px");
+    expect(el.style.maxHeight).toBe("38px");
+  });
+
+  it("clears the inline geometry on hide", () => {
+    const { dropdown, el } = makeAnchoredDropdown(anchor);
+    dropdown.show([makeResult(command("alpha"))], "");
+
+    dropdown.hide();
+
+    expect(el.style.top).toBe("");
+    expect(el.style.left).toBe("");
+    expect(el.style.maxHeight).toBe("");
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(false);
+  });
+
+  it("pins the column to the left edge when the preference is fixed", () => {
+    setDropdownPosition("fixed");
+    try {
+      const { dropdown, el } = makeAnchoredDropdown(anchor);
+
+      dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+      // Fixed left: the grid origin, not the cursor's column. Vertical
+      // placement is unchanged, so it still opens below the cursor row.
+      expect(el.style.left).toBe("8px");
+      expect(el.style.top).toBe("70px");
+    } finally {
+      setDropdownPosition("cursor");
+    }
+  });
+
+  it("reserves the choice header height when it flips above", () => {
+    stubHeaderHeight(20);
+    const tokens = systemctlTokens();
+    const custom = command("systemctl", { tokens, overrides: true });
+    const { dropdown, el } = makeAnchoredDropdown({ ...anchor, row: 18 });
+
+    dropdown.show(
+      [makeResult(custom, { tokenMatch: tokenMatchAt(tokens, 1) })],
+      "systemctl ",
+    );
+
+    expect(el.classList.contains("suggestion-dropdown--above")).toBe(true);
+    // Eight capped rows at the 20px fallback plus the 20px header, bottom
+    // anchored to the cursor row's top edge (368px) minus the 2px gap.
+    expect(el.style.top).toBe("186px");
+    expect(el.style.maxHeight).toBe("");
   });
 });
 

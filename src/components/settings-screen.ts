@@ -51,6 +51,9 @@ import {
   TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX,
 } from "../lib/terminal-prefs";
 import {
+  getDropdownPosition, setDropdownPosition, type DropdownPosition,
+} from "../lib/dropdown-prefs";
+import {
   findMapConflict, formatCombo, getOverrides, parseCombo, reservedComboReason,
   resolvedCombo, setOverrides, SECTION_TITLES, SHORTCUT_DEFS, SHORTCUT_SECTIONS,
   ShortcutAction, ShortcutDef,
@@ -604,8 +607,17 @@ export class SettingsScreen {
 
   private renderTerminal(): string {
     const scrollback = getTerminalScrollback();
+    const position = getDropdownPosition();
     return `
       <div class="settings-form">
+        ${this.group("Suggestions")}
+        ${this.row("Suggestion box position", `
+          <select class="form-input form-input-sm" id="suggestion-position">
+            <option value="cursor" ${position === "cursor" ? "selected" : ""}>Follow cursor</option>
+            <option value="fixed" ${position === "fixed" ? "selected" : ""}>Fixed left</option>
+          </select>`,
+          "Follow cursor moves the list with the text being typed. Fixed left keeps it against the terminal's left edge. Both open below the cursor and flip above it near the bottom of the screen.",
+          "suggestion-position")}
         ${this.group("History")}
         ${this.row("Scrollback", `
           <input type="range" class="form-input" id="terminal-scrollback" min="${TERMINAL_SCROLLBACK_MIN}" max="${TERMINAL_SCROLLBACK_MAX}" step="1000" value="${scrollback}" />`,
@@ -1566,6 +1578,10 @@ export class SettingsScreen {
     this.container?.querySelector<HTMLInputElement>("#rc-font-size")?.addEventListener("input", (e) => {
       setTerminalFontSize(parseInt((e.target as HTMLInputElement).value, 10));
       this.setRowReadout("#rc-font-size", `${getTerminalFontSize()}px`);
+    });
+
+    this.container?.querySelector<HTMLSelectElement>("#suggestion-position")?.addEventListener("change", (e) => {
+      setDropdownPosition((e.target as HTMLSelectElement).value as DropdownPosition);
     });
 
     this.container?.querySelector<HTMLInputElement>("#terminal-scrollback")?.addEventListener("input", (e) => {

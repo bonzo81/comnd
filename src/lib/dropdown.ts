@@ -13,8 +13,41 @@ import { GhostPayload } from "./ghost-text";
 import { escHtml } from "./format";
 import { renderToken, isChoice as isChoiceTok, isLit } from "./tokens";
 import { moveListItem } from "./listbox-nav";
+import {
+  layoutDropdown,
+  MAX_ROWS,
+  READING_COMFORT_MAX_ROWS,
+} from "./dropdown-position";
+import { getDropdownPosition } from "./dropdown-prefs";
 
 export type AcceptFn = (command: Command, payload: GhostPayload | null) => void;
+
+/** Cursor cell and grid metrics for anchoring the list; supplied by the view. */
+export interface DropdownAnchor {
+  /** Cursor cell inside the terminal viewport. */
+  col: number;
+  row: number;
+  /** Cell size, px. */
+  cellWidth: number;
+  cellHeight: number;
+  /** Terminal grid box, px. */
+  containerWidth: number;
+  containerHeight: number;
+  /** Grid origin inside the dropdown's positioning container, px. */
+  originX?: number;
+  originY?: number;
+}
+
+export interface DropdownOptions {
+  /**
+   * Live anchor for positioning. Absent in unit tests, where jsdom has no
+   * layout, and in any caller that only renders rows.
+   */
+  anchor?: () => DropdownAnchor | null;
+}
+
+/** Space between the cursor row and the list, px (--space-0-5). */
+const LIST_GAP_PX = 2;
 
 interface ChoiceMode {
   options: string[];
@@ -31,13 +64,15 @@ export class Dropdown {
   private _visible = false;
   private onAccept: AcceptFn;
   private currentPrefix = "";
+  private anchor?: () => DropdownAnchor | null;
 
   /** When non-null, the dropdown shows choice options instead of commands. */
   private choiceMode: ChoiceMode | null = null;
 
-  constructor(container: HTMLElement, onAccept: AcceptFn) {
+  constructor(container: HTMLElement, onAccept: AcceptFn, options: DropdownOptions = {}) {
     this.container = container;
     this.onAccept = onAccept;
+    this.anchor = options.anchor;
 
     this.el = document.createElement("div");
     this.el.className = "suggestion-dropdown";
@@ -70,12 +105,29 @@ export class Dropdown {
     this._visible = false;
     this.choiceMode = null;
     this.el.style.display = "none";
-    this.el.classList.remove("suggestion-dropdown--enter");
+    this.el.classList.remove("suggestion-dropdown--enter", "suggestion-dropdown--above");
+    // Position is recomputed on every show; drop the inline geometry so a
+    // stale cap or side cannot linger if a later show runs without an anchor.
+    this.el.style.removeProperty("top");
+    this.el.style.removeProperty("left");
+    this.el.style.removeProperty("max-height");
   }
 
   /** Is the dropdown currently visible? */
   isVisible(): boolean {
     return this._visible;
+  }
+
+  /**
+   * Re-anchor the open list to the cursor. The terminal calls this when the
+   * grid resizes or output moves the prompt; content changes re-anchor in
+   * render(). A hidden list has nothing to place.
+   */
+  reposition(): void {
+    if (!this._visible) return;
+    this.position();
+    // A tighter cap can shrink the visible window under the selected row.
+    this.scrollSelectedIntoView();
   }
 
   /**
@@ -211,7 +263,7 @@ export class Dropdown {
   }
 
   private render() {
-    const maxVisible = 8;
+    const maxVisible = MAX_ROWS;
     const visibleItems = this.items.slice(0, maxVisible);
     this.el.classList.remove("choice-mode");
 
@@ -249,6 +301,74 @@ export class Dropdown {
         }
       });
     });
+
+    this.position();
+    // A capped list is scrollable in every mode, so the selection Tab would
+    // accept must be the one on screen.
+    this.scrollSelectedIntoView();
+  }
+
+  /**
+   * Place the list against the cursor cell. The cursor row is never covered:
+   * the list opens one row under it, or flips above and bottom-anchors there
+   * when the space below cannot hold the rows. Everything is measured live, so
+   * a resize, a scroll or output that moves the prompt re-anchors the list.
+   */
+  private position(): void {
+    const anchor = this.anchor?.();
+    if (!anchor) return;
+    const rows = this.el.querySelectorAll(".suggestion-item").length;
+    const listWidth = this.el.offsetWidth;
+    const row = this.el.querySelector<HTMLElement>(".suggestion-item");
+    const rowHeight = row?.offsetHeight || anchor.cellHeight;
+    if (rows === 0 || listWidth <= 0 || !(rowHeight > 0)
+      || !(anchor.cellWidth > 0) || !(anchor.cellHeight > 0)
+      || !(anchor.containerWidth > 0) || !(anchor.containerHeight > 0)) {
+      return;
+    }
+
+    const maxRows = document.documentElement.dataset.readingComfort === "on"
+      ? READING_COMFORT_MAX_ROWS
+      : MAX_ROWS;
+    // "Fixed left" is the same vertical placement with the column pinned to
+    // the grid's left edge; "follow cursor" tracks the typed text.
+    const followCursor = getDropdownPosition() === "cursor";
+    const layout = layoutDropdown({
+      cursorCol: followCursor ? anchor.col : 0,
+      cursorRow: anchor.row,
+      cellWidth: anchor.cellWidth,
+      cellHeight: anchor.cellHeight,
+      containerWidth: anchor.containerWidth,
+      containerHeight: anchor.containerHeight,
+      listWidth,
+      requestedRows: rows,
+      rowHeight,
+      maxRows,
+      gap: LIST_GAP_PX,
+      extraHeight: this.chromeHeight(),
+      originX: anchor.originX,
+      originY: anchor.originY,
+    });
+
+    this.el.style.left = `${layout.left}px`;
+    this.el.style.top = `${layout.top}px`;
+    // Only cap when the chosen side is tighter than the list; otherwise the
+    // sheet's own 8 / 5-row token caps stay in charge.
+    if (layout.clipped) this.el.style.maxHeight = `${layout.maxHeight}px`;
+    else this.el.style.removeProperty("max-height");
+    this.el.classList.toggle("suggestion-dropdown--above", layout.side === "above");
+  }
+
+  /**
+   * Height the list occupies outside its rows: the choice-mode header, the
+   * "more" indicator and the 1px borders. Reserved in the placement maths so a
+   * list flipped above the cursor does not overlap the cursor row by that much.
+   */
+  private chromeHeight(): number {
+    const part = (selector: string) =>
+      this.el.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0;
+    const borders = Math.max(0, this.el.offsetHeight - this.el.clientHeight);
+    return part(".choice-header") + part(".scroll-indicator") + borders;
   }
 
   private renderChoice() {
@@ -280,16 +400,20 @@ export class Dropdown {
         this.acceptCurrent();
       });
     });
+    // The side and height cap can change with the option count, so place the
+    // list before clamping the selected row inside the new visible window.
+    this.position();
     this.scrollSelectedIntoView();
   }
 
   /**
-   * Choice mode renders every option, unlike command rows which are capped at
-   * eight, so the selected row is scrolled into the visible window instead of
-   * being clipped (arrow keys can select a row below the fold).
+   * Keep the selected row inside the visible window. Choice mode renders every
+   * option and a capped command list can be shorter than its rows, so arrow
+   * keys can select below the fold; Tab must not accept a row the user cannot
+   * see. The scroll position is left alone when the row already fits.
    */
   private scrollSelectedIntoView() {
-    const sel = this.el.querySelector<HTMLElement>(".choice-row.selected");
+    const sel = this.el.querySelector<HTMLElement>(".suggestion-item.selected");
     if (!sel) return;
     // The dropdown is positioned, so rows' offsetParent is the dropdown and
     // offsetTop is already a scroll-content coordinate.

@@ -34,7 +34,7 @@ import { log, LogTag } from "../lib/logger";
 import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
 import { SuggestionController } from "../lib/suggestion-controller";
-import { Dropdown } from "../lib/dropdown";
+import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
 import {
   DOCKED_WIDTH_MAX,
@@ -381,6 +381,10 @@ export class TerminalView {
     // Ghost text is anchored to the cursor — reposition on buffer scroll.
     // Dropdown is transient: hide it on scroll (PSReadLine ListView model).
     this.terminal.onScroll(() => this.ghostText?.reposition());
+    // Output that moves the prompt (a `clear`, a repaint, a line wrapping)
+    // moves the dropdown with it; render frames are where the cursor visibly
+    // lands, and the list is only measured while it is open.
+    this.terminal.onRender(() => this.dropdown?.reposition());
     const viewport = termContainer.querySelector(".xterm-viewport");
     viewport?.addEventListener("scroll", () => {
       this.ghostText?.reposition();
@@ -1005,6 +1009,8 @@ export class TerminalView {
           this.ghostText = new GhostText(this.terminal, termContainer);
           this.dropdown = new Dropdown(termContainer, (cmd, payload) => {
             this.controller.acceptFromDropdown(cmd, payload);
+          }, {
+            anchor: () => this.dropdownAnchor(),
           });
           // Output highlighter — per-host profile ("auto" → use platform)
           const hlProfile = this.host?.highlight_profile;
@@ -1832,6 +1838,36 @@ export class TerminalView {
     if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
     this.fitAddon?.fit();
     this.ghostText?.reposition();
+    this.dropdown?.reposition();
+  }
+
+  /**
+   * Cursor cell and grid metrics for the suggestion overlay. The dropdown
+   * anchors to the typed line, so it reads the same cell grid the ghost text
+   * does; the screen box is measured live so a resize, a font change or the
+   * sidebar pushing the terminal lands without a second source of truth.
+   */
+  private dropdownAnchor(): DropdownAnchor | null {
+    const terminal = this.terminal;
+    const container = this.$(".tv-terminal");
+    const screenEl = container?.querySelector<HTMLElement>(".xterm-screen");
+    if (!terminal || !container || !screenEl) return null;
+    const cols = terminal.cols;
+    const rows = terminal.rows;
+    if (cols <= 0 || rows <= 0) return null;
+    const screen = screenEl.getBoundingClientRect();
+    const origin = container.getBoundingClientRect();
+    const buffer = terminal.buffer.active;
+    return {
+      col: buffer.cursorX,
+      row: buffer.cursorY,
+      cellWidth: screen.width / cols,
+      cellHeight: screen.height / rows,
+      containerWidth: screen.width,
+      containerHeight: screen.height,
+      originX: screen.left - origin.left,
+      originY: screen.top - origin.top,
+    };
   }
 
   focus() {

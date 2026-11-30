@@ -2094,7 +2094,23 @@ async function main() {
         await enableSuggestions(browser);
         // The engine strips the `sudo` prefix and matches `system` against the
         // inner command, ghosting its remainder.
-        await sendKeys(browser, "sudo system");
+        // The ghost after the trailing space is where the pre-echo overlap
+        // showed: it must sit on the echoed cursor, one cell past the space.
+        await sendKeys(browser, "sudo ");
+        await waitFor(browser, () => {
+          const ghost = document.querySelector(".ghost-text");
+          return !!ghost
+            && ghost.textContent !== ""
+            && getComputedStyle(ghost).display !== "none"
+            && ghost.getClientRects().length > 0;
+        }, "Prefix suggestion: no ghost after 'sudo '");
+        const spaced = await measureGhost(browser);
+        assert(spaced, "Prefix suggestion: could not measure the ghost after 'sudo '");
+        const spacedOff = spaced.left - spaced.expectedLeft;
+        assert(Math.abs(spacedOff) <= 1,
+          `Prefix suggestion: the ghost starts ${(spacedOff / spaced.cellWidth).toFixed(2)} cells `
+          + `from the cursor cell at column ${spaced.cursorX} after 'sudo '`);
+        await sendKeys(browser, "system");
         await waitForGhost(browser, "ctl", "Prefix suggestion");
         await sendKeys(browser, "\uE004");
         await sendKeys(browser, "\uE007");
