@@ -213,7 +213,26 @@ export function buildControlsMenu(): HTMLElement {
   count.setAttribute("aria-live", "polite");
   count.setAttribute("aria-label", "Matches");
 
-  wrap.appendChild(count);
+  // Stepping between matches, as the old search bar's arrows did. The pair only
+  // appears once there is more than one result to step through.
+  const nav = document.createElement("span");
+  nav.className = "ctx-search-nav";
+  nav.hidden = true;
+  for (const [step, label, glyph] of [
+    ["prev", "Previous match", "↑"],
+    ["next", "Next match", "↓"],
+  ] as const) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ctx-search-step";
+    button.dataset.step = step;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.textContent = glyph;
+    nav.appendChild(button);
+  }
+
+  wrap.append(field, glyph, count, nav);
   searchRow.append(wrap);
   menu.appendChild(searchRow);
 

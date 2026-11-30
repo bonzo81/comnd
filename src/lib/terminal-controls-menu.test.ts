@@ -65,6 +65,13 @@ describe("buildControlsMenu", () => {
     const count = wrap!.querySelector<HTMLElement>(".ctx-search-count");
     expect(count).not.toBeNull();
     expect(count!.getAttribute("aria-live")).toBe("polite");
+    // Step arrows, hidden until more than one match is found.
+    const nav = wrap!.querySelector<HTMLElement>(".ctx-search-nav");
+    expect(nav).not.toBeNull();
+    expect(nav!.hidden).toBe(true);
+    const steps = [...nav!.querySelectorAll<HTMLButtonElement>(".ctx-search-step")];
+    expect(steps.map((b) => b.dataset.step)).toEqual(["prev", "next"]);
+    expect(steps.map((b) => b.getAttribute("aria-label"))).toEqual(["Previous match", "Next match"]);
   });
 
   it("gives every row a name, an info tip and the control glyph at the right edge", () => {

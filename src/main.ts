@@ -1442,12 +1442,15 @@ class App {
     });
 
     // The search field is the menu's first row: typing searches the scrollback
-    // as it goes, Enter steps forward and Shift+Enter back.
+    // as it goes, Enter steps forward and Shift+Enter back, and the step arrows
+    // appear once there is more than one match to move between.
     const search = menu.querySelector<HTMLInputElement>(".ctx-search");
     const searchCount = menu.querySelector<HTMLElement>(".ctx-search-count");
+    const searchNav = menu.querySelector<HTMLElement>(".ctx-search-nav");
     if (search) {
       this.controlsMenuUnsubSearch = view.onSearchResults((n) => {
         if (searchCount) searchCount.textContent = n > 0 ? String(n) : "";
+        if (searchNav) searchNav.hidden = n < 2;
       });
       search.addEventListener("input", () => {
         view.search(search.value);
@@ -1458,6 +1461,13 @@ class App {
         e.stopPropagation();
         view.search(search.value, e.shiftKey ? -1 : 1);
       });
+      for (const step of ["prev", "next"] as const) {
+        searchNav
+          ?.querySelector<HTMLButtonElement>(`[data-step="${step}"]`)
+          ?.addEventListener("click", () => {
+            view.search(search.value, step === "prev" ? -1 : 1);
+          });
+      }
     }
 
     document.body.appendChild(menu);
