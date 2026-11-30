@@ -247,7 +247,7 @@ Hidden by default. Opened via the icon-only panel button at the right end of the
 
 * Appears immediately after the last typed character (not after the cursor block)
 * Same terminal row, inline
-* Re-anchors on parsed output: a remote echo that lands after the prediction painted moves the glyphs with the cursor, instead of leaving them over the cells the echo writes (which reads as the completion joined to, or overlapping, the typed text)
+* Holds a new prediction until the echo of the typed input has been parsed (500 ms ceiling), then anchors on the echoed cursor; an already-painted ghost re-anchors on each parse. Without this the glyphs land in the cells the echo is about to write and read as joined to (or overlapping) the typed text
 * Rendered at 60% opacity in secondary text colour — clearly distinct from real text
 * **Truncates with** `**…**` if it would wrap to the next line
 * **Settles in, vanishes instantly** — a short arrival settle (see Motion), but no delay or fade on departure. Any lingering feels laggy in a terminal. See ADR 025.

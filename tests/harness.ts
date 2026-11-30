@@ -440,6 +440,15 @@ export interface TerminalBufferState {
   cursorX: number;
   cursorY: number;
   baseY: number;
+  /**
+   * The app reads cursor-row lines through the ghost's echo check. The fake
+   * has no screen text, so it reports no line, which counts as caught up and
+   * keeps the ghost painting immediately in these tests.
+   */
+  getLine(row: number): {
+    translateToString(trimRight?: boolean, startCol?: number, endCol?: number): string;
+    isWrapped?: boolean;
+  } | undefined;
 }
 
 export interface TerminalFakeOptions {
@@ -498,6 +507,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     cursorX: init.cursorX ?? 0,
     cursorY: init.cursorY ?? 0,
     baseY: init.baseY ?? 0,
+    getLine: () => undefined,
   };
   let rows = init.rows ?? 24;
   let cols = init.cols ?? 80;
