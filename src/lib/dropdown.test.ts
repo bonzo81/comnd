@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dropdown, type DropdownAnchor } from "./dropdown";
+import { setDropdownPosition } from "./dropdown-prefs";
 import type { SuggestionResult, TokenMatch } from "./suggestion-engine";
 import type { Command, CommandToken } from "./tauri-api";
 import { command } from "../../tests/harness";
@@ -625,6 +626,22 @@ describe("Dropdown — cursor anchoring", () => {
     expect(el.style.left).toBe("");
     expect(el.style.maxHeight).toBe("");
     expect(el.classList.contains("suggestion-dropdown--above")).toBe(false);
+  });
+
+  it("pins the column to the left edge when the preference is fixed", () => {
+    setDropdownPosition("fixed");
+    try {
+      const { dropdown, el } = makeAnchoredDropdown(anchor);
+
+      dropdown.show([command("alpha"), command("beta")].map((c) => makeResult(c)), "");
+
+      // Fixed left: the grid origin, not the cursor's column. Vertical
+      // placement is unchanged, so it still opens below the cursor row.
+      expect(el.style.left).toBe("8px");
+      expect(el.style.top).toBe("70px");
+    } finally {
+      setDropdownPosition("cursor");
+    }
   });
 });
 

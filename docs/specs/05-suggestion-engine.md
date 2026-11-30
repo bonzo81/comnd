@@ -70,6 +70,9 @@ Two complementary suggestion modes, matching modern IDE behaviour (e.g. VS Code)
 * Off by default. Enabled via the **Command suggestions** item in the session tab bar's controls menu or `Ctrl+Space` (both toggle the same persisted state)
 * When enabled, shows top N matches as a popup list anchored to the cursor automatically while typing:
   below the cursor line, flipping above it when there is not enough room below
+* The horizontal anchor is a preference (Settings → Terminal → **Suggestion box position**):
+  follow the cursor column (default) or stay fixed at the terminal's left edge; the vertical
+  placement is the same either way
 * Navigate with arrow keys, accept with `Tab` (`Enter` always submits to the remote)
 * Dismiss with `Escape`; disabling the toggle hides it immediately
 

@@ -11,6 +11,7 @@ import {
   TERMINAL_SCROLLBACK_MAX,
   TERMINAL_SCROLLBACK_MIN,
 } from "../lib/terminal-prefs";
+import { getDropdownPosition } from "../lib/dropdown-prefs";
 
 async function renderNetbox(showEmptyFolders = false) {
   const h = createHarness();
@@ -933,5 +934,27 @@ describe("SettingsScreen — Terminal pane (#194)", () => {
     const { container } = await mountTerminal();
     const entry = container.querySelector('.settings-nav-item[data-item-id="terminal"]');
     expect(entry?.textContent).toContain("Terminal");
+  });
+
+  it("renders the suggestion box position with the persisted choice", async () => {
+    const { container } = await mountTerminal();
+    const select = container.querySelector<HTMLSelectElement>("#suggestion-position")!;
+
+    expect(container.querySelector('label[for="suggestion-position"]')!.textContent)
+      .toBe("Suggestion box position");
+    expect(select.value).toBe("cursor");
+    expect([...select.options].map((o) => [o.value, o.textContent]))
+      .toEqual([["cursor", "Follow cursor"], ["fixed", "Fixed left"]]);
+  });
+
+  it("persists a changed suggestion box position", async () => {
+    const { container } = await mountTerminal();
+    const select = container.querySelector<HTMLSelectElement>("#suggestion-position")!;
+
+    select.value = "fixed";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(readStorage("comnd-dropdown-position")).toBe("fixed");
+    expect(getDropdownPosition()).toBe("fixed");
   });
 });

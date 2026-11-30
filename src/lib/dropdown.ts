@@ -18,6 +18,7 @@ import {
   MAX_ROWS,
   READING_COMFORT_MAX_ROWS,
 } from "./dropdown-position";
+import { getDropdownPosition } from "./dropdown-prefs";
 
 export type AcceptFn = (command: Command, payload: GhostPayload | null) => void;
 
@@ -323,8 +324,11 @@ export class Dropdown {
     const maxRows = document.documentElement.dataset.readingComfort === "on"
       ? READING_COMFORT_MAX_ROWS
       : MAX_ROWS;
+    // "Fixed left" is the same vertical placement with the column pinned to
+    // the grid's left edge; "follow cursor" tracks the typed text.
+    const followCursor = getDropdownPosition() === "cursor";
     const layout = layoutDropdown({
-      cursorCol: anchor.col,
+      cursorCol: followCursor ? anchor.col : 0,
       cursorRow: anchor.row,
       cellWidth: anchor.cellWidth,
       cellHeight: anchor.cellHeight,

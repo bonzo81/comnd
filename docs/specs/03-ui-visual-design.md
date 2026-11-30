@@ -258,6 +258,10 @@ Hidden by default. Opened via the icon-only panel button at the right end of the
 * Anchored to the cursor cell: left-aligned to the cursor column (clamped to the terminal edges),
   opening directly below the cursor line. When the space below cannot hold the list it flips above
   the cursor and caps its height to that side, so it never covers the cursor row
+* Horizontal placement is a preference in **Settings → Terminal → Suggestion box position**:
+  **Follow cursor** (default) aligns the list to the cursor column; **Fixed left** pins it to the
+  terminal's left edge. Vertical placement is the same either way. Persisted as
+  `comnd-dropdown-position` in localStorage
 * Maximum 8 visible items (5 in Reading Comfort), scroll indicator if more; the visible height is
   also capped to the space available on the chosen side
 * Each item: matched prefix shown in **bold** accent (e.g. **show ip** interface brief). The
