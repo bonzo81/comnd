@@ -39,63 +39,55 @@ describe("buildControlsMenu", () => {
       "highlight",
     ]);
     // The divider separates the two action rows from the settings rows.
-    const rows = [...menu.children];
-    expect(rows[2].className).toBe("ctx-divider");
+    expect([...menu.children][2].className).toBe("ctx-divider");
   });
 
-  it("keeps the row name off screen, in a tooltip and an aria-label", () => {
+  it("gives every row a name, an info tip and the control glyph at the right edge", () => {
     const menu = buildControlsMenu();
 
-    const expected: Record<string, string> = {
-      search: "Search scrollback",
-      timestamps: "Line timestamps",
-      suggestions: "Command suggestions",
-      "auto-copy": "Auto-copy on selection",
-      highlight: "Output highlighting",
-    };
-    for (const [control, label] of Object.entries(expected)) {
+    const expected: Array<[control: string, label: string]> = [
+      ["search", "Search scrollback"],
+      ["theme", "Terminal theme"],
+      ["timestamps", "Line timestamps"],
+      ["suggestions", "Command suggestions"],
+      ["auto-copy", "Auto-copy on selection"],
+      ["highlight", "Output highlighting"],
+    ];
+    for (const [control, label] of expected) {
       const row = item(menu, control);
-      expect(row.getAttribute("aria-label")).toBe(label);
-      const tip = row.querySelector<HTMLElement>(".ctx-tip");
+      expect(row.querySelector(":scope > .ctx-label")?.textContent).toBe(label);
+
+      const info = row.querySelector<HTMLElement>(":scope > .ctx-info");
+      expect(info).not.toBeNull();
+      expect(info!.getAttribute("aria-hidden")).toBe("true");
+      expect(info!.querySelector("svg")).not.toBeNull();
+      const tip = info!.querySelector<HTMLElement>(".settings-info-tip");
       expect(tip).not.toBeNull();
-      expect(tip!.getAttribute("aria-hidden")).toBe("true");
-      expect(tip!.textContent).toBe(label);
-      // The label is not painted inline on the row itself.
-      expect(row.querySelector(":scope > .ctx-label")).toBeNull();
+      expect(tip!.textContent!.length).toBeGreaterThan(label.length);
+
+      const control_ = row.querySelector<HTMLElement>(":scope > .ctx-control");
+      expect(control_).not.toBeNull();
+      expect(control_!.getAttribute("aria-hidden")).toBe("true");
+      expect(control_!.querySelector("svg")).not.toBeNull();
+      // No pill switch: the icon in the control slot is the toggle.
+      expect(row.querySelector(".settings-switch")).toBeNull();
     }
   });
 
-  it("builds the four toggle rows with an icon and the Settings switch", () => {
+  it("leaves the tip closed until the info glyph is used", () => {
     const menu = buildControlsMenu();
+    const tips = [...menu.querySelectorAll(".settings-info-tip")];
+    expect(tips.length).toBe(6);
+    for (const tip of tips) expect(tip.closest(".ctx-info")?.hasAttribute("data-tip-open")).toBe(false);
+  });
 
+  it("marks the toggle rows as checkbox menu items", () => {
+    const menu = buildControlsMenu();
     for (const control of ["timestamps", "suggestions", "auto-copy", "highlight"]) {
-      const row = item(menu, control);
-      expect(row.getAttribute("role")).toBe("menuitemcheckbox");
-      const icon = row.querySelector<HTMLElement>(":scope > .ctx-icon");
-      expect(icon).not.toBeNull();
-      expect(icon!.getAttribute("aria-hidden")).toBe("true");
-      expect(icon!.querySelector("svg")).not.toBeNull();
-
-      // Decorative switch: out of the tab order, hidden from assistive tech and
-      // never the click target. The row keeps aria-checked.
-      const wrap = row.querySelector<HTMLElement>(":scope > .ctx-switch");
-      expect(wrap).not.toBeNull();
-      expect(wrap!.getAttribute("aria-hidden")).toBe("true");
-      const box = wrap!.querySelector<HTMLInputElement>("input");
-      expect(box!.type).toBe("checkbox");
-      expect(box!.classList.contains("settings-switch")).toBe(true);
-      expect(box!.tabIndex).toBe(-1);
+      expect(item(menu, control).getAttribute("role")).toBe("menuitemcheckbox");
     }
-  });
-
-  it("gives the action rows their glyph and role", () => {
-    const menu = buildControlsMenu();
-
     for (const control of ["search", "theme"]) {
-      const row = item(menu, control);
-      expect(row.getAttribute("role")).toBe("menuitem");
-      expect(row.querySelector(".ctx-icon svg")).not.toBeNull();
-      expect(row.querySelector(".ctx-switch")).toBeNull();
+      expect(item(menu, control).getAttribute("role")).toBe("menuitem");
     }
   });
 });
@@ -109,39 +101,35 @@ describe("syncControlsMenu", () => {
     expect(item(menu, "suggestions").getAttribute("aria-checked")).toBe("false");
     expect(item(menu, "auto-copy").getAttribute("aria-checked")).toBe("true");
     expect(item(menu, "highlight").getAttribute("aria-checked")).toBe("false");
-
-    const switchOf = (control: string) =>
-      item(menu, control).querySelector<HTMLInputElement>(".ctx-switch input")!;
-    expect(switchOf("timestamps").checked).toBe(true);
-    expect(switchOf("suggestions").checked).toBe(false);
-    expect(switchOf("auto-copy").checked).toBe(true);
-    expect(switchOf("highlight").checked).toBe(false);
   });
 
-  it("keeps the theme name and icon in step with the active theme", () => {
+  it("keeps the theme name and the control glyph in step with the active theme", () => {
     const menu = buildControlsMenu();
 
     syncControlsMenu(menu, { ...ALL_OFF, theme: "dark" });
     const theme = item(menu, "theme");
-    expect(theme.querySelector(".ctx-label")?.textContent).toBe("Dark");
-    expect(theme.getAttribute("aria-label")).toContain("click for Warm charcoal");
-    expect(theme.querySelector(".ctx-tip")?.textContent).toContain("click for Warm charcoal");
+    expect(theme.querySelector(".ctx-label")?.textContent).toBe("Terminal theme: Dark");
+    expect(theme.getAttribute("aria-label")).toContain("Next: Warm charcoal");
+    expect(theme.querySelector(".settings-info-tip")?.textContent).toContain("Next: Warm charcoal");
 
+    const darkGlyph = theme.querySelector(".ctx-control")?.innerHTML;
     syncControlsMenu(menu, { ...ALL_OFF, theme: "cream" });
-    expect(theme.querySelector(".ctx-label")?.textContent).toBe("Cream");
-    // The glyph follows the theme; it must survive the label repaint.
-    expect(theme.querySelector(".ctx-icon svg")).not.toBeNull();
-    expect(theme.getAttribute("aria-label")).toContain("click for Light");
+    expect(theme.querySelector(".ctx-label")?.textContent).toBe("Terminal theme: Cream");
+    expect(theme.querySelector(".settings-info-tip")?.textContent).toContain("Next: Light");
+    // The control glyph follows the theme.
+    expect(theme.querySelector(".ctx-control")?.innerHTML).not.toBe(darkGlyph);
   });
 
-  it("leaves an available row enabled and its tooltip plain", () => {
+  it("leaves an available row enabled and its tip plain", () => {
     const menu = buildControlsMenu();
     syncControlsMenu(menu, { ...ALL_OFF, highlightAvailable: true });
 
     const row = item(menu, "highlight");
     expect(row.classList.contains("ctx-disabled")).toBe(false);
     expect(row.hasAttribute("aria-disabled")).toBe(false);
-    expect(row.querySelector(".ctx-tip")?.textContent).toBe("Output highlighting");
+    expect(row.querySelector(".settings-info-tip")?.textContent).toBe(
+      "Colour errors, warnings and key values as output arrives.",
+    );
   });
 
   it("marks the unavailable highlighting row disabled and clears it again live", () => {
@@ -152,17 +140,14 @@ describe("syncControlsMenu", () => {
     expect(row.classList.contains("ctx-disabled")).toBe(true);
     expect(row.getAttribute("aria-disabled")).toBe("true");
     expect(row.getAttribute("aria-checked")).toBe("false");
-    // The tooltip explains why, and the accessible name carries it too.
-    expect(row.querySelector(".ctx-tip")?.textContent).toContain("no highlighter profile");
+    expect(row.querySelector(".settings-info-tip")?.textContent).toContain("no highlighter profile");
     expect(row.getAttribute("aria-label")).toContain("no highlighter profile");
-    // Disabled is a state of its own: other rows stay live.
     expect(item(menu, "timestamps").classList.contains("ctx-disabled")).toBe(false);
 
-    // A re-sync after the host gains a highlighter must undo every disabled cue.
     syncControlsMenu(menu, { ...ALL_OFF, highlight: true, highlightAvailable: true });
     expect(row.classList.contains("ctx-disabled")).toBe(false);
     expect(row.hasAttribute("aria-disabled")).toBe(false);
     expect(row.getAttribute("aria-checked")).toBe("true");
-    expect(row.querySelector(".ctx-tip")?.textContent).toBe("Output highlighting");
+    expect(row.querySelector(".settings-info-tip")?.textContent).not.toContain("no highlighter profile");
   });
 });

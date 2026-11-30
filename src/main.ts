@@ -1417,6 +1417,8 @@ class App {
     const menu = buildControlsMenu();
 
     menu.addEventListener("click", (e) => {
+      // The info glyph opens its own tip; it is not the row's control.
+      if ((e.target as HTMLElement).closest(".ctx-info")) return;
       const target = (e.target as HTMLElement).closest<HTMLElement>(".ctx-item");
       if (!target || target.classList.contains("ctx-disabled")) return;
       const control = target.dataset.control;
