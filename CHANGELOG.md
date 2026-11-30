@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.8.0](https://github.com/bonzo81/comnd/compare/v0.7.1...v0.8.0) (2026-11-30)
+
+
+### Features
+
+* **kb:** add bundled Juniper Junos OS platform ([5af00bf](https://github.com/bonzo81/comnd/commit/5af00bf180293aed9f8e008e3c828bee2eb0c9cf))
+* **kb:** disable commands in place in the viewer ([#238](https://github.com/bonzo81/comnd/issues/238)) ([e9804d8](https://github.com/bonzo81/comnd/commit/e9804d82ca4f67eba7be957a338173f1a865413a))
+* **netbox:** switch to live peers and link device objects ([#234](https://github.com/bonzo81/comnd/issues/234)) ([7a2fb63](https://github.com/bonzo81/comnd/commit/7a2fb63f151b006c19a48e293490dcb0247c4b88))
+* **terminal:** collapse chrome into the session tab bar ([#236](https://github.com/bonzo81/comnd/issues/236)) ([3d49f22](https://github.com/bonzo81/comnd/commit/3d49f22ac4c4335065dcf671ecb1acb12f7d728d))
+
+
+### Bug Fixes
+
+* **kb:** keep browse list scroll and open reference links ([#237](https://github.com/bonzo81/comnd/issues/237)) ([3326dcc](https://github.com/bonzo81/comnd/commit/3326dcc327e97fc72d47e068c679c66e7d928bb9))
+
+
+### Dependencies
+
+* **deps-dev:** bump the minor-and-patch group across 1 directory with 4 updates ([#245](https://github.com/bonzo81/comnd/issues/245)) ([b189b15](https://github.com/bonzo81/comnd/commit/b189b15b314877c13d0e22a2d3067cf15257b39a))
+* **deps-dev:** bump the vitest group with 2 updates ([#251](https://github.com/bonzo81/comnd/issues/251)) ([453cf7b](https://github.com/bonzo81/comnd/commit/453cf7bb92c988fd67467b6a7943d09502f3f0a1))
+* **deps:** bump async-trait from 0.1.89 to 0.1.92 in /src-tauri ([#246](https://github.com/bonzo81/comnd/issues/246)) ([9f421b1](https://github.com/bonzo81/comnd/commit/9f421b19a2cb76c7314e9615a17973d48036c396))
+* **deps:** bump reqwest from 0.13.2 to 0.13.5 in /src-tauri ([#242](https://github.com/bonzo81/comnd/issues/242)) ([073f0d8](https://github.com/bonzo81/comnd/commit/073f0d8fc3c763fe310da672d9e46a8b9bc2d678))
+* **deps:** bump russh from 0.65.1 to 0.65.4 in /src-tauri ([#243](https://github.com/bonzo81/comnd/issues/243)) ([e79fe82](https://github.com/bonzo81/comnd/commit/e79fe82a1761a30d65e528ff23e336339a5b3fb3))
+* **deps:** bump serde_json from 1.0.149 to 1.0.154 in /src-tauri ([#244](https://github.com/bonzo81/comnd/issues/244)) ([5fa209b](https://github.com/bonzo81/comnd/commit/5fa209b0427328c400bbbeede37f554890fbea5b))
+* **deps:** bump zip from 9.7.3 to 9.8.2 in /src-tauri ([#241](https://github.com/bonzo81/comnd/issues/241)) ([3a83d97](https://github.com/bonzo81/comnd/commit/3a83d97d9d07fd67c0c1ae1046a72b3580e4cea7))
+
 ## [0.7.1](https://github.com/bonzo81/comnd/compare/v0.7.0...v0.7.1) (2026-11-26)
 
 
