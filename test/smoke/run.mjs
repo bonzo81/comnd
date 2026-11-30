@@ -3164,7 +3164,7 @@ async function main() {
           };
         });
         assert(searchOpen.exists, "Terminal chrome: the menu has no search field");
-        assert.equal(searchOpen.label, "Search scrollback",
+        assert.equal(searchOpen.label, "Search terminal",
           "Terminal chrome: the search field has no accessible name");
         assert(searchOpen.focused,
           "Terminal chrome: opening the menu did not put the caret in the search field");
