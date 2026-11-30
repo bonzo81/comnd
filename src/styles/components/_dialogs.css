@@ -37,8 +37,9 @@
 #tv-control-menu .ctx-search {
   flex: 1 1 auto;
   min-width: 0;
-  /* Room for the glyph at the box's left inset; layout only, the shared input
-     class owns everything else. */
+  /* Room for the glyph while the box is empty; layout only, the shared input
+     class owns everything else. The inset changes once, on the first character,
+     so it is not animated — only the glyph's fade is. */
   padding-left: var(--space-8);
 }
 
@@ -59,7 +60,12 @@
   height: 100%;
 }
 
-/* Placeholder behaviour: the glyph steps aside as soon as a query is present. */
+/* Typing runs over the glyph: the text starts at the box's own inset and the
+   glyph fades out behind it, then comes back when the query is cleared. */
+#tv-control-menu .ctx-search:not(:placeholder-shown) {
+  padding-left: var(--space-3);
+}
+
 #tv-control-menu .ctx-search:not(:placeholder-shown) + .ctx-search-icon {
   opacity: 0;
 }
