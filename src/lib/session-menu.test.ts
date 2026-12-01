@@ -108,17 +108,23 @@ describe("session menu model", () => {
 });
 
 describe("session menu keyboard", () => {
-  it("moves within a level and between levels, then activates with Enter", () => {
+  it("opens no row or submenu until the user navigates, then moves between levels", () => {
     const { handle, onSelect } = openMenu(duplicateTabs, 1);
     const menu = handle.element;
     const trigger = menu.querySelector<HTMLElement>(".session-menu-trigger")!;
     const nested = menu.querySelectorAll<HTMLElement>(".session-menu-submenu .session-menu-item");
 
-    // Opening focuses the first top-level row; focus alone opens its submenu.
+    // Nothing is focused or selected on open, and focus alone never opens the
+    // submenu.
+    expect(document.activeElement).not.toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    press("ArrowDown");
     expect(document.activeElement).toBe(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     press("ArrowRight");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(nested[0]);
 
     press("ArrowDown");
@@ -137,27 +143,44 @@ describe("session menu keyboard", () => {
     expect(document.getElementById("session-menu")).toBeNull();
   });
 
-  it("walks the top level and expands a trigger on focus", () => {
+  it("walks the top level without focusing alone expanding a submenu", () => {
     const { handle } = openMenu(duplicateTabs, null);
     const menu = handle.element;
     // Top-level rows: the device group first, then the single-session leaf.
     const leaf = menu.lastElementChild as HTMLElement;
     const trigger = menu.querySelector<HTMLElement>(".session-menu-trigger")!;
 
-    // The first top-level row is focused on open; Down reaches the leaf,
-    // Up comes back to the trigger and focus alone expands it.
+    press("ArrowDown");
     expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     press("ArrowDown");
     expect(document.activeElement).toBe(leaf);
     press("ArrowUp");
     expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens a submenu on hover or activation only", () => {
+    const { handle } = openMenu(duplicateTabs, null);
+    const menu = handle.element;
+    const trigger = menu.querySelector<HTMLElement>(".session-menu-trigger")!;
+
+    trigger.focus();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("closes on Escape and restores focus to the status-bar button", () => {
-    const { anchor, handle, onClose } = openMenu(duplicateTabs, null);
-    const menu = handle.element;
-    menu.querySelector<HTMLElement>(".session-menu-trigger")!.focus();
+    const { anchor, onClose } = openMenu(duplicateTabs, null);
+    press("ArrowDown");
 
     const event = press("Escape");
 
@@ -169,6 +192,7 @@ describe("session menu keyboard", () => {
 
   it("never claims Ctrl+W, so the shell still gets delete-word", () => {
     const { handle } = openMenu(duplicateTabs, null);
+    press("ArrowDown");
 
     const event = press("w", { ctrlKey: true });
 

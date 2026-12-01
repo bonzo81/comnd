@@ -241,9 +241,9 @@
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-.session-menu-item[aria-current="true"],
-.session-menu-active-dot,
-.session-menu-trigger.has-active .session-menu-label {
+/* The active session keeps the same text colour as every other row; only the
+   small marker sets it apart, so nothing looks pre-selected on open. */
+.session-menu-active-dot {
   color: var(--color-accent);
 }
 
@@ -260,10 +260,6 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
   white-space: nowrap;
-}
-
-.session-menu-item[aria-current="true"] .session-menu-state {
-  color: var(--color-accent);
 }
 
 .session-menu-chevron {

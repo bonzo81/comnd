@@ -2496,6 +2496,27 @@ async function main() {
         await actOn(browser, ".sb-sessions");
         await waitForSelector(browser, "#session-menu",
           "Duplicate session: the status-bar session list did not open");
+        // Opening selects nothing: no row has focus and no submenu is shown
+        // until the device row is hovered or activated.
+        const opened = await browser.execute(() => ({
+          expanded: document.querySelector(".session-menu-trigger")?.getAttribute("aria-expanded"),
+          rowFocused: !!document.activeElement?.closest(
+            ".session-menu-item, .session-menu-trigger",
+          ),
+        }));
+        assert.equal(
+          opened.expanded,
+          "false",
+          "Duplicate session: a submenu must not open on its own",
+        );
+        assert.equal(
+          opened.rowFocused,
+          false,
+          "Duplicate session: opening the list must not pre-select a row",
+        );
+
+        // Activating the device row opens its submenu and lists the sessions.
+        await actOn(browser, ".session-menu-trigger");
         const sessionMenu = await browser.execute(() => ({
           group: document.querySelector(".session-menu-trigger .session-menu-label")?.textContent ?? "",
           rows: [...document.querySelectorAll(".session-menu-submenu .session-menu-item")]
@@ -2515,7 +2536,7 @@ async function main() {
         assert.equal(
           sessionMenu.expanded,
           "true",
-          "Duplicate session: the focused device row should open its submenu",
+          "Duplicate session: activating the device row should open its submenu",
         );
 
         // Choosing the first session switches to it; the second one was active.

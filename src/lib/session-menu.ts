@@ -193,7 +193,7 @@ function renderGroup(group: SessionMenuGroup): HTMLElement {
   wrapper.dataset.hostId = group.hostId;
 
   const trigger = document.createElement("div");
-  trigger.className = "session-menu-trigger" + (group.containsActive ? " has-active" : "");
+  trigger.className = "session-menu-trigger";
   trigger.setAttribute("role", "menuitem");
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");
@@ -250,7 +250,10 @@ export function renderSessionMenu(model: SessionMenuModel): HTMLElement {
 export interface SessionMenuOptions {
   model: SessionMenuModel;
   anchor: HTMLElement;
-  /** Row to focus on open/rebuild (`data-focus-key`); defaults to the first. */
+  /**
+   * Row to focus when rebuilding an open list (`data-focus-key`). A fresh
+   * open passes nothing, so no row starts highlighted or selected.
+   */
   focusKey?: string | null;
   onSelect: (sessionId: number) => void;
   onClose: () => void;
@@ -268,9 +271,12 @@ export interface SessionMenuHandle {
  * Open the list above the status-bar button. Position is anchored to the
  * button and clamped to the viewport the way the Reading Comfort dropup is.
  *
- * Hover and focus both reveal a submenu; the arrow keys, Enter and Escape
- * drive the same menu without a mouse. Nothing claims a key with Ctrl, Meta
- * or Alt held, so Ctrl+W still passes through to the remote shell.
+ * Hovering a trigger, or activating it with Right/Enter/click, reveals its
+ * submenu; nothing opens merely because a row received focus. Rows are not
+ * pre-selected on open either: the list looks uniform until the user hovers
+ * or navigates into it. The arrow keys, Enter and Escape drive the same menu
+ * without a mouse. Nothing claims a key with Ctrl, Meta or Alt held, so
+ * Ctrl+W still passes through to the remote shell.
  */
 export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle {
   const { model, anchor, onSelect, onClose } = options;
@@ -279,9 +285,6 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
   place(menu, anchor);
 
   let closed = false;
-  // Focus normally reveals a submenu. A deliberate collapse that returns
-  // focus to the trigger (Left, or a second click) must not undo itself.
-  const suppressFocusOpen = new WeakSet<HTMLElement>();
 
   const topItems = (): HTMLElement[] => {
     const items: HTMLElement[] = [];
@@ -374,7 +377,6 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
       if (submenu?.hidden) expand(row, true);
       else {
         collapse(row);
-        if (document.activeElement !== row) suppressFocusOpen.add(row);
         row.focus();
       }
       return;
@@ -388,25 +390,6 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     if (!wrapper) return;
     const trigger = wrapper.querySelector<HTMLElement>(".session-menu-trigger");
     if (trigger && trigger.getAttribute("aria-expanded") !== "true") expand(trigger, false);
-  };
-
-  const onFocusIn = (e: FocusEvent): void => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-    const wrapper = target.closest<HTMLElement>(".session-menu-group");
-    if (wrapper) {
-      const trigger = wrapper.querySelector<HTMLElement>(".session-menu-trigger");
-      if (!trigger) return;
-      if (suppressFocusOpen.has(trigger)) {
-        suppressFocusOpen.delete(trigger);
-        return;
-      }
-      expand(trigger, false);
-      return;
-    }
-    for (const other of Array.from(menu.querySelectorAll<HTMLElement>(".session-menu-group"))) {
-      collapse(other.querySelector<HTMLElement>(".session-menu-trigger"));
-    }
   };
 
   const move = (delta: number): void => {
@@ -456,10 +439,7 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
             .closest<HTMLElement>(".session-menu-group")
             ?.querySelector<HTMLElement>(".session-menu-trigger");
           collapse(trigger);
-          if (trigger) {
-            if (document.activeElement !== trigger) suppressFocusOpen.add(trigger);
-            trigger.focus();
-          }
+          trigger?.focus();
         } else if (row?.classList.contains("session-menu-trigger")) {
           claim(e);
           collapse(row);
@@ -500,7 +480,6 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     document.removeEventListener("mousedown", onMouseDown, true);
     menu.removeEventListener("click", onClick);
     menu.removeEventListener("mouseover", onHover);
-    menu.removeEventListener("focusin", onFocusIn);
     menu.remove();
     if (restoreFocus && anchor.isConnected) anchor.focus();
     onClose();
@@ -508,16 +487,17 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
 
   menu.addEventListener("click", onClick);
   menu.addEventListener("mouseover", onHover);
-  menu.addEventListener("focusin", onFocusIn);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("mousedown", onMouseDown, true);
 
+  // A fresh open focuses nothing: every row looks the same until the user
+  // hovers or navigates into the list. A rebuild restores the row that had
+  // focus before the refresh, and only then.
   const initial = options.focusKey
     ? Array.from(menu.querySelectorAll<HTMLElement>("[data-focus-key]"))
       .find((el) => el.dataset.focusKey === options.focusKey)
     : undefined;
-  const first = initial ?? topItems()[0];
-  if (first) reveal(first);
+  if (initial) reveal(initial);
 
   return {
     element: menu,
