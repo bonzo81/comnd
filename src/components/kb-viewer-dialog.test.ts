@@ -335,3 +335,111 @@ describe("KbViewerDialog browse pane", () => {
     expect(el.querySelector(".cmd-ref-link")).toBeNull();
   });
 });
+
+describe("KbViewerDialog keyboard navigation", () => {
+  // jsdom has no layout: offsetParent is always null, which the dialog's
+  // "hidden container" guard reads as invisible. Give the container a
+  // non-null offsetParent so key handling runs the way it does in the app.
+  function makeVisible(el: HTMLElement): void {
+    // A detached container must look hidden, so listeners leaked by a failing
+    // test stay inert instead of mutating their old list during a later test.
+    Object.defineProperty(el, "offsetParent", {
+      configurable: true,
+      get: () => (el.isConnected ? document.body : null),
+    });
+  }
+
+  // Net count of document keydown listeners added minus removed, as seen by
+  // the dialog. A single listener must survive any number of renders.
+  function trackKeydownListeners(): { live(): number; restore(): void } {
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    return {
+      live(): number {
+        const handlers = new Set<unknown>();
+        for (const call of add.mock.calls) if (call[0] === "keydown") handlers.add(call[1]);
+        for (const call of remove.mock.calls) if (call[0] === "keydown") handlers.delete(call[1]);
+        return handlers.size;
+      },
+      restore(): void {
+        add.mockRestore();
+        remove.mockRestore();
+      },
+    };
+  }
+
+  // IPC returns commands sorted by name: apple, mike, yak, zeta.
+  // The list renders by category name: alpha (mike, zeta), bravo (apple, yak).
+  const crossCategoryCommands = (h: Harness): Command[] => [
+    h.fixtures.command("apple", { category: "bravo" }),
+    h.fixtures.command("mike", { category: "alpha" }),
+    h.fixtures.command("yak", { category: "bravo" }),
+    h.fixtures.command("zeta", { category: "alpha" }),
+  ];
+
+  function press(key: "ArrowDown" | "ArrowUp"): void {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key }));
+  }
+
+  function selectedName(el: HTMLElement): string | undefined {
+    return el.querySelector(".kb-command-selected .kb-command-name")?.textContent ?? undefined;
+  }
+
+  it("steps one row in rendered order across a category boundary", async () => {
+    const h = createHarness();
+    const el = await mountViewer(h, crossCategoryCommands(h));
+    makeVisible(el);
+
+    rowFor(el, "mike").click();
+    press("ArrowDown");
+    expect(selectedName(el)).toBe("zeta");
+
+    press("ArrowDown");
+    expect(selectedName(el)).toBe("apple");
+
+    rowFor(el, "apple").click();
+    press("ArrowUp");
+    expect(selectedName(el)).toBe("zeta");
+  });
+
+  it("keeps one keydown listener and moves exactly 20 steps over 20 ArrowDown presses", async () => {
+    const h = createHarness();
+    const spies = trackKeydownListeners();
+    try {
+      const el = await mountViewer(
+        h,
+        Array.from({ length: 40 }, (_, i) =>
+          h.fixtures.command(`cmd-${String(i).padStart(2, "0")}`, { category: "net" })),
+      );
+      makeVisible(el);
+      rowFor(el, "cmd-00").click();
+
+      for (let i = 1; i <= 20; i++) {
+        press("ArrowDown");
+        expect(spies.live(), `document keydown listeners after press ${i}`).toBe(1);
+        expect(selectedName(el), `selection after press ${i}`)
+          .toBe(`cmd-${String(i).padStart(2, "0")}`);
+      }
+    } finally {
+      spies.restore();
+    }
+  });
+
+  it("keeps one step per press after a mouse click selects a row", async () => {
+    const h = createHarness();
+    const el = await mountViewer(
+      h,
+      Array.from({ length: 10 }, (_, i) =>
+        h.fixtures.command(`cmd-${String(i).padStart(2, "0")}`, { category: "net" })),
+    );
+    makeVisible(el);
+
+    const row = rowFor(el, "cmd-05");
+    row.focus();
+    row.click();
+    expect(selectedName(el)).toBe("cmd-05");
+
+    press("ArrowDown");
+    expect(selectedName(el)).toBe("cmd-06");
+  });
+});

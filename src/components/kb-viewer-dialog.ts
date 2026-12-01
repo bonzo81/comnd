@@ -78,10 +78,8 @@ export class KbViewerDialog {
       this.commands = await getAllKbCommands(this.selectedPlatform);
       void refreshValidation(this.selectedPlatform);
       this.categorizeCommands();
-      this.filteredCommands = this.commands;
       this.searchQuery = "";
-      this.selectedIndex = 0;
-      this.selectedCommand = null;
+      this.applyFilter();
       this.render({ resetScroll: true });
     } catch (err) {
       this.renderError(`Failed to load commands: ${err}`);
@@ -104,18 +102,22 @@ export class KbViewerDialog {
     this.categories.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  private applyFilter(selectedName?: string) {
+  /** One membership rule: the same predicate decides what renders and filters. */
+  private matchesQuery(cmd: Command): boolean {
     const q = this.searchQuery.toLowerCase().trim();
-    if (!q) {
-      this.filteredCommands = this.commands;
-    } else {
-      this.filteredCommands = this.commands.filter((cmd) => {
-        if (cmd.name.toLowerCase().includes(q)) return true;
-        if (cmd.aliases.some((a) => a.toLowerCase().includes(q))) return true;
-        if (getSearchIncludeTags() && cmd.tags.some((t) => t.toLowerCase().includes(q))) return true;
-        return false;
-      });
-    }
+    if (!q) return true;
+    if (cmd.name.toLowerCase().includes(q)) return true;
+    if (cmd.aliases.some((a) => a.toLowerCase().includes(q))) return true;
+    return getSearchIncludeTags() && cmd.tags.some((t) => t.toLowerCase().includes(q));
+  }
+
+  private applyFilter(selectedName?: string) {
+    // The one order for the whole list: categories in render order, commands
+    // in store order inside each. Rendering and the arrow keys both walk this
+    // list, so one step always moves one visible row.
+    this.filteredCommands = this.categories.flatMap((category) =>
+      category.commands.filter((cmd) => this.matchesQuery(cmd)),
+    );
     if (selectedName) {
       const idx = this.filteredCommands.findIndex((cmd) => cmd.name === selectedName);
       this.selectedIndex = idx >= 0 ? idx : 0;
@@ -192,15 +194,15 @@ export class KbViewerDialog {
 
   /** Deep-link: select a command by name so the detail panel shows it. */
   selectCommandByName(name: string): boolean {
-    const idx = this.commands.findIndex((c) => c.name === name);
-    if (idx < 0) return false;
+    if (!this.commands.some((c) => c.name === name)) return false;
     // Clearing an active query changes the list content; without one the list
     // is the same and must keep its offset.
     const hadSearch = this.searchQuery !== "";
     this.searchQuery = "";
-    this.filteredCommands = this.commands;
+    this.applyFilter();
+    const idx = this.filteredCommands.findIndex((c) => c.name === name);
     this.selectedIndex = idx;
-    this.selectedCommand = this.commands[idx];
+    this.selectedCommand = this.filteredCommands[idx];
     this.editing = false;
     this.render({ resetScroll: hadSearch });
     // The deep link may pick a row outside the kept offset. `nearest` leaves an
@@ -301,15 +303,7 @@ export class KbViewerDialog {
   }
 
   private renderCategory(category: KbCategory): string {
-    const filteredCatCommands = this.searchQuery
-      ? category.commands.filter((cmd) => {
-          const q = this.searchQuery.toLowerCase();
-          if (cmd.name.toLowerCase().includes(q)) return true;
-          if (cmd.aliases.some((a) => a.toLowerCase().includes(q))) return true;
-          if (getSearchIncludeTags() && cmd.tags.some((t) => t.toLowerCase().includes(q))) return true;
-          return false;
-        })
-      : category.commands;
+    const filteredCatCommands = category.commands.filter((cmd) => this.matchesQuery(cmd));
 
     if (filteredCatCommands.length === 0) return "";
 
@@ -392,7 +386,9 @@ export class KbViewerDialog {
       this.render();
     });
 
-    // Keyboard navigation
+    // Keyboard navigation. render() runs on every selection, so replace the
+    // previous document listener instead of stacking one per render.
+    if (this._keyHandler) document.removeEventListener("keydown", this._keyHandler);
     this._keyHandler = (e: KeyboardEvent) => this.handleKey(e);
     document.addEventListener("keydown", this._keyHandler);
   }
