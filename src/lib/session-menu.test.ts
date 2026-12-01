@@ -72,11 +72,32 @@ describe("session menu model", () => {
     if (group.kind !== "group") throw new Error("expected a group");
     expect(group.label).toBe("core-rtr-lon01");
     expect(group.sessions.map((session) => session.label)).toEqual([
+      "core-rtr-lon01",
+      "core-rtr-lon01",
+    ]);
+    expect(group.sessions.map((session) => session.accessibleLabel)).toEqual([
       "core-rtr-lon01, session 1 of 2",
       "core-rtr-lon01, session 2 of 2",
     ]);
     expect(group.sessions[1].stateLabel).toBe("Connecting");
     expect(model.items[1].kind).toBe("session");
+  });
+
+  it("keeps visible rows clean while the accessible name carries position and state", () => {
+    const menu = renderSessionMenu(buildSessionMenuModel(duplicateTabs, 2));
+    const rows = menu.querySelectorAll<HTMLElement>(
+      ".session-menu-submenu .session-menu-item",
+    );
+
+    expect([...rows].map((row) => row.querySelector(".session-menu-label")?.textContent))
+      .toEqual(["core-rtr-lon01", "core-rtr-lon01"]);
+    expect(rows[0].getAttribute("aria-label")).toContain("core-rtr-lon01, session 1 of 2");
+    expect(rows[0].getAttribute("aria-label")).toContain("Connected");
+    expect(rows[1].getAttribute("aria-label")).toContain("core-rtr-lon01, session 2 of 2");
+
+    // "Connected" is not painted on every row; a connecting session still says so.
+    expect(rows[0].querySelector(".session-menu-state")).toBeNull();
+    expect(rows[1].querySelector(".session-menu-state")?.textContent).toBe("Connecting");
   });
 
   it("marks the active session in the model and in the markup", () => {

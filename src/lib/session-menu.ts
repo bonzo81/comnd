@@ -3,7 +3,8 @@
  *
  * The status bar's "N sessions" item opens a dropup listing every live
  * session. A device with more than one live session becomes a submenu
- * trigger, labelled the same way the tab bar labels duplicate tabs.
+ * trigger; duplicate rows carry the tab bar's "session N of M" wording in
+ * their accessible names, while the visible text stays just the device name.
  *
  * The model is pure: main.ts feeds it the tab map and the active id, so the
  * live-only filter, grouping, order and labels are unit-testable without the
@@ -31,10 +32,13 @@ export interface SessionMenuLeaf {
   sessionId: number;
   /** Stable pointer for rebuilding the open menu without losing focus. */
   focusKey: string;
-  /** Visible text: the tab's label, including ", session 1 of 2". */
+  /** Visible text: the device name, with no duplicate or state clutter. */
   label: string;
-  /** The device name without the duplicate suffix (a group's heading). */
-  deviceLabel: string;
+  /**
+   * Accessible name: the device plus the tab bar's ", session 1 of 2" suffix,
+   * so duplicate rows stay distinguishable to assistive technology.
+   */
+  accessibleLabel: string;
   /** Connected / Connecting — never a dead state, which is filtered out. */
   stateLabel: string;
   active: boolean;
@@ -115,8 +119,8 @@ export function buildSessionMenuModel(
       kind: "session",
       sessionId: tab.sessionId,
       focusKey: sessionFocusKey(tab.sessionId),
-      label: naming?.accessibleLabel ?? tab.displayName,
-      deviceLabel: naming?.label ?? tab.displayName,
+      label: naming?.label ?? tab.displayName,
+      accessibleLabel: naming?.accessibleLabel ?? tab.displayName,
       stateLabel: connectionLabel(tab.status),
       active: tab.sessionId === activeSessionId,
     };
@@ -138,7 +142,7 @@ export function buildSessionMenuModel(
         kind: "group",
         hostId,
         focusKey: groupFocusKey(hostId),
-        label: sessions[0].deviceLabel,
+        label: sessions[0].label,
         sessions,
         containsActive: sessions.some((session) => session.active),
       });
@@ -163,7 +167,8 @@ function renderLeaf(session: SessionMenuLeaf): HTMLElement {
   if (session.active) row.setAttribute("aria-current", "true");
   row.setAttribute(
     "aria-label",
-    `${session.label} — ${session.stateLabel}${session.active ? " — active session" : ""}`,
+    `${session.accessibleLabel} — ${session.stateLabel}`
+      + `${session.active ? " — active session" : ""}`,
   );
 
   if (session.active) {
@@ -179,10 +184,15 @@ function renderLeaf(session: SessionMenuLeaf): HTMLElement {
   label.textContent = session.label;
   row.appendChild(label);
 
-  const state = document.createElement("span");
-  state.className = "session-menu-state";
-  state.textContent = session.stateLabel;
-  row.appendChild(state);
+  // "Connected" is the default for every listed row, so painting it on each
+  // one is noise. A session still connecting is the exception worth showing;
+  // the full state stays in the accessible name either way.
+  if (session.stateLabel !== "Connected") {
+    const state = document.createElement("span");
+    state.className = "session-menu-state";
+    state.textContent = session.stateLabel;
+    row.appendChild(state);
+  }
 
   return row;
 }

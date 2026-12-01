@@ -2520,7 +2520,11 @@ async function main() {
         const sessionMenu = await browser.execute(() => ({
           group: document.querySelector(".session-menu-trigger .session-menu-label")?.textContent ?? "",
           rows: [...document.querySelectorAll(".session-menu-submenu .session-menu-item")]
-            .map((row) => row.querySelector(".session-menu-label")?.textContent ?? ""),
+            .map((row) => ({
+              label: row.querySelector(".session-menu-label")?.textContent ?? "",
+              accessible: row.getAttribute("aria-label") ?? "",
+              state: row.querySelector(".session-menu-state")?.textContent ?? "",
+            })),
           expanded: document.querySelector(".session-menu-trigger")?.getAttribute("aria-expanded"),
         }));
         assert.equal(
@@ -2528,10 +2532,22 @@ async function main() {
           host.display_name,
           `Duplicate session: the session list should group under the device, saw ${JSON.stringify(sessionMenu)}`,
         );
+        // Visible rows stay clean: device name only, no state or suffix.
         assert.deepEqual(
-          sessionMenu.rows,
-          [`${host.display_name}, session 1 of 2`, `${host.display_name}, session 2 of 2`],
+          sessionMenu.rows.map((row) => row.label),
+          [host.display_name, host.display_name],
           `Duplicate session: wrong nested session rows ${JSON.stringify(sessionMenu.rows)}`,
+        );
+        assert.deepEqual(
+          sessionMenu.rows.map((row) => row.state),
+          ["", ""],
+          "Duplicate session: connected sessions must not paint a state label",
+        );
+        // The tab bar's duplicate wording still reaches assistive technology.
+        assert(
+          sessionMenu.rows[0].accessible.includes(`${host.display_name}, session 1 of 2`)
+            && sessionMenu.rows[1].accessible.includes(`${host.display_name}, session 2 of 2`),
+          `Duplicate session: accessible labels lost their position ${JSON.stringify(sessionMenu.rows)}`,
         );
         assert.equal(
           sessionMenu.expanded,
