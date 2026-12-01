@@ -183,6 +183,8 @@ export class TerminalView {
   private onDetachCb: () => void;
   private onDisconnectCb: () => void;
   private onSessionDiedCb: () => void;
+  /** The transport dropped but the tab must survive for Reconnect. */
+  private onConnectionLostCb: () => void;
   private onRequestCloseCb: () => void;
   /** Open a session to a cabled peer the NetBox tab matched to a host. */
   private onConnectHostCb: (hostId: string) => void;
@@ -259,12 +261,14 @@ export class TerminalView {
     onDetach: () => void,
     onDisconnect: () => void,
     onSessionDied: () => void,
+    onConnectionLost: () => void,
     onRequestClose: () => void,
     onConnectHost: (hostId: string) => void,
   ) {
     this.onDetachCb = onDetach;
     this.onDisconnectCb = onDisconnect;
     this.onSessionDiedCb = onSessionDied;
+    this.onConnectionLostCb = onConnectionLost;
     this.onRequestCloseCb = onRequestClose;
     this.onConnectHostCb = onConnectHost;
     this.channel = new SessionChannel(new TauriTransport());
@@ -1034,9 +1038,11 @@ export class TerminalView {
           // Unexpected network drop — show reconnect banner in the terminal
           this.showDisconnectBanner(reason);
           this.updateStatusBar("disconnected");
-          // Notify the app that the session died (green dot) but DON'T close
-          // the terminal — the user stays on this tab and can reconnect.
-          this.onSessionDiedCb();
+          // The tab stays so the banner's Reconnect is reachable: this is a
+          // lost connection, not a session the app should tear down. The
+          // panel's NetBox entries for this view were released above, so the
+          // republish on Reconnect fetches rather than reusing them.
+          this.onConnectionLostCb();
         } else if (wasConnected && this.host) {
           // Clean session end (exit / channel closed / EOF)
           const wrapper = this.terminal?.element?.closest(".app-view") as HTMLElement | null;

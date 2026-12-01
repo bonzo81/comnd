@@ -1097,6 +1097,7 @@ class App {
       () => this.onDetach(sessionId),
       () => this.onFullDisconnect(sessionId),
       () => this.onSessionDied(sessionId),
+      () => this.onConnectionLost(sessionId),
       () => this.closeTab(sessionId),
       (hostId) => this.connectHostById(hostId),
     );
@@ -1205,6 +1206,23 @@ class App {
   private onSessionDied(sessionId: number) {
     log.info(LogTag.App, `Session ${sessionId} silently ended`);
     this.removeSessionTab(sessionId);
+  }
+
+  /**
+   * The SSH transport dropped, but the view keeps its Reconnect banner, so the
+   * tab stays exactly where the user left it. Only the live markers follow the
+   * dead session: the tab's status, the session count, the host list dots and
+   * the NetBox peers' Switch/Connect labels. Nothing is closed and the panel
+   * keeps the page the user selected.
+   */
+  private onConnectionLost(sessionId: number) {
+    log.info(LogTag.App, `Session ${sessionId} lost its connection; keeping the tab for Reconnect`);
+    this.navPanel.refreshSessionDots();
+    this.updateTabFacts(sessionId);
+    this.renderSessionTabBar();
+    this.refreshStatusBar();
+    void this.hostScreen.refresh();
+    notifySidePanelSessionsChanged();
   }
 
   /**
