@@ -15,6 +15,7 @@ import { nextTerminalTheme, terminalThemeLabel, type TerminalTheme } from "./the
 export interface MenuControlState {
   timestamps: boolean;
   suggestions: boolean;
+  ghostText: boolean;
   autoCopy: boolean;
   highlight: boolean;
   /** False when the active host has no highlighter profile: the row is disabled. */
@@ -29,6 +30,7 @@ const UNAVAILABLE_HINT = "This host has no highlighter profile, so there is noth
 const TOGGLE_ROWS: Array<[control: string, label: string]> = [
   ["timestamps", "Line timestamps"],
   ["suggestions", "Command suggestions"],
+  ["ghost-text", "Inline ghost text"],
   ["auto-copy", "Auto-copy on selection"],
   ["highlight", "Output highlighting"],
 ];
@@ -41,6 +43,7 @@ const ROW_DESCRIPTIONS: Record<string, string> = {
   theme: "Cycle the terminal colour scheme.",
   timestamps: "Show when each line of output arrived, in a gutter beside the terminal.",
   suggestions: "Suggest commands from the knowledge base for this platform as you type.",
+  "ghost-text": "Show the top command match inline, after the cursor, as you type.",
   "auto-copy": "Copy the selection to the clipboard as soon as it is made.",
   highlight: "Colour errors, warnings and key values as output arrives.",
 };
@@ -51,6 +54,7 @@ const ROW_ICONS: Record<string, string> = {
   theme: icons.sun,
   timestamps: icons.clock,
   suggestions: icons.lightbulb,
+  "ghost-text": icons.type,
   "auto-copy": icons.copy,
   highlight: icons.paintbrush,
 };
@@ -301,6 +305,7 @@ export function syncControlsMenu(menu: HTMLElement, state: MenuControlState): vo
   const checkedFor: Record<string, boolean> = {
     timestamps: state.timestamps,
     suggestions: state.suggestions,
+    "ghost-text": state.ghostText,
     "auto-copy": state.autoCopy,
     highlight: state.highlight,
   };

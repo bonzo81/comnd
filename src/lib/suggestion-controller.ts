@@ -172,6 +172,10 @@ export class SuggestionController {
   // Typed while the buffer was untrusted and not yet shown by the echo.
   private unEchoedInput = "";
   private suggestionsEnabled = false;
+  // Inline ghost text is an independent preference. Defaults on so a
+  // directly-constructed controller keeps its historical behaviour; the view
+  // always applies the stored value before a session accepts keystrokes.
+  private ghostTextEnabled = true;
   private connected = false;
   private readonly deps: ControllerDeps;
 
@@ -213,6 +217,11 @@ export class SuggestionController {
     if (!enabled) this.deps.dropdown()?.hide();
   }
 
+  setGhostTextEnabled(enabled: boolean): void {
+    this.ghostTextEnabled = enabled;
+    if (!enabled) this.deps.ghost()?.hide();
+  }
+
   get input(): string {
     return this.shadowBuffer.content;
   }
@@ -240,7 +249,7 @@ export class SuggestionController {
       : "\x00";
     const r = routeKeystroke(data, {
       dropdownVisible: !this.secretInputActive && (dropdown?.isVisible() ?? false),
-      ghostShowing: !this.secretInputActive && (ghost?.isShowing() ?? false),
+      ghostShowing: this.ghostTextEnabled && !this.secretInputActive && (ghost?.isShowing() ?? false),
       sidebarOpen: this.deps.ui.isSidebarOpen(),
       toggleByte,
     });
@@ -264,7 +273,7 @@ export class SuggestionController {
         break;
       }
       case "acceptNextWord": {
-        const word = ghost?.isShowing() ? ghost.acceptNextWord() : null;
+        const word = this.ghostTextEnabled && ghost?.isShowing() ? ghost.acceptNextWord() : null;
         if (word) {
           this.deps.send(word);
           this.shadowBuffer.appendAll(word);
@@ -464,12 +473,15 @@ export class SuggestionController {
 
   // â”€â”€â”€ Query pipeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-  /** Toolbar toggle re-query. */
+  /** Toolbar toggle re-query — either suggestion mode needs it. */
   refresh(): void {
-    if (!this.suggestionsEnabled || this.secretInputActive) return;
-    if (this.shadowBuffer.content && !this.receivingOutput && this.connected) {
-      const results = this.engine.query(this.shadowBuffer.content);
-      if (results.length > 0) this.openDropdown(results);
+    if (this.secretInputActive) return;
+    if (!this.suggestionsEnabled && !this.ghostTextEnabled) return;
+    // Same trust gate as the debounce: a line-editing key leaves the buffer
+    // describing a cursor we have not seen echoed, so a ghost painted now would
+    // anchor to the wrong cell and Tab would accept from there.
+    if (this.shadowBuffer.content && !this.receivingOutput && !this.cursorMoved && this.connected) {
+      this.showSuggestions(this.shadowBuffer.content);
     }
   }
 
@@ -542,12 +554,20 @@ export class SuggestionController {
    * render the name remainder.
    */
   private applyTopMatch(top: SuggestionResult, input: string, extraMatchCount: number) {
-    const payload = this.ghostPayloadForTop(top, input);
-    if (payload) {
-      this.deps.ghost()?.showPayload(payload, extraMatchCount, input);
-    } else {
+    this.showGhost(this.ghostPayloadForTop(top, input), extraMatchCount, input);
+  }
+
+  /**
+   * The one path that paints inline ghost text. Every suggestion mode funnels
+   * through here, so the independent preference cannot be bypassed by a new
+   * caller.
+   */
+  private showGhost(payload: GhostPayload | null, extraMatchCount: number, input?: string) {
+    if (!this.ghostTextEnabled || !payload) {
       this.deps.ghost()?.hide();
+      return;
     }
+    this.deps.ghost()?.showPayload(payload, extraMatchCount, input);
   }
 
   /**
@@ -595,7 +615,7 @@ export class SuggestionController {
     if (payload) {
       // The preview is deferred like the top match: this choice remainder has
       // no correct cell until the echo of the keystroke that produced it lands.
-      this.deps.ghost()?.showPayload(payload, 0, this.shadowBuffer.content);
+      this.showGhost(payload, 0, this.shadowBuffer.content);
       return;
     }
     this.applyTopMatch(selected, this.shadowBuffer.content, 0);

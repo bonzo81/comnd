@@ -1720,19 +1720,22 @@ async function openControlsMenu(browser, message) {
   await browser.waitUntil(ready, { timeout: WAIT_MS, interval: 100, timeoutMsg: message });
 }
 
-// Suggestion scenarios need suggestions on, but the controls menu is rebuilt on
-// every open and a click can be lost while it closes under parallel workers.
-// Set the same persisted key and dispatch the same preference event the menu
-// writes, then let the app's own listener read it back. The menu wiring itself
-// is asserted in `terminal-chrome`.
+// Suggestion scenarios need both switches on: the dropdown auto-show and the
+// inline ghost text are independent, and a fresh smoke profile seeds both off.
+// The controls menu is rebuilt on every open and a click can be lost while it
+// closes under parallel workers, so set the same persisted keys and dispatch
+// the same preference events the menu writes, then let the app's own listeners
+// read them back. The menu wiring itself is asserted in `terminal-chrome`.
 async function enableSuggestions(browser) {
   await browser.execute(() => {
     try {
       localStorage.setItem("comnd-suggestions", "1");
+      localStorage.setItem("comnd-ghost-text", "1");
     } catch {
       // Storage refused: the app's in-memory value is not reachable from here.
     }
     window.dispatchEvent(new CustomEvent("comnd:suggestions", { detail: true }));
+    window.dispatchEvent(new CustomEvent("comnd:ghost-text", { detail: true }));
   });
 }
 
@@ -3069,12 +3072,13 @@ async function main() {
           "Terminal chrome: opening the menu did not focus the search field");
         assert.deepEqual(
           opened.items.map((item) => item.control),
-          ["theme", "timestamps", "suggestions", "auto-copy", "highlight"],
-          "Terminal chrome: the menu does not host the theme and the four toggles in order",
+          ["theme", "timestamps", "suggestions", "ghost-text", "auto-copy", "highlight"],
+          "Terminal chrome: the menu does not host the theme and the five toggles in order",
         );
         assert.deepEqual(
           opened.items.map((item) => item.role),
-          ["menuitem", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox"],
+          ["menuitem", "menuitemcheckbox", "menuitemcheckbox", "menuitemcheckbox",
+            "menuitemcheckbox", "menuitemcheckbox"],
           "Terminal chrome: the menu rows do not carry the expected roles",
         );
         // This host has highlight_profile "none": the toggle must be disabled.

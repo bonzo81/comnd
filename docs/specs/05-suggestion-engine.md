@@ -56,27 +56,48 @@ Other platforms define their own prompt patterns in `index.yaml`. If mode cannot
 
 ## Suggestion UI
 
-Two complementary suggestion modes, matching modern IDE behaviour (e.g. VS Code):
+Two independent, persisted switches control the two suggestion surfaces:
 
-**Ghost text (primary)**
+* **Command suggestions** (`comnd-suggestions`) — auto-show the dropdown while typing.
+  Off by default. Toggled by the **Command suggestions** item in the session tab bar's
+  controls menu or `Ctrl+Space`. `Ctrl+Space` flips this switch only.
+* **Inline ghost text** (`comnd-ghost-text`) — draw the inline completion. Off on a clean
+  profile; on for a profile that already carried Comnd data when the switch was introduced,
+  so the previous always-on behaviour survives the upgrade. Toggled only by the **Inline
+  ghost text** item in the controls menu; it has no keyboard shortcut.
+
+That yields three visible states (plus neither):
+
+| Command suggestions | Inline ghost text | What appears |
+|---|---|---|
+| off | off | nothing — typing runs with no suggestion UI |
+| off | on | ghost text only |
+| on | off | dropdown only |
+| on | on | ghost text plus the dropdown |
+
+Both switches apply to every open session immediately and persist across a restart.
+
+**Ghost text**
 
 * Top matching command appears as greyed-out text inline after the cursor
 * Accept with `Tab` (whole remainder) or `Alt+→` (next word only); variable
   placeholders (`<...>`) are hints, not completable — both keys pass through
-* Always visible while typing — zero disruption
+* With ghost text off nothing is drawn inline: not while typing, not while the
+  dropdown selection moves, and `Alt+→` passes through to the remote
 
-**Dropdown (toggleable auto-show)**
+**Dropdown**
 
-* Off by default. Enabled via the **Command suggestions** item in the session tab bar's controls menu or `Ctrl+Space` (both toggle the same persisted state)
 * When enabled, shows top N matches as a popup list anchored to the cursor automatically while typing:
   below the cursor line, flipping above it when there is not enough room below
 * The horizontal anchor is a preference (Settings → Terminal → **Suggestion box position**):
   follow the cursor column (default) or stay fixed at the terminal's left edge; the vertical
   placement is the same either way
 * Navigate with arrow keys, accept with `Tab` (`Enter` always submits to the remote)
-* Dismiss with `Escape`; disabling the toggle hides it immediately
+* Dismiss with `Escape`; switching the toggle off hides it immediately
+* The dropdown is independent of ghost text: it opens, navigates and accepts with ghost
+  text off. `Tab` then accepts the highlighted row, or passes through when no row is shown
 
-Both update in real time as the user types, filtered by platform + version + current mode.
+Both surfaces update in real time as the user types, filtered by platform + version + current mode.
 
 ## Suggestion Sources (MVP)
 

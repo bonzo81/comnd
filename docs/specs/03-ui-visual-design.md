@@ -215,9 +215,9 @@ separate top bar or device status bar.
   a live region, `Enter` steps forward and `Shift+Enter` back, and
   `Ctrl+Shift+F` opens the menu with the caret already in the field. A divider
   separates the field and the theme row from the settings rows: line
-  timestamps, command suggestions, auto-copy on selection and output
-  highlighting (disabled for a host with no highlighter). A row copies a
-  Settings row — the name, the small (i) whose tooltip carries the fuller
+  timestamps, command suggestions, inline ghost text, auto-copy on selection
+  and output highlighting (disabled for a host with no highlighter). A row
+  copies a Settings row — the name, the small (i) whose tooltip carries the fuller
   description, then the control at the right edge. That control is the row's
   own glyph, and it is the toggle: accent while the setting is on, tertiary
   while it is off. The theme row is the one row kept above the settings: its
