@@ -44,6 +44,8 @@ These shortcuts work regardless of which panel or view is active.
 | `/` | Focus search (when not typing in an input) |
 | `?` | Toggle the shortcuts help modal (when not typing in an input) |
 
+**Search bar:** with the results list closed, `Tab` / `Shift+Tab` switch between host and command search. With the list open, `Tab` / `Shift+Tab` move the highlight instead, and `Enter` opens the highlighted result.
+
 ## Escape Cascade
 
 `Escape` follows a consistent back-out path. Each press moves you up one level:
