@@ -2568,6 +2568,16 @@ async function main() {
           "Duplicate session: choosing a session should close the status-bar list",
         );
 
+        // The menu switched to the first session; the rest of the scenario
+        // (per-session suggestions, then closing the newest tab) assumes the
+        // second one is active again.
+        await actOn(browser, ".session-tab", { index: 1 });
+        await browser.waitUntil(async () => (await wrapperState())[1]?.visible === true, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Duplicate session: restoring the newest session as the active tab failed",
+        });
+
         // Same host:port, two sessions, two log files with distinct ids.
         const logDir = path.join(dataDir, "session-logs");
         await browser.waitUntil(async () =>
