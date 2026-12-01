@@ -1435,9 +1435,12 @@ class App {
       const target = (e.target as HTMLElement).closest<HTMLElement>(".ctx-item");
       if (!target || target.classList.contains("ctx-disabled")) return;
       const control = target.dataset.control;
-      // Return focus to the trigger; an action that needs focus elsewhere
-      // takes it after this.
-      this.closeTerminalControlsMenu();
+      // A row applies its change in place: the menu stays open so several
+      // settings can be changed in a row (the theme row cycles). Focus moves to
+      // the row so Enter/Space repeats it and the arrows continue from here;
+      // the preference events repaint the open menu. Escape, Tab, an outside
+      // mousedown, the trigger and leaving the view are the close paths.
+      target.focus();
       switch (control) {
         case "timestamps": view.toggleTimestamps(); break;
         case "suggestions": view.toggleSuggestions(); break;

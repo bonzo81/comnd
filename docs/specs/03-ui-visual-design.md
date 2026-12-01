@@ -225,9 +225,14 @@ separate top bar or device status bar.
   theme, and its tooltip names the theme a click would apply. Rows carry
   `menuitem`/`menuitemcheckbox` with `aria-checked`; the glyph and the (i) are
   `aria-hidden` because the row's accessible name already carries the label and
-  description, plus the reason when a row is disabled. Closing the menu drops
-  the search highlights. Enter/Space opens, arrows/Home/End move, Enter/Space
-  applies, Escape or Tab closes and returns focus to the button.
+  description, plus the reason when a row is disabled. Activating a row applies
+  its change in place and leaves the menu open, with focus on that row, so
+  several settings can be changed in a row — the theme row cycles in place.
+  Escape or Tab from the menu closes it and returns focus to the button; so do
+  an outside mousedown, the trigger button, and leaving the terminal view.
+  Closing the menu drops the search highlights. Enter/Space opens,
+  arrows/Home/End move, Enter/Space applies, Escape or Tab closes and returns
+  focus to the button.
 * **≡ panel button** — icon-only, toggles the side panel and keeps
   `aria-expanded` and `aria-controls="tv-sidebar"`. `Ctrl+Shift+B` reaches the
   same lifecycle (spec 07), and a rebinding updates `aria-keyshortcuts`.

@@ -3110,7 +3110,8 @@ async function main() {
           "Terminal chrome: Tab did not close the menu");
 
         // 4. Toggle wiring: each checkbox applies the existing behaviour and
-        //    reports its state.
+        //    reports its state. A row click leaves the menu open, so the row is
+        //    clicked again to flip it back rather than reopening the menu.
         await openControlsMenu(browser, "Terminal chrome: the menu did not open for timestamps");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="timestamps"]');
         await waitFor(
@@ -3119,12 +3120,18 @@ async function main() {
             ?? false,
           "Terminal chrome: the timestamps toggle did not reach the terminal",
         );
-        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen for timestamps");
+        await waitForSelector(browser, "#tv-control-menu",
+          "Terminal chrome: the menu closed after the timestamps click");
         await waitFor(
           browser,
           () => document.querySelector('#tv-control-menu .ctx-item[data-control="timestamps"]')
             ?.getAttribute("aria-checked") === "true",
           "Terminal chrome: the timestamps checkbox did not report checked",
+        );
+        await waitFor(
+          browser,
+          () => document.activeElement?.dataset?.control === "timestamps",
+          "Terminal chrome: the timestamps row did not take focus",
         );
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="timestamps"]');
         await waitFor(
@@ -3132,11 +3139,17 @@ async function main() {
           () => !(document.querySelector(".tv-terminal")?.classList.contains("timestamps-on") ?? true),
           "Terminal chrome: the timestamps toggle did not turn back off",
         );
+        await waitFor(
+          browser,
+          () => document.querySelector('#tv-control-menu .ctx-item[data-control="timestamps"]')
+            ?.getAttribute("aria-checked") === "false",
+          "Terminal chrome: the timestamps checkbox did not report unchecked after the second click",
+        );
 
         // Auto-copy is the third checkbox; its state is persisted the same way.
-        await openControlsMenu(browser, "Terminal chrome: the menu did not open for auto-copy");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="auto-copy"]');
-        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen for auto-copy");
+        await waitForSelector(browser, "#tv-control-menu",
+          "Terminal chrome: the menu closed after the auto-copy click");
         await waitFor(
           browser,
           () => document.querySelector('#tv-control-menu .ctx-item[data-control="auto-copy"]')
@@ -3144,9 +3157,37 @@ async function main() {
           "Terminal chrome: the auto-copy checkbox did not report checked",
         );
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="auto-copy"]');
+        await waitFor(
+          browser,
+          () => document.querySelector('#tv-control-menu .ctx-item[data-control="auto-copy"]')
+            ?.getAttribute("aria-checked") === "false",
+          "Terminal chrome: the auto-copy checkbox did not report unchecked after the second click",
+        );
 
-        // Theme cycles; its name and its tip name the current and next state.
-        await openControlsMenu(browser, "Terminal chrome: the menu did not open for the theme");
+        // The disabled highlighting row still does nothing and still says why.
+        const disabledFacts = () => browser.execute(() => {
+          const row = document.querySelector('#tv-control-menu .ctx-item[data-control="highlight"]');
+          return {
+            menu: !!document.querySelector("#tv-control-menu"),
+            disabled: row?.classList.contains("ctx-disabled") ?? false,
+            checked: row?.getAttribute("aria-checked") ?? "",
+            tip: row?.querySelector(".settings-info-tip")?.textContent ?? "",
+          };
+        });
+        const disabledBefore = await disabledFacts();
+        assert(disabledBefore.disabled,
+          "Terminal chrome: the highlighting row lost its disabled state while the menu stayed open");
+        await actOn(browser, '#tv-control-menu .ctx-item[data-control="highlight"]');
+        const disabledAfter = await disabledFacts();
+        assert(disabledAfter.menu,
+          "Terminal chrome: the menu closed after a click on the disabled row");
+        assert.equal(disabledAfter.checked, "false",
+          "Terminal chrome: the disabled highlighting row changed state");
+        assert.match(disabledAfter.tip, /no highlighter profile/,
+          "Terminal chrome: the disabled row stopped explaining why it is disabled");
+
+        // Theme cycles; its name and its tip name the current and next state,
+        // and the open menu follows without being reopened.
         const themeFacts = () => browser.execute(() => ({
           label: document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .ctx-label')
             ?.textContent ?? "",
@@ -3161,7 +3202,14 @@ async function main() {
         assert.match(darkFacts.tip, /Next: Warm charcoal\./,
           "Terminal chrome: the theme item does not name the next theme");
         await actOn(browser, '#tv-control-menu .ctx-item[data-control="theme"]');
-        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen after the theme change");
+        await waitForSelector(browser, "#tv-control-menu",
+          "Terminal chrome: the menu closed after the theme click");
+        await waitFor(
+          browser,
+          () => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .ctx-label')
+            ?.textContent === "Terminal theme: Warm charcoal",
+          "Terminal chrome: the theme did not cycle",
+        );
         const warmFacts = await themeFacts();
         assert.equal(warmFacts.label, "Terminal theme: Warm charcoal",
           "Terminal chrome: the theme did not cycle");
@@ -3169,6 +3217,30 @@ async function main() {
           "Terminal chrome: the theme tip did not follow the change");
         assert.notEqual(warmFacts.glyph, darkFacts.glyph,
           "Terminal chrome: the theme glyph did not change with the theme");
+
+        await actOn(browser, '#tv-control-menu .ctx-item[data-control="theme"]');
+        await waitFor(
+          browser,
+          () => document.querySelector('#tv-control-menu .ctx-item[data-control="theme"] .ctx-label')
+            ?.textContent === "Terminal theme: Cream",
+          "Terminal chrome: the theme did not cycle a second time in the open menu",
+        );
+        await waitForSelector(browser, "#tv-control-menu",
+          "Terminal chrome: the menu closed after the second theme click");
+        const creamFacts = await themeFacts();
+        assert.equal(creamFacts.label, "Terminal theme: Cream",
+          "Terminal chrome: the second theme cycle did not name the new theme");
+        assert.match(creamFacts.tip, /Next: Light\./,
+          "Terminal chrome: the theme tip did not follow the second cycle");
+        assert.notEqual(creamFacts.glyph, warmFacts.glyph,
+          "Terminal chrome: the theme glyph did not change on the second cycle");
+
+        // Reopen here so the caret-on-open assertion below still tests opening
+        // rather than the focus the row clicks just moved.
+        await browser.keys("\uE00C"); // Escape closes the menu
+        await waitFor(browser, () => !document.querySelector("#tv-control-menu"),
+          "Terminal chrome: Escape did not close the menu after the row clicks");
+        await openControlsMenu(browser, "Terminal chrome: the menu did not reopen for the search field");
 
         // The search field is the menu's first row and typing searches at once.
         const searchOpen = await browser.execute(() => {
