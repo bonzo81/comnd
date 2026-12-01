@@ -969,3 +969,101 @@ describe("SuggestionController — prefix commands", () => {
     expect(ctx.c.input).toBe("");
   });
 });
+
+describe("SuggestionController — inline ghost text preference", () => {
+  function setup(ghostText: boolean) {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setGhostTextEnabled(ghostText);
+    return ctx;
+  }
+
+  it("draws no ghost text while typing when disabled", () => {
+    const ctx = setup(false);
+    ctx.c.setSuggestionsEnabled(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+
+    expect(ghostText(ctx.container)).toBeNull();
+  });
+
+  it("keeps the dropdown preview ghost-free while moving the selection", () => {
+    const ctx = setup(false);
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+
+    expect(ctx.dropdown.isVisible()).toBe(true);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    ctx.c.keyIn("\x1b[B");
+    expect(ctx.dropdown.getSelected()?.command.name).toBe("show ip route");
+    expect(ghostText(ctx.container)).toBeNull();
+  });
+
+  it("still accepts the highlighted dropdown row with Tab", () => {
+    const ctx = setup(false);
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\x1b[B");
+    ctx.c.keyIn("\t");
+
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("ip route");
+    expect(ctx.c.input).toBe("");
+    expect(ctx.dropdown.isVisible()).toBe(false);
+  });
+
+  it("passes Tab through when no dropdown is shown", () => {
+    const ctx = setup(false);
+    ctx.c.setSuggestionsEnabled(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\t");
+
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("\t");
+    expect(ctx.c.input).toBe("");
+  });
+
+  it("passes Alt+Right through when no ghost is showing", () => {
+    const ctx = setup(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\x1b[1;3C");
+
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("\x1b[1;3C");
+  });
+
+  it("hides a visible ghost the moment it is disabled", () => {
+    const ctx = setup(true);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+
+    ctx.c.setGhostTextEnabled(false);
+    expect(ghostText(ctx.container)).toBeNull();
+  });
+
+  it("re-queries without retyping when re-enabled", () => {
+    const ctx = setup(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    ctx.c.setGhostTextEnabled(true);
+    ctx.c.refresh();
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("refresh re-queries with only ghost text enabled", () => {
+    const ctx = setup(true);
+    ctx.c.setSuggestionsEnabled(false);
+    ctx.c.buffer.appendAll("show inter");
+
+    expect(ctx.ghost.isShowing()).toBe(false); // no debounce has fired
+    ctx.c.refresh();
+    expect(ghostText(ctx.container)).toBe("faces");
+    expect(ctx.dropdown.isVisible()).toBe(false);
+  });
+});

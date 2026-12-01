@@ -60,7 +60,7 @@ The hostname or IP can point to a network that is not accessible from your curre
 
 ### No suggestions / ghost text not appearing
 
-**The suggestion engine is not producing matches.** Three settings control which commands appear:
+**The suggestion engine is not producing matches.** Inline ghost text and the dropdown are separate switches in the controls menu, and a new install starts with both off. If the dropdown works but no inline completion appears, ghost text is off — see [No ghost text but the dropdown works](#no-ghost-text-but-the-dropdown-works). Otherwise, three settings control which commands appear:
 
 1. **Platform** — set in host settings. If the wrong platform is selected (for example, `linux-bash` for a Cisco device), you are searching the wrong knowledge base. Make sure that the platform matches the device OS.
 2. **OS version** — also in host settings. A specific version filters out commands that do not apply to that release. Clear this field to see every command available for the platform.
@@ -79,10 +79,14 @@ If the lag continues, heavy terminal output with formatting codes can slow down 
 **Suggestions do not match the commands you expect for this device.**
 Check the platform first. Edit the host and make sure that it matches the OS of the remote device. If the platform is correct, hover the session tab to see the detected CLI mode. Mode detection is automatic, but it can misdetect during rapid command sequences or when prompt patterns are unusual. Wait a moment after you reach a prompt so detection can settle. If you are in config mode, only config-mode commands appear. Return to exec mode to see the full command set.
 
+### No ghost text but the dropdown works
+
+**Inline ghost text is switched off.** Ghost text is independent of the dropdown and starts off on a new install (an upgraded profile keeps it on). Choose **Inline ghost text** in the controls menu to turn it on. The setting applies to every open session and persists across restarts. `Ctrl+Space` changes only the dropdown. With ghost text off, typing shows no inline completion and `Alt+→` passes through to the remote; the dropdown still opens, and `Tab` accepts its highlighted row.
+
 ### Dropdown not showing
 
 **The suggestion dropdown does not appear while typing.**
-The dropdown is off by default. Press `Ctrl+Space` or choose **Command suggestions** from the controls menu to enable auto-show. The setting persists. If `Ctrl+Space` does nothing, it is usually reserved by the input method editor (IME) on Linux and Windows, or by Spotlight on macOS. Check your OS keyboard settings. Unbind the conflicting shortcut or remap it. The controls-menu item works regardless.
+The dropdown is off by default. Press `Ctrl+Space` or choose **Command suggestions** from the controls menu to enable auto-show. That shortcut and menu item do not change inline ghost text, which has its own **Inline ghost text** switch. The setting persists. If `Ctrl+Space` does nothing, it is usually reserved by the input method editor (IME) on Linux and Windows, or by Spotlight on macOS. Check your OS keyboard settings. Unbind the conflicting shortcut or remap it. The controls-menu item works regardless.
 
 ### Suggestion panel shows commands from the wrong device
 

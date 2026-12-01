@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startApp } from "./app-startup";
 import { TerminalView } from "../components/terminal-view";
-import { clearStorage, writeStorage } from "./storage";
+import { clearStorage, readStorage, writeStorage } from "./storage";
 import { getAppTheme, getTerminalTheme, setAppTheme } from "./theme";
 import { getTerminalFontSize, setTerminalFontSize } from "./terminal-prefs";
 import { getSearchIncludeTags } from "./search-prefs";
@@ -69,6 +69,20 @@ describe("app startup", () => {
     expect(created).toBe(true);
     expect(document.documentElement.dataset.readingComfort).toBeUndefined();
     expect(rootScale()).toBe("");
+  });
+
+  it("seeds inline ghost text off on a clean profile", () => {
+    startApp(() => {});
+
+    expect(readStorage("comnd-ghost-text")).toBe("0");
+  });
+
+  it("keeps inline ghost text on for a profile with other Comnd data", () => {
+    writeStorage("comnd-timestamps", "1");
+
+    startApp(() => {});
+
+    expect(readStorage("comnd-ghost-text")).toBe("1");
   });
 
   it("leaves typography off when the stored mode is disabled", () => {
@@ -165,6 +179,7 @@ describe("app startup with blocked storage", () => {
 
     expect(terminal?.options.fontSize).toBe(14);
     expect(view.getControlState().suggestions).toBe(false);
+    expect(view.getControlState().ghostText).toBe(false);
     // Permanent chrome is the session tab bar and the terminal content only;
     // the device status lives on the tab and in a hidden live region.
     expect(container.querySelector(".tv-topbar")).toBeNull();

@@ -4,6 +4,7 @@ import { buildControlsMenu, syncControlsMenu, type MenuControlState } from "./te
 const ALL_OFF: MenuControlState = {
   timestamps: false,
   suggestions: false,
+  ghostText: false,
   autoCopy: false,
   highlight: false,
   highlightAvailable: true,
@@ -35,6 +36,7 @@ describe("buildControlsMenu", () => {
       "theme",
       "timestamps",
       "suggestions",
+      "ghost-text",
       "auto-copy",
       "highlight",
     ]);
@@ -81,6 +83,7 @@ describe("buildControlsMenu", () => {
       ["theme", "Terminal theme"],
       ["timestamps", "Line timestamps"],
       ["suggestions", "Command suggestions"],
+      ["ghost-text", "Inline ghost text"],
       ["auto-copy", "Auto-copy on selection"],
       ["highlight", "Output highlighting"],
     ];
@@ -108,13 +111,13 @@ describe("buildControlsMenu", () => {
   it("leaves the tip closed until the info glyph is used", () => {
     const menu = buildControlsMenu();
     const tips = [...menu.querySelectorAll(".settings-info-tip")];
-    expect(tips.length).toBe(5);
+    expect(tips.length).toBe(6);
     for (const tip of tips) expect(tip.closest(".ctx-info")?.hasAttribute("data-tip-open")).toBe(false);
   });
 
   it("marks the toggle rows as checkbox menu items", () => {
     const menu = buildControlsMenu();
-    for (const control of ["timestamps", "suggestions", "auto-copy", "highlight"]) {
+    for (const control of ["timestamps", "suggestions", "ghost-text", "auto-copy", "highlight"]) {
       expect(item(menu, control).getAttribute("role")).toBe("menuitemcheckbox");
     }
     expect(item(menu, "theme").getAttribute("role")).toBe("menuitem");
@@ -124,12 +127,21 @@ describe("buildControlsMenu", () => {
 describe("syncControlsMenu", () => {
   it("paints each toggle row from the state snapshot", () => {
     const menu = buildControlsMenu();
-    syncControlsMenu(menu, { ...ALL_OFF, timestamps: true, autoCopy: true });
+    syncControlsMenu(menu, { ...ALL_OFF, timestamps: true, ghostText: true, autoCopy: true });
 
     expect(item(menu, "timestamps").getAttribute("aria-checked")).toBe("true");
     expect(item(menu, "suggestions").getAttribute("aria-checked")).toBe("false");
+    expect(item(menu, "ghost-text").getAttribute("aria-checked")).toBe("true");
     expect(item(menu, "auto-copy").getAttribute("aria-checked")).toBe("true");
     expect(item(menu, "highlight").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("gives inline ghost text a distinct icon from command suggestions", () => {
+    const menu = buildControlsMenu();
+    const suggestions = item(menu, "suggestions").querySelector(".ctx-control")?.innerHTML;
+    const ghost = item(menu, "ghost-text").querySelector(".ctx-control")?.innerHTML;
+    expect(ghost).toBeTruthy();
+    expect(ghost).not.toBe(suggestions);
   });
 
   it("keeps the theme name and the control glyph in step with the active theme", () => {

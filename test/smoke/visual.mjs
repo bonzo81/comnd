@@ -47,9 +47,10 @@ const PREFS = {
   "comnd-theme": "dark",
   "comnd-terminal-theme": "dark",
   "comnd-terminal-font-size": "14",
-  // Off on a fresh install; the terminal captures switch it on through the
-  // controls menu so the suggestion surface is reviewable.
+  // Both off on a fresh install; the terminal captures switch them on through
+  // the controls menu so the suggestion surface is reviewable.
   "comnd-suggestions": "0",
+  "comnd-ghost-text": "0",
   "comnd-timestamps": "0",
   "comnd-timestamps-format": "24h",
   "comnd-auto-copy": "0",
@@ -384,19 +385,25 @@ async function captureAll(browser, outDir) {
   });
   await waitForTerminal(browser, "user@host:~$", "the mock prompt did not appear");
 
-  await actOn(browser, ".tv-menu-btn");
-  await waitForSelector(
-    browser,
-    '#tv-control-menu .ctx-item[data-control="suggestions"]',
-    "the controls menu did not open",
-  );
-  const checked = await browser.execute(() =>
-    document.querySelector('#tv-control-menu .ctx-item[data-control="suggestions"]')
-      ?.getAttribute("aria-checked") ?? null);
-  if (checked !== "true") {
-    await actOn(browser, '#tv-control-menu .ctx-item[data-control="suggestions"]');
-  } else {
-    await browser.keys("\uE00C");
+  // Both switches are independent, so each needs its own pass through the
+  // menu; closing it after an activation means reopening for the next row.
+  for (const control of ["suggestions", "ghost-text"]) {
+    await actOn(browser, ".tv-menu-btn");
+    await waitForSelector(
+      browser,
+      `#tv-control-menu .ctx-item[data-control="${control}"]`,
+      "the controls menu did not open",
+    );
+    const checked = await browser.execute(
+      (name) => document.querySelector(`#tv-control-menu .ctx-item[data-control="${name}"]`)
+        ?.getAttribute("aria-checked") ?? null,
+      control,
+    );
+    if (checked !== "true") {
+      await actOn(browser, `#tv-control-menu .ctx-item[data-control="${control}"]`);
+    } else {
+      await browser.keys("\uE00C");
+    }
   }
 
   await sendKeys(browser, "ip ");

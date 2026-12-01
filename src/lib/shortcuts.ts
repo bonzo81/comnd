@@ -81,7 +81,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "close-session-tab", label: "Close session tab", defaultKey: "Mod+Shift+W", scope: "global", section: "terminal" },
   { id: "disconnect", label: "Disconnect", defaultKey: "Mod+Shift+Q", scope: "global", section: "terminal" },
   { id: "scrollback-search", label: "Scrollback search", defaultKey: "Mod+Shift+F", scope: "terminal", section: "terminal" },
-  { id: "toggle-suggestions", label: "Toggle suggestions", defaultKey: "Ctrl+Space", scope: "terminal", section: "terminal", modLocked: true },
+  { id: "toggle-suggestions", label: "Toggle suggestion dropdown", defaultKey: "Ctrl+Space", scope: "terminal", section: "terminal", modLocked: true },
 ];
 
 // ─── Platform resolution ────────────────────────────────────────────

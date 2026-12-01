@@ -8,11 +8,16 @@
  * restarts but the `data-reading-comfort` attribute and `--text-scale` are
  * DOM-only (docs/specs/12-dyslexia-mode.md §Verification step 2). Calling
  * applyReadingComfort() when nothing is stored is a harmless DOM clear.
+ *
+ * Ghost text seeds here too, before the App constructor writes `comnd-theme`:
+ * that first write is what makes an upgraded profile recognisable as existing.
  */
 
 import { applyReadingComfort } from "./reading-comfort";
+import { seedGhostTextPreference } from "./ghost-text-pref";
 
 export function startApp(createApp: () => void): void {
   applyReadingComfort();
+  seedGhostTextPreference();
   createApp();
 }

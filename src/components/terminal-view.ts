@@ -67,6 +67,7 @@ import { ariaKeyShortcuts, ctrlByteForCombo, matches, resolvedCombo } from "../l
   import { openModal } from "../lib/modal";
 import { tofuRespond } from "../lib/tauri-api";
 import { icons } from "../lib/icons";
+import { getGhostTextEnabled, setGhostTextEnabled } from "../lib/ghost-text-pref";
 import {
   getTimestampsEnabled,
   setTimestampsEnabled,
@@ -163,6 +164,7 @@ interface ConnectProgress {
 export interface TerminalControlState {
   timestamps: boolean;
   suggestions: boolean;
+  ghostText: boolean;
   autoCopy: boolean;
   highlight: boolean;
   /** False when the host has no highlighter profile, so the toggle is a no-op. */
@@ -242,6 +244,7 @@ export class TerminalView {
   private timestampGutter: TimestampGutter | null = null;
   private suggestionsEnabled = false;
   private suggestionsChangeHandler: (() => void) | null = null;
+  private ghostTextChangeHandler: (() => void) | null = null;
   private autoCopyChangeHandler: (() => void) | null = null;
   private outputHighlighter: OutputHighlighter | null = null;
   private highlightChangeHandler: (() => void) | null = null;
@@ -336,6 +339,7 @@ export class TerminalView {
     this.syncTerminalChrome();
     this.syncTimestamps();
     this.syncSuggestions();
+    this.syncGhostText();
     this.syncReadingComfort();
     // Stays: ssh_connect reads cols/rows from this grid, and the observer's
     // first callback lands after this frame.
@@ -726,6 +730,9 @@ export class TerminalView {
 
     this.suggestionsChangeHandler = () => this.syncSuggestions();
     window.addEventListener("comnd:suggestions", this.suggestionsChangeHandler);
+
+    this.ghostTextChangeHandler = () => this.syncGhostText();
+    window.addEventListener("comnd:ghost-text", this.ghostTextChangeHandler);
 
     this.autoCopyChangeHandler = () => this.syncAutoCopy();
     window.addEventListener("comnd:auto-copy", this.autoCopyChangeHandler);
@@ -1736,6 +1743,13 @@ export class TerminalView {
     this.controller.refresh();
   }
 
+  private syncGhostText() {
+    this.controller.setGhostTextEnabled(getGhostTextEnabled());
+    this.onControlsChange?.();
+    // On re-queries without retyping; off has already hidden the ghost.
+    this.controller.refresh();
+  }
+
   private syncAutoCopy() {
     this.onControlsChange?.();
   }
@@ -1756,6 +1770,7 @@ export class TerminalView {
     return {
       timestamps: getTimestampsEnabled(),
       suggestions: getSuggestionsEnabled(),
+      ghostText: getGhostTextEnabled(),
       autoCopy: getAutoCopyEnabled(),
       highlight: highlightAvailable && getOutputHighlightEnabled(),
       highlightAvailable,
@@ -1769,6 +1784,10 @@ export class TerminalView {
 
   toggleSuggestions(): void {
     setSuggestionsEnabled(!getSuggestionsEnabled());
+  }
+
+  toggleGhostText(): void {
+    setGhostTextEnabled(!getGhostTextEnabled());
   }
 
   toggleAutoCopy(): void {
@@ -1905,6 +1924,10 @@ export class TerminalView {
     if (this.suggestionsChangeHandler) {
       window.removeEventListener("comnd:suggestions", this.suggestionsChangeHandler);
       this.suggestionsChangeHandler = null;
+    }
+    if (this.ghostTextChangeHandler) {
+      window.removeEventListener("comnd:ghost-text", this.ghostTextChangeHandler);
+      this.ghostTextChangeHandler = null;
     }
     if (this.autoCopyChangeHandler) {
       window.removeEventListener("comnd:auto-copy", this.autoCopyChangeHandler);

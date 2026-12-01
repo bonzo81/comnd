@@ -55,6 +55,27 @@ export function writeStorage(key: string, value: string): boolean {
   return false;
 }
 
+/**
+ * Every key currently stored, including values whose write failed and so live
+ * only in memory. Used once at launch to tell a returning profile from a clean
+ * one. Returns an empty list when storage is unavailable.
+ */
+export function storedKeys(): string[] {
+  const keys = new Set(unsaved.keys());
+  try {
+    const store = storage();
+    if (store) {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        if (key !== null) keys.add(key);
+      }
+    }
+  } catch {
+    // unreadable — fall back to the in-memory keys alone
+  }
+  return [...keys];
+}
+
 /** Clear every key. A no-op when storage is unavailable. */
 export function clearStorage(): void {
   unsaved.clear();

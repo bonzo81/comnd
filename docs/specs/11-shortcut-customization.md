@@ -36,7 +36,7 @@ The keystroke single-entry refactor (docs/plans/041) moved all byte-level routin
 | `attachCustomKeyEventHandler` | `Ctrl+Shift+F` | Scrollback search |
 | `routeKeystroke` (:85) | `\t` (Tab) | Context-sensitive: dropdown item / ghost remainder / pass through to remote |
 | `routeKeystroke` (:91) | `\x1b` (Escape) | Cascade dismiss: dropdown → sidebar → ghost text |
-| `routeKeystroke` (:99) | `\x00` (Ctrl+Space) | Toggle auto-suggestions |
+| `routeKeystroke` (:99) | `\x00` (Ctrl+Space) | Toggle suggestion dropdown |
 | `routeKeystroke` (:102) | `\x1b[A`/`\x1b[B` | Dropdown up/down |
 | `routeKeystroke` (:107, `ALT_ARROW_RIGHT` const :79) | `\x1b[1;3C` variants | Alt+→ accept next word of ghost suggestion |
 | `window` keydown (terminal-view.ts:671) | `Ctrl+W` (connected) | Second pass-through guard |

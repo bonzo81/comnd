@@ -3,7 +3,7 @@
 Comnd ("command") is a multi-platform desktop SSH client for network engineers.
 
 - **Knowledge base**: commands for Linux bash, Cisco IOS-XE, Cisco NX-OS, Juniper Junos OS and F5 TMOS, with syntax, parameters and examples. Shipped with the app and yours to extend.
-- **Command suggestions**: ghost text as you type and a dropdown of every match, based on the device platform, CLI mode and software version.
+- **Command suggestions**: toggleable inline ghost text and a dropdown of every match, based on the device platform, CLI mode and software version.
 - **Command Replay**: save the commands you run often, with named variables, and send them again from the side panel.
 - **Terminal and sessions**: a normal SSH terminal with tabs, coloured output, session logs and a side panel.
 - **Hosts and credentials**: hosts synced from NetBox, and secrets that stay in your keychain, SSH agent or Proton Pass.
@@ -31,11 +31,12 @@ The command data ships with the app, and it is yours to extend.
 
 ### Command suggestions
 
-Comnd show you suggestion baed on the host OS while you type.
+Comnd shows suggestions based on the host OS while you type.
 
 - Matches on platform, CLI mode (`enable`/`config` on Cisco, `tmsh`/bash on F5, `operational`/`configuration`/`shell` on Junos) and software version.
-- Ghost text completes inline as you type. Press **Tab** to accept it.
-- **Ctrl+Space** opens a dropdown of every match.
+- Inline ghost text completes as you type. Press **Tab** to accept it.
+- **Ctrl+Space** toggles a dropdown of every match.
+- Ghost text and the dropdown are independent switches in the controls menu. Both are off on a new install; an upgraded profile keeps ghost text on.
 - The side panel shows the full syntax, parameters and examples for the highlighted command.
 
 ### Command Replay
@@ -50,7 +51,7 @@ Save the commands you use often, or the long ones with too many flags to retype.
 Enhance the terminal as you want it.
 
 - Timestamp the terminal 
-- Command suggestion on/off.
+- Ghost text and command suggestions on/off.
 - Multiple sessions.
 - Output highlighting recolours IP addresses, interface names and status keywords. 
 - Session logging, with timestamps.

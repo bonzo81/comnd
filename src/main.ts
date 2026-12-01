@@ -1441,6 +1441,7 @@ class App {
       switch (control) {
         case "timestamps": view.toggleTimestamps(); break;
         case "suggestions": view.toggleSuggestions(); break;
+        case "ghost-text": view.toggleGhostText(); break;
         case "auto-copy": view.toggleAutoCopy(); break;
         case "highlight": view.toggleOutputHighlight(); break;
         case "theme": view.cycleTerminalTheme(); break;
@@ -1501,7 +1502,7 @@ class App {
     // A preference change from a shortcut or another tab must reach the open
     // menu's checked state, not only the next time it opens.
     const prefEvents = [
-      "comnd:timestamps", "comnd:suggestions", "comnd:auto-copy",
+      "comnd:timestamps", "comnd:suggestions", "comnd:ghost-text", "comnd:auto-copy",
       "comnd:output-highlight", "comnd:terminal-theme",
     ];
     const onPref = () => this.syncTerminalControlsMenu();
