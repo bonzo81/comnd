@@ -104,6 +104,7 @@ describe("app startup", () => {
       () => {},
       () => {},
       () => {},
+      () => {},
     );
     const container = document.createElement("div");
     view.mount(container);
@@ -170,6 +171,7 @@ describe("app startup with blocked storage", () => {
       () => {},
       () => {},
       () => {},
+      () => {},
     );
     const container = document.createElement("div");
     view.mount(container);
@@ -205,7 +207,7 @@ describe("app startup with blocked storage", () => {
     });
 
     expect(created).toBe(true);
-    expect(getAppTheme()).toBe("dark"); // unreadable at launch → documented default
+    expect(getAppTheme()).toBe("dark"); // unreadable at launch â†’ documented default
     expect(() => setAppTheme("light")).not.toThrow();
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(getAppTheme()).toBe("light"); // failed write stays readable for the session
@@ -223,6 +225,7 @@ describe("app startup with blocked storage", () => {
     startApp(() => {});
 
     const view = new TerminalView(
+      () => {},
       () => {},
       () => {},
       () => {},

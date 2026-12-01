@@ -52,7 +52,10 @@ export type SidePanelSnapshot =
   | { kind: "replay"; items: ReplayCommand[]; platform: string }
   | { kind: "netbox"; hostId: string; phase: "loading" }
   | { kind: "netbox"; hostId: string; phase: "ready"; summary: NetBoxResolvedSummary }
-  | { kind: "netbox"; hostId: string; phase: "error"; message: string };
+  | { kind: "netbox"; hostId: string; phase: "error"; message: string }
+  /** No device behind the selected NetBox page: a non-NetBox host (named) or
+   *  no active session at all (`hostName` null). */
+  | { kind: "netbox"; phase: "empty"; hostName: string | null };
 
 export interface SidePanelState {
   open: boolean;
@@ -61,9 +64,10 @@ export interface SidePanelState {
   mode: SidePanelMode;
   /**
    * `netbox:<id>` of the active tab's host when that host came from NetBox,
-   * else null. Both homes show the NetBox tab from this one field; a user host
-   * therefore never has the tab. Published to the undocked window with the
-   * rest of the state.
+   * else null. Both homes show the NetBox tab from this one field plus the
+   * selected mode: a user host therefore never has the tab, but the empty
+   * NetBox page the user is on keeps it until they leave that page. Published
+   * to the undocked window with the rest of the state.
    */
   netboxHostId: string | null;
   snapshot: SidePanelSnapshot;
@@ -79,6 +83,7 @@ export type SidePanelAction =
   | { type: "close" }
   | { type: "mode"; mode: SidePanelMode }
   | { type: "retry-netbox" }
+  | { type: "refresh-netbox" }
   | { type: "connect"; hostId: string }
   | { type: "switch"; sessionId: number }
   | { type: "open-url"; url: string }
@@ -151,20 +156,35 @@ let widthTimer: ReturnType<typeof setTimeout> | null = null;
 /** Invalidates a NetBox fetch whose subject changed (host or tab switch). */
 let netboxSeq = 0;
 /**
- * The raw summary behind the ready snapshot, kept so a live-session change can
- * re-resolve peers and Switch/Connect labels without a second network fetch.
+ * One device summary per terminal-view session, keyed by the view object and
+ * then by `netbox:<id>`, for as long as that SSH session lives. The raw
+ * summary is held (not the resolved one), so every display re-runs peer
+ * resolution and keeps Switch/Connect labels current. Entries never outlive
+ * their session: `releaseSidePanelNetboxSession` drops them when a view ends.
+ * The frontend is the only cache — the backend still fetches on request.
  */
-let lastNetbox: {
-  hostId: string;
-  summary: NetBoxDeviceSummary;
-  baseUrl: string | null;
-} | null = null;
+const netboxCache = new Map<
+  object,
+  Map<string, { summary: NetBoxDeviceSummary; baseUrl: string | null }>
+>();
+/** The fetch currently in flight, so re-selecting the tab cannot start a
+ *  second one for the same subject. */
+let netboxInFlight: { seq: number; owner: object; hostId: string } | null = null;
 /**
  * View that published the NetBox subject. The host id is not enough: two
  * duplicate sessions can share one id, so the outgoing view's clear must not
  * remove the incoming view's subject.
  */
 let publishedNetboxOwner: object | null = null;
+/**
+ * View that last published whatever the NetBox page shows, including the empty
+ * pane for a non-NetBox host. Only that view's session end may replace the
+ * pane with the "no active session" state.
+ */
+let publishedSubjectOwner: object | null = null;
+/** Display name behind the current empty pane, so the same view reconnecting
+ *  to another non-NetBox host is not swallowed by the unchanged-subject return. */
+let publishedSubjectHostName: string | null = null;
 /** Serialises the lifecycle steps; see `applyPanelLifecycle`. */
 let lifecycle: Promise<void> = Promise.resolve();
 /** Bumped by every lifecycle request, so a completion can tell whether it still
@@ -346,9 +366,10 @@ function applyPanelLifecycle(): Promise<void> {
 export function openSidePanel(): void {
   if (state.open) return;
   state = { ...state, open: true };
-  // Reopening a panel whose subject is the live NetBox tab reveals a fresh
-  // snapshot; nothing is fetched while the panel is closed.
-  if (state.mode === "netbox" && state.netboxHostId) void refreshNetbox();
+  // Reopening a panel whose subject is the live NetBox tab reveals a held
+  // summary, or fetches only when that device has none; nothing is fetched
+  // while the panel is closed.
+  if (state.mode === "netbox" && state.netboxHostId) showNetbox(false);
   void applyPanelLifecycle();
 }
 
@@ -389,21 +410,22 @@ export function setPanelUndocked(undocked: boolean): Promise<void> {
 export function setSidePanelMode(mode: SidePanelMode): void {
   if (mode === "netbox") {
     if (!state.netboxHostId) return;
-    // Selecting the tab again is a new selection and must fetch fresh.
+    // Selecting the tab again shows the held summary; it only fetches when
+    // this device has none (after a failure, or before the first load).
     if (state.mode === "netbox") {
-      void refreshNetbox();
+      showNetbox(false);
       return;
     }
     setState({
       mode,
-      snapshot: { kind: "netbox", hostId: state.netboxHostId, phase: "loading" },
+      snapshot: netboxSnapshotFor(state.netboxHostId, publishedNetboxOwner),
     });
-    void refreshNetbox();
+    showNetbox(false);
     return;
   }
   if (state.mode === mode) return;
   // Leaving NetBox invalidates a fetch that has not landed yet.
-  if (state.mode === "netbox") netboxSeq++;
+  if (state.mode === "netbox") invalidateNetboxFetch();
   // Switching back to the KB tab shows the idle hint again; the terminal view
   // refills it from the live prompt on the next idle detection.
   const snapshot: SidePanelSnapshot =
@@ -424,34 +446,106 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Cache lookup for one device fetched by one session. */
+function cachedNetbox(
+  owner: object | null,
+  hostId: string,
+): { summary: NetBoxDeviceSummary; baseUrl: string | null } | null {
+  if (!owner) return null;
+  return netboxCache.get(owner)?.get(hostId) ?? null;
+}
+
+/** A ready snapshot rebuilt from a raw entry, so peers and links are current. */
+function readySnapshot(
+  hostId: string,
+  entry: { summary: NetBoxDeviceSummary; baseUrl: string | null },
+): SidePanelSnapshot {
+  return {
+    kind: "netbox",
+    hostId,
+    phase: "ready",
+    summary: resolveNetboxSummary(entry.summary, entry.baseUrl),
+  };
+}
+
+/** The pane for `hostId`: its held entry when there is one, else loading. */
+function netboxSnapshotFor(hostId: string, owner: object | null): SidePanelSnapshot {
+  const cached = cachedNetbox(owner, hostId);
+  return cached ? readySnapshot(hostId, cached) : { kind: "netbox", hostId, phase: "loading" };
+}
+
+/** Drop an in-flight fetch's right to land: its subject has moved. */
+function invalidateNetboxFetch(): void {
+  netboxSeq++;
+  netboxInFlight = null;
+}
+
 /**
- * Fetch the active NetBox host's summary. Every call replaces the pane with a
- * loading snapshot first, so a failure can never leave the previous device's
- * values on screen, and each selection costs the backend's fixed GETs plus one
- * local config read. A response for a superseded host, tab or selection is
- * dropped.
+ * Show the current device from its session's held entry when one exists, and
+ * fetch only when it does not. `force` is the Refresh/Retry path: exactly one
+ * fresh fetch, even while a held entry is on screen.
  */
-async function refreshNetbox(): Promise<void> {
+function showNetbox(force: boolean): void {
   const hostId = state.netboxHostId;
-  if (!hostId) return;
+  const owner = publishedNetboxOwner;
+  if (!hostId || !owner) return;
+  if (!force) {
+    const cached = cachedNetbox(owner, hostId);
+    if (cached) {
+      const snapshot = state.snapshot;
+      if (
+        snapshot.kind === "netbox" &&
+        snapshot.phase === "ready" &&
+        snapshot.hostId === hostId
+      ) {
+        return;
+      }
+      invalidateNetboxFetch();
+      setSidePanelSnapshot(readySnapshot(hostId, cached));
+      return;
+    }
+    // Re-selecting a tab mid-load is not a second selection.
+    if (netboxInFlight && netboxInFlight.owner === owner && netboxInFlight.hostId === hostId) {
+      return;
+    }
+  }
+  void fetchNetbox(hostId, owner);
+}
+
+/**
+ * Fetch one device's summary. The pane is replaced with a loading snapshot
+ * first, so a failure can never leave the previous device's values on screen;
+ * a failure also leaves no held entry for that device. A response whose
+ * subject or owning session has moved on is neither shown nor cached.
+ */
+async function fetchNetbox(hostId: string, owner: object): Promise<void> {
   const seq = ++netboxSeq;
+  netboxCache.get(owner)?.delete(hostId);
+  netboxInFlight = { seq, owner, hostId };
   setSidePanelSnapshot({ kind: "netbox", hostId, phase: "loading" });
+  const stillCurrent = () =>
+    seq === netboxSeq &&
+    state.netboxHostId === hostId &&
+    state.mode === "netbox" &&
+    publishedNetboxOwner === owner;
   try {
     const [summary, rawBaseUrl] = await Promise.all([
       deps.loadNetbox(hostId),
       deps.getNetboxBaseUrl().catch(() => null),
     ]);
-    if (seq !== netboxSeq || state.netboxHostId !== hostId || state.mode !== "netbox") return;
+    if (!stillCurrent()) return;
     const baseUrl = netboxBaseUrl(rawBaseUrl);
-    lastNetbox = { hostId, summary, baseUrl };
-    setSidePanelSnapshot({
-      kind: "netbox",
-      hostId,
-      phase: "ready",
-      summary: resolveNetboxSummary(summary, baseUrl),
-    });
+    let entries = netboxCache.get(owner);
+    if (!entries) {
+      entries = new Map();
+      netboxCache.set(owner, entries);
+    }
+    entries.set(hostId, { summary, baseUrl });
+    netboxInFlight = null;
+    setSidePanelSnapshot(readySnapshot(hostId, { summary, baseUrl }));
   } catch (error) {
-    if (seq !== netboxSeq || state.netboxHostId !== hostId || state.mode !== "netbox") return;
+    if (!stillCurrent()) return;
+    netboxInFlight = null;
     setSidePanelSnapshot({
       kind: "netbox",
       hostId,
@@ -487,38 +581,35 @@ function resolveNetboxSummary(
 
 /**
  * A tab opened, closed or died while the NetBox tab kept its subject. Rebuild
- * the ready snapshot from the cached raw summary so a peer whose session went
- * away falls back from Switch to Connect (and vice versa) without a refetch.
- * A different host or a loading/error pane is left alone.
+ * the ready snapshot from the session's held summary so a peer whose session
+ * went away falls back from Switch to Connect (and vice versa) without a
+ * refetch. A different host or a loading/error/empty pane is left alone.
  */
 export function notifySidePanelSessionsChanged(): void {
-  const cached = lastNetbox;
   const snapshot = state.snapshot;
-  if (!cached || state.mode !== "netbox") return;
-  if (
-    snapshot.kind !== "netbox" ||
-    snapshot.phase !== "ready" ||
-    snapshot.hostId !== cached.hostId
-  ) {
-    return;
-  }
-  setSidePanelSnapshot({
-    kind: "netbox",
-    hostId: cached.hostId,
-    phase: "ready",
-    summary: resolveNetboxSummary(cached.summary, cached.baseUrl),
-  });
+  if (state.mode !== "netbox") return;
+  if (snapshot.kind !== "netbox" || snapshot.phase !== "ready") return;
+  const cached = cachedNetbox(publishedNetboxOwner, snapshot.hostId);
+  if (!cached) return;
+  setSidePanelSnapshot(readySnapshot(snapshot.hostId, cached));
 }
 
-/** Retry from the docked home; both homes share this one fetch. */
+/** Retry from the error pane; both homes share this one forced fetch. */
 export function retrySidePanelNetbox(): void {
-  void refreshNetbox();
+  showNetbox(true);
+}
+
+/** Refresh from the ready pane: one fresh fetch for the current device. */
+export function refreshSidePanelNetbox(): void {
+  showNetbox(true);
 }
 
 /**
  * Publish the active tab's host. A NetBox host makes the tab available in both
- * homes; a user host or no active tab hides it and falls back to KB when it was
- * showing. No fetch happens unless the panel is already open on NetBox.
+ * homes; a user host or no active tab keeps the user's selected page and shows
+ * the empty pane naming that host (or saying there is no session) instead of
+ * falling back to KB. No fetch happens unless the panel is already open on
+ * NetBox and the device has no held summary.
  *
  * `owner` is the calling terminal view. Ownership, not the host id alone,
  * decides whether a later clear may remove the subject, because duplicate
@@ -527,64 +618,85 @@ export function retrySidePanelNetbox(): void {
 export function setSidePanelNetboxHost(
   hostId: string | null,
   owner: object | null,
+  hostName: string | null = null,
 ): void {
   // Only the `netbox:<id>` form can publish a NetBox tab; a user host id is
   // normalised away even if a caller passes one by mistake.
   const netboxHostId = hostId && isNetboxHostId(hostId) ? hostId : null;
   const netboxOwner = netboxHostId ? owner : null;
+  const subjectHostName = netboxHostId ? null : hostName;
   if (
     state.netboxHostId === netboxHostId &&
-    publishedNetboxOwner === netboxOwner
+    publishedNetboxOwner === netboxOwner &&
+    publishedSubjectOwner === owner &&
+    publishedSubjectHostName === subjectHostName
   ) {
-    // The host hand-off clears the id first and the incoming tab publishes
-    // after it. If the incoming tab is a user host (or there is none), this is
-    // the final word: a NetBox mode with no host must fall back to KB.
-    if (netboxHostId === null && state.mode === "netbox") {
-      netboxSeq++;
-      setState({
-        mode: "kb",
-        snapshot: { kind: "placeholder", text: PLACEHOLDER_TYPING },
-      });
-    }
     return;
   }
   publishedNetboxOwner = netboxOwner;
+  publishedSubjectOwner = owner;
+  publishedSubjectHostName = subjectHostName;
   // A fetch still in flight belongs to the previous host/owner.
-  netboxSeq++;
+  invalidateNetboxFetch();
   if (!netboxHostId) {
     if (state.mode !== "netbox") {
       setState({ netboxHostId: null });
       return;
     }
+    // The selected page survives the hand-off: NetBox stays active and says
+    // whose device it cannot show.
     setState({
       netboxHostId: null,
-      mode: "kb",
-      snapshot: { kind: "placeholder", text: PLACEHOLDER_TYPING },
+      snapshot: { kind: "netbox", phase: "empty", hostName: subjectHostName },
     });
     return;
   }
   const showingNetbox = state.mode === "netbox";
   const patch: Partial<SidePanelState> = { netboxHostId };
-  if (showingNetbox) {
-    patch.snapshot = { kind: "netbox", hostId: netboxHostId, phase: "loading" };
-  }
+  if (showingNetbox) patch.snapshot = netboxSnapshotFor(netboxHostId, owner);
   setState(patch);
-  if (showingNetbox && state.open) void refreshNetbox();
+  if (showingNetbox && state.open) showNetbox(false);
 }
 
 /**
  * The view that just gave up the app-wide panel clears the host only when it is
  * still the published owner, so activation order cannot clear the incoming
  * view's subject — including when both sessions share one NetBox host id. The
- * mode is left alone: the incoming view's `setSidePanelNetboxHost` either
- * restores a NetBox subject (the mode survives a NetBox → NetBox switch) or is
- * a user host, which then falls back to KB.
+ * mode is left alone, so the selected page survives; the incoming view's
+ * `setSidePanelNetboxHost` supplies the pane. Held summaries belong to their
+ * sessions and are not touched here.
  */
 export function clearSidePanelNetboxHost(owner: object): void {
   if (publishedNetboxOwner !== owner) return;
   publishedNetboxOwner = null;
-  netboxSeq++;
+  publishedSubjectOwner = null;
+  publishedSubjectHostName = null;
+  invalidateNetboxFetch();
   setState({ netboxHostId: null });
+}
+
+/**
+ * The session behind `owner` ended, so its held summaries go with it. If that
+ * view was the pane's subject, the NetBox page is emptied: it stays selected
+ * with the "no active session" pane, and its host id is cleared too, so the tab
+ * cannot outlive the subject when another page is showing. A reconnect
+ * republishes this host and therefore fetches again.
+ */
+export function releaseSidePanelNetboxSession(owner: object): void {
+  netboxCache.delete(owner);
+  if (publishedNetboxOwner === owner) publishedNetboxOwner = null;
+  if (publishedSubjectOwner !== owner) return;
+  publishedSubjectOwner = null;
+  publishedSubjectHostName = null;
+  invalidateNetboxFetch();
+  if (state.mode !== "netbox") {
+    setState({ netboxHostId: null });
+    return;
+  }
+  setState({
+    netboxHostId: null,
+    snapshot: { kind: "netbox", phase: "empty", hostName: null },
+  });
 }
 
 /** Width chosen by dragging or with the arrow keys on the docked resizer. */
@@ -626,7 +738,10 @@ export function applySidePanelAction(action: SidePanelAction): void {
       setSidePanelMode(action.mode);
       return;
     case "retry-netbox":
-      void refreshNetbox();
+      retrySidePanelNetbox();
+      return;
+    case "refresh-netbox":
+      refreshSidePanelNetbox();
       return;
     case "connect":
     case "switch":
@@ -656,7 +771,10 @@ export function __resetSidePanel(): void {
   persistedHome = false;
   requestedHome = null;
   netboxSeq = 0;
-  lastNetbox = null;
+  netboxCache.clear();
+  netboxInFlight = null;
   publishedNetboxOwner = null;
+  publishedSubjectOwner = null;
+  publishedSubjectHostName = null;
   state = initialState();
 }

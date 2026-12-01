@@ -10,6 +10,15 @@ Spec: bonzo81/comnd#177, artifact `spec-netbox-device-tab`
 `docs/plans/064-plan-netbox-workflow-tests.md`, and the shared, two-home panel seam from
 `docs/plans/066-plan-side-panel-undock.md`.
 
+> **Superseded by #252.** The lines below that say the tab refetches on every selection or
+> open, and that a user host falls back to Knowledge Base, are no longer the shipped
+> behaviour; each is marked inline. The panel now keeps the user's selected page across a
+> session change, shows an empty NetBox pane naming a non-NetBox host, and holds each
+> device's raw summary per terminal-view session (frontend only) until the ready pane's
+> Refresh forces a new fetch or that session ends; a dropped SSH connection also ends that
+> session's entries, so a Reconnect fetches rather than reusing the previous connection's
+> data. The Rust command is still uncached and still the only fetch path.
+
 ## Background
 
 A NetBox-sourced host in Comnd carries only what a sync needs: name, primary IP, platform,
@@ -52,10 +61,15 @@ This plan is adjusted around that seam rather than adding a terminal-view-only t
    the tab again refetches (the existing early return for the already-active KB/Replay tab
    does not apply to NetBox). Opening the panel while the selected mode is NetBox also
    refetches, because that is a user-initiated reveal of a live snapshot.
+   *(Superseded by #252: selecting the tab again or reopening the panel reuses the held
+   summary and fetches only when the device has none; the ready pane's Refresh forces one.)*
 4. **The active tab still owns the subject.** Switching session tabs republishes
    `netboxHostId`; a NetBox host change while the panel is open and in NetBox mode refetches,
    and a move to a user host hides the tab and falls back to KB with a cleared snapshot.
    Nothing is fetched while the panel is closed.
+   *(Superseded by #252: a move to a user host keeps NetBox selected, shows an empty pane
+   naming that host, and hides the tab only once the user leaves the page. Ownership by the
+   publishing view is unchanged.)*
 5. **The strip is duplicated markup in both homes today.** Both are made icon-only from the
    same labels and `icons.ts` glyphs (`book`, `clock`, `netbox`), and both toggle the NetBox
    button's `hidden` from `netboxHostId`. The Undock control keeps the word+icon form #179
@@ -72,7 +86,8 @@ In scope:
 - Interface IP addresses grouped by interface.
 - The tab strip moves to the panel's top right and becomes icon-only, with an accessible
   name and a keyboard focus indicator on every icon.
-- A single Tauri read command that fetches the summary fresh on every tab selection.
+- A single Tauri read command that fetches the summary fresh on every tab selection
+  *(superseded by #252 — see Decisions)*.
 
 Out of scope (phase 2):
 
@@ -80,7 +95,8 @@ Out of scope (phase 2):
 - Fetching or caching device detail during sync.
 - Any write to NetBox.
 - Polling, background refresh, or using the sync cache as a fallback.
-- For user-added hosts, the tab is not rendered at all.
+- For user-added hosts, the tab is not rendered at all *(superseded by #252: it is hidden
+  for a user host except while the empty NetBox page is the selected page)*.
 
 ## NetBox REST API research
 
@@ -155,6 +171,9 @@ skipped defensively; the `device_id` filter should make that case unreachable.
 1. **Two filtered GETs, no cache.** The summary is fetched only by the Tauri command, only
    when the tab is selected. The command never reads `NetBoxInventory`; the sync cache is not
    a fallback and cannot supply stale values.
+   *(Superseded by #252 for the frontend only: `side-panel.ts` holds each device's raw
+   summary per terminal-view session, keyed by that session and `netbox:<id>`. The command
+   is still uncached, and the sync cache is still not a fallback.)*
 2. **The read-only guard is unchanged.** Both requests go through `NetBoxClient::get_json`,
    which calls `readonly_http::ReadOnlyHttp::get`. No new HTTP client, no write verb, no new
    crate.
@@ -180,6 +199,9 @@ skipped defensively; the `device_id` filter should make that case unreachable.
    the pane. A failed fetch renders the message and a Retry control only. Retry performs a
    fresh fetch in whichever home it was pressed; a late response from a superseded selection
    or a session that has given up the panel is ignored.
+   *(Superseded by #252 for the trigger: a held entry is shown until the pane's own Refresh
+   forces a fetch. The loading-first, no-stale-values and late-response rules still hold, and
+   a failed fetch leaves no held entry for that device.)*
 8. **A new mock scenario for the smoke path.** The app-level NetBox mock gains a `device-tab`
    scenario: one device whose primary IP is `127.0.0.1`, plus the device-detail and
    IP-address endpoints. The SSH smoke suite uses it to connect a real NetBox-sourced host to
@@ -250,6 +272,9 @@ skipped defensively; the `device_id` filter should make that case unreachable.
   serves two interfaces holding three addresses and asserts the grouping. A failing second
   fetch replaces the values with an error plus Retry; Retry refetches and no earlier value
   survives.
+  *(#252: the failing second fetch is driven by Refresh; selecting the tab again is now a
+  cache hit. It also covers per-device fetch counts, session-end eviction and a late
+  response for a superseded host or session.)*
 - **Rust unit:** parsing and grouping; 403 on the second request returns an error; and the
   request-count test against the mock NetBox (1 interface vs 48 → identical 2 GETs).
 - **Smoke (`npm run smoke`):** start both mocks, sync one loopback NetBox device, connect it
@@ -677,6 +702,8 @@ come from requests that already existed.
   when a tab is removed or a session's status changes (a drop, or a Retry reconnect that
   keeps the tab). A peer whose session closed therefore falls back to Connect without a
   second NetBox fetch; the snapshot's host id must still match the cache.
+  *(#252 keys the cache by the publishing terminal-view session plus `netbox:<id>`, and
+  drops those entries when that session ends.)*
 - Every link is a real `<button class="nbd-link">` with an accessible name and the global
   focus ring. No `<a target="_blank">` and no WebView navigation. `.nbd-tags` reuses the
   existing `.hs-tag` pill styling; component CSS uses tokens only.
@@ -693,7 +720,8 @@ come from requests that already existed.
   peers.
 - `src/lib/session-label.ts` (new): the tab bar’s label/suffix logic, shared with the panel.
 - `src/lib/side-panel.ts`: base-URL and peer-session deps, link composition, cached raw
-  summary, `notifySidePanelSessionsChanged`, and the two new actions.
+  summary, `notifySidePanelSessionsChanged`, and the two new actions. *(#252 replaced the
+  single held summary with a per-session, per-device map and added the Refresh action.)*
 - `src/lib/side-panel-render.ts`: tag pills, link buttons, Switch/Connect selection and
   their wiring.
 - `src/components/terminal-view.ts`: docked interactions routed through the shared action.

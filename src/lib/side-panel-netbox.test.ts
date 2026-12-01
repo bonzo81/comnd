@@ -3,10 +3,14 @@ import { createHarness } from "../../tests/harness";
 import {
   __configureSidePanel,
   __resetSidePanel,
+  applySidePanelAction,
   clearSidePanelNetboxHost,
+  closeSidePanel,
   getSidePanelState,
   notifySidePanelSessionsChanged,
   openSidePanel,
+  refreshSidePanelNetbox,
+  releaseSidePanelNetboxSession,
   retrySidePanelNetbox,
   setSidePanelMode,
   setSidePanelNetboxHost,
@@ -51,6 +55,7 @@ function handlers(over: Partial<SidePanelHandlers> = {}): SidePanelHandlers {
     add: vi.fn(),
     runExample: vi.fn(),
     retryNetbox: () => retrySidePanelNetbox(),
+    refreshNetbox: () => refreshSidePanelNetbox(),
     connect: vi.fn(),
     switchSession: vi.fn(),
     openLink: vi.fn(),
@@ -64,10 +69,20 @@ async function selectNetbox(hostId = "netbox:201") {
   h.ipc.mockImpl("netbox_get_device_summary", () => summary());
   setSidePanelNetboxHost(hostId, owner);
   setSidePanelMode("netbox");
+  await waitForReady();
+  return { h, owner };
+}
+
+/** Wait for a ready pane and return the published summary. */
+async function waitForReady(): Promise<NetBoxDeviceSummary> {
   await vi.waitFor(() =>
     expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
   );
-  return { h, owner };
+  const snapshot = getSidePanelState().snapshot;
+  if (snapshot.kind !== "netbox" || snapshot.phase !== "ready") {
+    throw new Error("the NetBox pane is not ready");
+  }
+  return snapshot.summary;
 }
 
 function renderCurrent() {
@@ -178,16 +193,14 @@ describe("NetBox side-panel tab", () => {
 
     setSidePanelNetboxHost("netbox:201", {});
     setSidePanelMode("netbox");
-    await vi.waitFor(() =>
-      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
-    );
+    await waitForReady();
     const root = renderCurrent();
     expect(root.textContent).toContain("first-device");
     expect(root.textContent).toContain("first-vlan");
 
-    // Selecting the tab again is a new selection: it clears the pane first and
-    // then fails. No value from the first fetch may survive.
-    setSidePanelMode("netbox");
+    // Refresh is the deliberate new selection of a held device: it clears the
+    // pane first and then fails. No value from the first fetch may survive.
+    applySidePanelAction({ type: "refresh-netbox" });
     expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
     renderSidePanel(root, getSidePanelState().snapshot, handlers());
     expect(root.textContent).not.toContain("first-device");
@@ -203,9 +216,7 @@ describe("NetBox side-panel tab", () => {
     expect(root.querySelector(".nbd-vlan-group")).toBeNull();
 
     root.querySelector<HTMLButtonElement>(".nbd-retry")!.click();
-    await vi.waitFor(() =>
-      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
-    );
+    await waitForReady();
     expect(calls).toBe(3);
     renderSidePanel(root, getSidePanelState().snapshot, handlers());
     expect(root.textContent).toContain("second-device");
@@ -214,19 +225,327 @@ describe("NetBox side-panel tab", () => {
     expect(root.textContent).not.toContain("first-vlan");
   });
 
-  it("drops the tab and falls back to KB when the active host is a user host", async () => {
-    const { owner } = await selectNetbox();
+  it("leaves no held summary for a device whose fetch failed", async () => {
+    const h = createHarness();
+    let calls = 0;
+    h.ipc.mockImpl("netbox_get_device_summary", () => {
+      calls += 1;
+      if (calls === 2) throw new Error("NetBox token lacks permission");
+      return summary();
+    });
+
+    setSidePanelNetboxHost("netbox:201", {});
+    setSidePanelMode("netbox");
+    await waitForReady();
+
+    applySidePanelAction({ type: "refresh-netbox" });
+    await vi.waitFor(() =>
+      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "error" }),
+    );
+
+    // No entry survived the failure, so coming back to the tab fetches again.
+    setSidePanelMode("kb");
+    setSidePanelMode("netbox");
+    await vi.waitFor(() =>
+      expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(3),
+    );
+    await waitForReady();
+  });
+
+  it("keeps NetBox selected for a non-NetBox host and names it in an empty pane", async () => {
+    const { h, owner } = await selectNetbox();
     expect(getSidePanelState().mode).toBe("netbox");
 
     // Hand-off order: the outgoing view clears its subject first, then the
-    // incoming user host has the final word.
+    // incoming user host has the final word — and it keeps the user's page.
     clearSidePanelNetboxHost(owner);
     expect(getSidePanelState().netboxHostId).toBeNull();
+
+    const userHost = {};
+    setSidePanelNetboxHost(null, userHost, "switch-01");
     expect(getSidePanelState().mode).toBe("netbox");
-    setSidePanelNetboxHost(null, {});
     expect(getSidePanelState().netboxHostId).toBeNull();
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: "switch-01",
+    });
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+
+    const root = renderCurrent();
+    expect(root.textContent).toContain("switch-01");
+    expect(root.querySelector(".nbd-refresh")).toBeNull();
+
+    // No active session at all: the same pane says so.
+    setSidePanelNetboxHost(null, {}, null);
+    expect(getSidePanelState().mode).toBe("netbox");
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+    renderSidePanel(root, getSidePanelState().snapshot, handlers());
+    expect(root.textContent).toContain("No active session");
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+  });
+
+  it("fetches each device once when the sessions switch A, B and back to A", async () => {
+    const h = createHarness();
+    h.ipc.mockImpl("netbox_get_device_summary", (args) => {
+      const id = Number(String(args.hostId).split(":")[1]);
+      return summary({ netbox_id: id, name: `device-${id}` });
+    });
+    const viewA = {};
+    const viewB = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", viewA);
+    setSidePanelMode("netbox");
+    expect((await waitForReady()).name).toBe("device-201");
+
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+    expect((await waitForReady()).name).toBe("device-202");
+
+    // Back to A: the entry its own session fetched is still held.
+    clearSidePanelNetboxHost(viewB);
+    setSidePanelNetboxHost("netbox:201", viewA);
+    expect((await waitForReady()).name).toBe("device-201");
+
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(2);
+  });
+
+  it("reuses a held summary across page switches, tab re-selection and reopening", async () => {
+    const h = createHarness();
+    h.ipc.mockImpl("netbox_get_device_summary", () => summary());
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", {});
+    setSidePanelMode("netbox");
+    await waitForReady();
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+
+    // Leaving the page and coming back reuses the held summary.
+    setSidePanelMode("kb");
+    setSidePanelMode("netbox");
+    await waitForReady();
+
+    // Selecting the active tab is not a new selection.
+    setSidePanelMode("netbox");
+    await waitForReady();
+
+    // Closing and reopening the panel reuses it too.
+    closeSidePanel();
+    openSidePanel();
+    await waitForReady();
+
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+  });
+
+  it("refreshes only the current device and keeps the other held summaries", async () => {
+    const h = createHarness();
+    const calls = new Map<number, number>();
+    h.ipc.mockImpl("netbox_get_device_summary", (args) => {
+      const id = Number(String(args.hostId).split(":")[1]);
+      calls.set(id, (calls.get(id) ?? 0) + 1);
+      return summary({ netbox_id: id, name: `device-${id}` });
+    });
+    const viewA = {};
+    const viewB = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", viewA);
+    setSidePanelMode("netbox");
+    await waitForReady();
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+    await waitForReady();
+    clearSidePanelNetboxHost(viewB);
+    setSidePanelNetboxHost("netbox:201", viewA);
+    await waitForReady();
+    expect([...calls]).toEqual([
+      [201, 1],
+      [202, 1],
+    ]);
+
+    // The ready pane's own control forces one fresh fetch, even though a held
+    // entry is on screen.
+    const root = renderCurrent();
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" });
+    root.querySelector<HTMLButtonElement>(".nbd-refresh")!.click();
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+    renderSidePanel(root, getSidePanelState().snapshot, handlers());
+    expect(root.querySelector(".nbd-refresh")).toBeNull();
+    await waitForReady();
+    expect(calls.get(201)).toBe(2);
+
+    // The other device is untouched and still opens from its held entry.
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+    expect((await waitForReady()).name).toBe("device-202");
+    expect(calls.get(202)).toBe(1);
+  });
+
+  it("drops only the ended session's held summaries", async () => {
+    const h = createHarness();
+    const calls = new Map<number, number>();
+    h.ipc.mockImpl("netbox_get_device_summary", (args) => {
+      const id = Number(String(args.hostId).split(":")[1]);
+      calls.set(id, (calls.get(id) ?? 0) + 1);
+      return summary({ netbox_id: id, name: `device-${id}` });
+    });
+    const viewA = {};
+    const viewB = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", viewA);
+    setSidePanelMode("netbox");
+    await waitForReady();
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+    await waitForReady();
+    clearSidePanelNetboxHost(viewB);
+    setSidePanelNetboxHost("netbox:201", viewA);
+    await waitForReady();
+
+    // B's session ends while A is the subject: B's entry goes, A's stays and
+    // the pane keeps A's device.
+    releaseSidePanelNetboxSession(viewB);
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "ready",
+      hostId: "netbox:201",
+    });
+
+    // B's device now fetches again; A's is still held.
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+    await waitForReady();
+    expect(calls.get(202)).toBe(2);
+    clearSidePanelNetboxHost(viewB);
+    setSidePanelNetboxHost("netbox:201", viewA);
+    expect((await waitForReady()).name).toBe("device-201");
+    expect(calls.get(201)).toBe(1);
+
+    // The subject session ends: the page stays NetBox and shows the empty pane.
+    releaseSidePanelNetboxSession(viewA);
+    expect(getSidePanelState().mode).toBe("netbox");
+    expect(getSidePanelState().netboxHostId).toBeNull();
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+  });
+
+  it("drops a late response for a superseded host", async () => {
+    const h = createHarness();
+    const pending = new Map<number, (value: NetBoxDeviceSummary) => void>();
+    h.ipc.mockImpl(
+      "netbox_get_device_summary",
+      (args) =>
+        new Promise<NetBoxDeviceSummary>((resolve) => {
+          pending.set(Number(String(args.hostId).split(":")[1]), resolve);
+        }),
+    );
+    const viewA = {};
+    const viewB = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", viewA);
+    setSidePanelMode("netbox");
+    clearSidePanelNetboxHost(viewA);
+    setSidePanelNetboxHost("netbox:202", viewB);
+
+    pending.get(202)!(summary({ netbox_id: 202, name: "device-202" }));
+    expect((await waitForReady()).name).toBe("device-202");
+
+    // The 201 response lands after its subject is gone: it must not be shown
+    // and must not be cached.
+    pending.get(201)!(summary({ netbox_id: 201, name: "device-201" }));
+    await Promise.resolve();
+    expect((await waitForReady()).name).toBe("device-202");
+
+    clearSidePanelNetboxHost(viewB);
+    setSidePanelNetboxHost("netbox:201", viewA);
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(3);
+  });
+
+  it("drops a late response for a session that ended", async () => {
+    const h = createHarness();
+    const pending: ((value: NetBoxDeviceSummary) => void)[] = [];
+    h.ipc.mockImpl(
+      "netbox_get_device_summary",
+      () =>
+        new Promise<NetBoxDeviceSummary>((resolve) => {
+          pending.push(resolve);
+        }),
+    );
+    const owner = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", owner);
+    setSidePanelMode("netbox");
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+
+    releaseSidePanelNetboxSession(owner);
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+
+    pending[0](summary());
+    await Promise.resolve();
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+
+    // The late response was not cached: publishing the device again fetches.
+    setSidePanelNetboxHost("netbox:201", owner);
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(2);
+  });
+
+  it("drops the subject id when the session ends on another page", async () => {
+    const { h, owner } = await selectNetbox();
+    setSidePanelMode("kb");
+    expect(getSidePanelState().netboxHostId).toBe("netbox:201");
+
+    // The subject view's SSH session ends while Knowledge Base is selected:
+    // the tab has nothing left to show, so it goes away with the subject.
+    releaseSidePanelNetboxSession(owner);
     expect(getSidePanelState().mode).toBe("kb");
+    expect(getSidePanelState().netboxHostId).toBeNull();
     expect(getSidePanelState().snapshot).toMatchObject({ kind: "placeholder" });
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+  });
+
+  it("fetches again when the same view republishes after its session ended", async () => {
+    const h = createHarness();
+    h.ipc.mockImpl("netbox_get_device_summary", () => summary());
+    const owner = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", owner, "tab-device");
+    setSidePanelMode("netbox");
+    await waitForReady();
+
+    // The SSH connection dropped, then the same view reconnected to the same
+    // host: the old connection's entry is gone, so the republish fetches.
+    releaseSidePanelNetboxSession(owner);
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+
+    setSidePanelNetboxHost("netbox:201", owner, "tab-device");
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+    expect((await waitForReady()).name).toBe("tab-device");
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(2);
   });
 
   it("keeps the NetBox tab live across a NetBox-to-NetBox hand-off", async () => {

@@ -235,7 +235,7 @@ describe("undocked panel window", () => {
     }
   });
 
-  it("shows the NetBox tab only for a NetBox-sourced active host", () => {
+  it("shows the NetBox tab while NetBox is available or selected", () => {
     const { root, b } = mount();
     const tab = root.querySelector<HTMLButtonElement>(".sb-toggle-netbox")!;
     expect(tab.hidden).toBe(true);
@@ -246,7 +246,12 @@ describe("undocked panel window", () => {
     tab.click();
     expect(b.send).toHaveBeenCalledWith({ type: "mode", mode: "netbox" });
 
-    b.push(state({ netboxHostId: null }));
+    // The empty NetBox pane is a selected page with no device behind it.
+    b.push(state({ netboxHostId: null, mode: "netbox" }));
+    expect(tab.hidden).toBe(false);
+
+    // Leaving it for a non-NetBox host hides the tab.
+    b.push(state({ netboxHostId: null, mode: "kb" }));
     expect(tab.hidden).toBe(true);
   });
 
@@ -261,6 +266,24 @@ describe("undocked panel window", () => {
     );
     root.querySelector<HTMLButtonElement>(".nbd-retry")!.click();
     expect(b.send).toHaveBeenCalledWith({ type: "retry-netbox" });
+  });
+
+  it("forwards a NetBox refresh as an action", () => {
+    const { root, b } = mount();
+    b.push(
+      state({
+        mode: "netbox",
+        netboxHostId: "netbox:201",
+        snapshot: {
+          kind: "netbox",
+          hostId: "netbox:201",
+          phase: "ready",
+          summary: netboxSummary(),
+        },
+      }),
+    );
+    root.querySelector<HTMLButtonElement>(".nbd-refresh")!.click();
+    expect(b.send).toHaveBeenCalledWith({ type: "refresh-netbox" });
   });
 
   it("forwards Switch for a peer with a live session", () => {

@@ -43,6 +43,8 @@ import {
   clearSidePanelNetboxHost,
   closeSidePanel,
   getSidePanelState,
+  refreshSidePanelNetbox,
+  releaseSidePanelNetboxSession,
   retrySidePanelNetbox,
   setSidePanelDockedWidth,
   setSidePanelError,
@@ -183,6 +185,8 @@ export class TerminalView {
   private onDetachCb: () => void;
   private onDisconnectCb: () => void;
   private onSessionDiedCb: () => void;
+  /** The transport dropped but the tab must survive for Reconnect. */
+  private onConnectionLostCb: () => void;
   private onRequestCloseCb: () => void;
   /** Open a session to a cabled peer the NetBox tab matched to a host. */
   private onConnectHostCb: (hostId: string) => void;
@@ -260,12 +264,14 @@ export class TerminalView {
     onDetach: () => void,
     onDisconnect: () => void,
     onSessionDied: () => void,
+    onConnectionLost: () => void,
     onRequestClose: () => void,
     onConnectHost: (hostId: string) => void,
   ) {
     this.onDetachCb = onDetach;
     this.onDisconnectCb = onDisconnect;
     this.onSessionDiedCb = onSessionDied;
+    this.onConnectionLostCb = onConnectionLost;
     this.onRequestCloseCb = onRequestClose;
     this.onConnectHostCb = onConnectHost;
     this.channel = new SessionChannel(new TauriTransport());
@@ -767,6 +773,7 @@ export class TerminalView {
       add: () => this.openReplaySaveDialog(),
       runExample: (command) => this.runExampleCommand(command),
       retryNetbox: () => retrySidePanelNetbox(),
+      refreshNetbox: () => refreshSidePanelNetbox(),
       connect: (hostId) => this.onConnectHostCb(hostId),
       // The main window owns tabs and external navigation; routing these as
       // actions keeps the docked and undocked homes on one path.
@@ -817,6 +824,11 @@ export class TerminalView {
     }
 
     this.host = host;
+    // A connect (or Reconnect) is a new SSH session: nothing the previous one
+    // fetched may be reused, including a summary fetched while this view was
+    // disconnected. Publishing below then republishes the subject and fetches
+    // when the panel is open on NetBox.
+    releaseSidePanelNetboxSession(this);
     // The app-wide panel follows the active tab (ADR-013); publish this host so
     // the NetBox tab appears only for a NetBox-sourced device.
     this.publishNetboxHost();
@@ -1029,13 +1041,20 @@ export class TerminalView {
         const reason = e.reason;
         const isConnectionLost = reason === "connection_lost";
 
+        // The SSH transport behind this view ended, so the NetBox summaries it
+        // fetched go with it: the view stays for Reconnect, but a republish
+        // fetches rather than reusing the dropped connection's data.
+        if (wasConnected && this.host) releaseSidePanelNetboxSession(this);
+
         if (wasConnected && this.host && isConnectionLost) {
           // Unexpected network drop — show reconnect banner in the terminal
           this.showDisconnectBanner(reason);
           this.updateStatusBar("disconnected");
-          // Notify the app that the session died (green dot) but DON'T close
-          // the terminal — the user stays on this tab and can reconnect.
-          this.onSessionDiedCb();
+          // The tab stays so the banner's Reconnect is reachable: this is a
+          // lost connection, not a session the app should tear down. The
+          // panel's NetBox entries for this view were released above, so the
+          // republish on Reconnect fetches rather than reusing them.
+          this.onConnectionLostCb();
         } else if (wasConnected && this.host) {
           // Clean session end (exit / channel closed / EOF)
           const wrapper = this.terminal?.element?.closest(".app-view") as HTMLElement | null;
@@ -1342,7 +1361,9 @@ export class TerminalView {
       btn?.setAttribute("aria-selected", String(state.mode === mode));
     }
     const netboxTab = this.$<HTMLButtonElement>(".sb-toggle-netbox");
-    if (netboxTab) netboxTab.hidden = state.netboxHostId === null;
+    if (netboxTab) {
+      netboxTab.hidden = state.netboxHostId === null && state.mode !== "netbox";
+    }
 
     if (!docked) {
       this.renderedPanelSnapshot = null;
@@ -1633,7 +1654,11 @@ export class TerminalView {
   private publishNetboxHost(): void {
     if (!this.panelActive) return;
     const host = this.host;
-    setSidePanelNetboxHost(host && isNetboxHost(host) ? host.id : null, this);
+    setSidePanelNetboxHost(
+      host && isNetboxHost(host) ? host.id : null,
+      this,
+      host?.display_name ?? null,
+    );
   }
 
   private esc(s: string): string {
@@ -1954,7 +1979,9 @@ export class TerminalView {
     this.panelUnsubscribe = null;
     this.panelHandlers = null;
     this.renderedPanelSnapshot = null;
-    if (this.panelActive) clearSidePanelNetboxHost(this);
+    // The session is ending, so its held NetBox summaries go with it; if this
+    // view was the pane's subject, the page falls back to its empty state.
+    releaseSidePanelNetboxSession(this);
     this.panelActive = false;
     this.platformIndex = null;
     document.body.classList.remove("tv-resizing");
