@@ -212,8 +212,9 @@ separate top bar or device status bar.
 * **Controls menu** — the sliders button opens a `role="menu"` popover. The
   first row is the scrollback search field itself, not a row that opens one:
   typing searches as it goes, the match count sits at the field's right edge in
-  a live region, `Enter` steps forward and `Shift+Enter` back, and
-  `Ctrl+Shift+F` opens the menu with the caret already in the field. A divider
+  a live region and reads 0 when nothing matches, `Enter` steps forward and
+  `Shift+Enter` back, and `Ctrl+Shift+F` opens the menu with the caret already
+  in the field. A divider
   separates the field and the theme row from the settings rows: line
   timestamps, command suggestions, inline ghost text, auto-copy on selection
   and output highlighting (disabled for a host with no highlighter). A row
@@ -225,9 +226,15 @@ separate top bar or device status bar.
   theme, and its tooltip names the theme a click would apply. Rows carry
   `menuitem`/`menuitemcheckbox` with `aria-checked`; the glyph and the (i) are
   `aria-hidden` because the row's accessible name already carries the label and
-  description, plus the reason when a row is disabled. Closing the menu drops
-  the search highlights. Enter/Space opens, arrows/Home/End move, Enter/Space
-  applies, Escape or Tab closes and returns focus to the button.
+  description, plus the reason when a row is disabled. Activating a row applies
+  its change in place and leaves the menu open, with focus on that row, so
+  several settings can be changed in a row — the theme row cycles in place.
+  Escape or Tab from the menu closes it and returns focus to the button;
+  clicking the trigger again also closes it. An outside mousedown and leaving
+  the terminal view close it without moving focus, because the clicked control
+  keeps it and a hidden trigger is never focused. Closing the menu drops the
+  search highlights. Enter/Space opens, arrows/Home/End move, Enter/Space
+  applies.
 * **≡ panel button** — icon-only, toggles the side panel and keeps
   `aria-expanded` and `aria-controls="tv-sidebar"`. `Ctrl+Shift+B` reaches the
   same lifecycle (spec 07), and a rebinding updates `aria-keyshortcuts`.
