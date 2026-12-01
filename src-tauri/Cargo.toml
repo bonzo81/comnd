@@ -30,7 +30,7 @@ yaml_serde = "0.10"
 # aws-lc-rs default backend needs NASM on every Windows build machine,
 # including the windows-latest release runner. rsa keeps ssh-rsa host keys
 # working (Cisco/F5 devices).
-russh = { version = "0.65", default-features = false, features = ["flate2", "rsa", "ring"] }
+russh = { version = "0.65", default-features = false, features = ["flate2", "rsa", "ring", "des"] }
 tokio = { version = "1", features = ["full"] }
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }

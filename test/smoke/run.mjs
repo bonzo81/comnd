@@ -4437,10 +4437,51 @@ async function main() {
             "input.form-input",
             "input",
             "textarea.form-input",
+            // Off by default, so only the legacy-SSH master is focusable; the
+            // four sub-toggles are disabled until it is turned on.
+            "input#nb-cfg-legacy-enabled.settings-switch",
             "button#nb-cfg-cancel.btn-text",
             "button.btn-primary",
           ],
         });
+
+        const legacyState = () => browser.execute(() => {
+          const ids = ["enabled", "kex", "group1", "mac", "cipher"];
+          const els = Object.fromEntries(ids.map((id) => [
+            id,
+            document.querySelector(`#nb-cfg-legacy-${id}`),
+          ]));
+          return {
+            present: ids.every((id) => !!els[id]),
+            enabled: els.enabled?.checked ?? null,
+            subs: ["kex", "group1", "mac", "cipher"].map((id) => ({
+              checked: els[id]?.checked ?? null,
+              disabled: els[id]?.disabled ?? null,
+            })),
+          };
+        });
+
+        const legacyOff = await legacyState();
+        assert(legacyOff.present, "NetBox configure: the legacy SSH fieldset did not render");
+        assert.equal(legacyOff.enabled, false,
+          "NetBox configure: legacy SSH must be off by default");
+        assert.deepEqual(legacyOff.subs.map((sub) => sub.disabled), [true, true, true, true],
+          "NetBox configure: the legacy SSH sub-toggles must be disabled while the master is off");
+
+        await browser.execute(() =>
+          document.querySelector("#nb-cfg-legacy-enabled")?.click());
+        const legacyOn = await legacyState();
+        assert.equal(legacyOn.enabled, true,
+          "NetBox configure: the legacy SSH master must turn on");
+        for (const sub of legacyOn.subs) {
+          assert(sub.checked && !sub.disabled,
+            "NetBox configure: an enabled legacy SSH master must check and enable every "
+            + `sub-toggle (${JSON.stringify(legacyOn.subs)})`);
+        }
+
+        // Leave the dialog as it opened so Escape only dismisses it.
+        await browser.execute(() =>
+          document.querySelector("#nb-cfg-legacy-enabled")?.click());
 
         await pressEscape(browser);
         await browser.waitUntil(

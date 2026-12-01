@@ -18,6 +18,7 @@ function makeHost(overrides: Partial<Host> = {}): Host {
     sort_order: 0,
     tags: ["core"],
     group_id: "folder/lab",
+    legacy_ssh: { kex: false, group1: false, mac: false, cipher: false },
     source: null,
     ...overrides,
   };

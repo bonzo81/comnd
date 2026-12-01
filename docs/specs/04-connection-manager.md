@@ -119,6 +119,16 @@ Clean modal or slide-over panel. Fields in logical order:
 6. **OS Version** — optional, with placeholder: "e.g. 17.6" and helper text: "Used to filter suggestions to your version. Leave blank to show all commands."
 7. **Authentication** — radio: Password / SSH Key / SSH Agent. Conditionally shows password field, key file path, or agent identity picker. The identity picker is a native select (keyboard navigable) populated from the local SSH agent on form open; "Offer all identities" (empty value) means no specific key is pinned. If no agent is detected or it holds no keys, an inline hint explains what to start (`ssh-agent` / 1Password) — saving still works and connect will surface the agent error.
 8. **Notes** — optional, collapsible/expandable
+9. **Legacy SSH compatibility** — a fieldset with an "Allow legacy SSH
+   algorithms" master switch over four sub-toggles: SHA-1 key exchange
+   (`diffie-hellman-group-exchange-sha1`, `diffie-hellman-group14-sha1`), Group 1
+   key exchange (`diffie-hellman-group1-sha1`, 1024-bit and materially weaker,
+   so it has its own toggle), SHA-1 MACs (`hmac-sha1`, `hmac-sha1-etm`), and CBC
+   ciphers (`3des-cbc`, `aes128-cbc`, `aes192-cbc`, `aes256-cbc`). Off by
+   default. The master checks or clears all four; unchecking one narrows the
+   set; all four off is the setting's off state. The inline hint explains that
+   it weakens the connection and is for devices that cannot be upgraded. Modern
+   algorithms are always offered first, so a capable device keeps them (ADR 026).
 
 **Save** and **Save & Connect** buttons at bottom. Save & Connect is the primary action (accent colour).
 
@@ -155,6 +165,10 @@ NetBox-sourced devices appear alongside user hosts, never mixed into them.
   port, auth method, notes) via Configure on the device. All four auth
   methods (password / SSH key / agent / secret manager) are available.
   Passwords live in the OS keyring, the NetBox API token too.
+- **Legacy SSH**: the Configure dialog carries the same "Allow legacy SSH
+  algorithms" fieldset as the host form, saved in the device overlay as the
+  same four booleans (ADR 026). A NetBox-sourced device therefore opts in
+  without turning anything on globally.
 - **Guards**: NetBox hosts cannot be edited, renamed, duplicated, deleted,
   or dragged. Grouping is fixed by the sync. Configure / Disable replace the
   usual host context-menu actions. The backend rejects these mutations even

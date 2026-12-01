@@ -32,6 +32,7 @@ import { moveListItem } from "../lib/listbox-nav";
 import { renderCredentialFieldset, updateCredentialVisibility, collectCredential } from "../lib/credential-fieldset";
 import { ALL_GROUP_ID, recentHosts, isNetboxHostId } from "../lib/host-filters";
 import { icons } from "../lib/icons";
+import { renderLegacySshFieldset, wireLegacySshFieldset, readLegacySshFieldset } from "../lib/legacy-ssh";
 import { initContextMenu } from "../lib/a11y";
 import { showToast } from "../lib/toast";
 import { NetBoxConfigureDialog } from "./netbox-configure-dialog";
@@ -349,6 +350,7 @@ export class HostScreen {
               <span>Notes</span>
               <textarea class="form-input" name="notes" rows="3" placeholder="Optional notes">${escHtml(h?.notes ?? "")}</textarea>
             </label>
+            ${renderLegacySshFieldset({ idPrefix: "hs", value: h?.legacy_ssh })}
             <div class="form-actions">
               <button type="button" class="btn-text" id="hs-form-cancel">Cancel</button>
               <button type="button" class="btn-secondary" id="hs-form-save">Save</button>
@@ -497,6 +499,9 @@ export class HostScreen {
 
     // Cancel (backdrop click is handled by the modal shell)
     panel.querySelector("#hs-form-cancel")?.addEventListener("click", () => this.closeForm());
+
+    // Legacy SSH opt-in: master mirrors the four flags.
+    wireLegacySshFieldset(panel, "hs");
 
     // Save
     panel.querySelector("#hs-form-save")?.addEventListener("click", () => this.submitForm(false));
@@ -741,6 +746,7 @@ export class HostScreen {
         notes,
         tags,
         group_id: groupId,
+        legacy_ssh: readLegacySshFieldset(form, "hs"),
         credential: credential ?? { type: "password" },
       };
 
@@ -789,6 +795,7 @@ export class HostScreen {
         notes: original.notes,
         tags: original.tags,
         group_id: original.group_id,
+        legacy_ssh: original.legacy_ssh,
       });
       this.hosts = await getHosts();
       this.recent = recentHosts(this.hosts);

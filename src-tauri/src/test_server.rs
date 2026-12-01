@@ -27,7 +27,7 @@ use std::sync::Arc;
 use russh::keys::key::safe_rng;
 use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, Msg, Server as _, Session};
-use russh::{Channel, ChannelId, Pty};
+use russh::{cipher, kex, mac, Channel, ChannelId, Pty};
 use tokio::net::TcpListener;
 
 /// Inbound packet count for the mock's `burst` command: 300 separate
@@ -600,6 +600,27 @@ pub async fn start_password_only_mock_server(expected: &str) -> (u16, tokio::tas
     .await
 }
 
+/// Start a mock SSH server that offers only legacy algorithms (SHA-1 KEX,
+/// SHA-1 MAC, CBC cipher), mirroring the older kit issue #255 unblocks. The
+/// default mock profile keeps russh's safe lists.
+pub async fn start_legacy_mock_server() -> (u16, tokio::task::JoinHandle<()>) {
+    let preferred = russh::Preferred {
+        kex: std::borrow::Cow::Owned(vec![kex::DH_G14_SHA1]),
+        mac: std::borrow::Cow::Owned(vec![mac::HMAC_SHA1]),
+        cipher: std::borrow::Cow::Owned(vec![cipher::AES_128_CBC]),
+        ..Default::default()
+    };
+    start_mock_server_inner(
+        KbdIntPersona::BrowserAuth,
+        None,
+        None,
+        None,
+        false,
+        Some(preferred),
+    )
+    .await
+}
+
 /// Start a mock SSH server whose first keyboard-interactive round is
 /// informational (zero prompts), followed by a `Password:` round
 /// (issue #12 review). Pins that empty rounds never stall auth: the
@@ -641,6 +662,7 @@ pub async fn start_smoke_mock_server(
         Some(closed.clone()),
         Some(pty_sizes.clone()),
         mute_output,
+        None,
     )
     .await;
     (port, handle, received, closed, pty_sizes)
@@ -648,7 +670,7 @@ pub async fn start_smoke_mock_server(
 
 /// Persona-driven server bootstrap shared by both public constructors.
 async fn start_mock_server_with(kbd_int: KbdIntPersona) -> (u16, tokio::task::JoinHandle<()>) {
-    start_mock_server_inner(kbd_int, None, None, None, false).await
+    start_mock_server_inner(kbd_int, None, None, None, false, None).await
 }
 
 async fn start_mock_server_inner(
@@ -657,6 +679,7 @@ async fn start_mock_server_inner(
     closed: Option<Arc<AtomicBool>>,
     pty_sizes: Option<PtySizes>,
     mute_output: bool,
+    preferred: Option<russh::Preferred>,
 ) -> (u16, tokio::task::JoinHandle<()>) {
     // Generate an ephemeral Ed25519 key pair
     let key = PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519)
@@ -666,6 +689,7 @@ async fn start_mock_server_inner(
         keys: vec![key],
         inactivity_timeout: None, // Don't time out during tests
         auth_rejection_time: std::time::Duration::from_secs(1),
+        preferred: preferred.unwrap_or_default(),
         ..Default::default()
     });
 
@@ -699,6 +723,61 @@ async fn start_mock_server_inner(
 mod tests {
     use super::*;
     use russh::client::{self, KeyboardInteractiveAuthResponse};
+
+    /// Issue #255 / ADR 026: a server that offers only legacy KEX/MAC/cipher is
+    /// unreachable with the opt-in off and reachable with all four on.
+    #[tokio::test]
+    async fn test_legacy_only_server_requires_the_per_host_opt_in() {
+        let all_on = crate::hosts::LegacySshAlgorithms {
+            kex: true,
+            group1: true,
+            mac: true,
+            cipher: true,
+        };
+
+        // Opt-in off: the default lists have nothing in common.
+        let (port, server) = start_legacy_mock_server().await;
+        let error = match client::connect(
+            Arc::new(client::Config::default()),
+            format!("127.0.0.1:{port}"),
+            NoopHandler,
+        )
+        .await
+        {
+            Ok(_) => panic!("the default client must not negotiate with a legacy-only server"),
+            Err(error) => error,
+        };
+        server.abort();
+        assert!(
+            matches!(error, russh::Error::NoCommonAlgo { .. }),
+            "unexpected error: {error:?}"
+        );
+
+        // The hint appears only while the host has not opted in.
+        let with_hint =
+            crate::ssh::connect_failure_message("127.0.0.1", &error, Default::default());
+        assert!(
+            with_hint.contains("turn on Allow legacy SSH algorithms for this host"),
+            "{with_hint}"
+        );
+        let without_hint = crate::ssh::connect_failure_message("127.0.0.1", &error, all_on);
+        assert!(
+            !without_hint.contains("turn on Allow legacy SSH algorithms"),
+            "{without_hint}"
+        );
+
+        // Opt-in on: the legacy names are offered after the modern ones.
+        let (port, server) = start_legacy_mock_server().await;
+        let session = client::connect(
+            Arc::new(crate::ssh::client_config(all_on)),
+            format!("127.0.0.1:{port}"),
+            NoopHandler,
+        )
+        .await
+        .expect("the legacy-enabled client must negotiate with a legacy-only server");
+        drop(session);
+        server.abort();
+    }
 
     struct NoopHandler;
 

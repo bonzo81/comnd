@@ -238,6 +238,7 @@ pub(crate) fn mk_host(name: &str, hostname: &str) -> Host {
         sort_order: 0,
         tags: vec![],
         group_id: None,
+        legacy_ssh: crate::hosts::LegacySshAlgorithms::default(),
         source: None,
     }
 }
