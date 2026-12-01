@@ -9,7 +9,14 @@
 .nbd-band {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
+}
+
+/* The one always-visible action on the ready pane: a real button, so it is
+   keyboard reachable and never hover-only. */
+.nbd-refresh {
+  margin-top: var(--space-1);
 }
 
 .nbd-identity {

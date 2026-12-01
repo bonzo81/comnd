@@ -43,6 +43,8 @@ import {
   clearSidePanelNetboxHost,
   closeSidePanel,
   getSidePanelState,
+  refreshSidePanelNetbox,
+  releaseSidePanelNetboxSession,
   retrySidePanelNetbox,
   setSidePanelDockedWidth,
   setSidePanelError,
@@ -760,6 +762,7 @@ export class TerminalView {
       add: () => this.openReplaySaveDialog(),
       runExample: (command) => this.runExampleCommand(command),
       retryNetbox: () => retrySidePanelNetbox(),
+      refreshNetbox: () => refreshSidePanelNetbox(),
       connect: (hostId) => this.onConnectHostCb(hostId),
       // The main window owns tabs and external navigation; routing these as
       // actions keeps the docked and undocked homes on one path.
@@ -1335,7 +1338,9 @@ export class TerminalView {
       btn?.setAttribute("aria-selected", String(state.mode === mode));
     }
     const netboxTab = this.$<HTMLButtonElement>(".sb-toggle-netbox");
-    if (netboxTab) netboxTab.hidden = state.netboxHostId === null;
+    if (netboxTab) {
+      netboxTab.hidden = state.netboxHostId === null && state.mode !== "netbox";
+    }
 
     if (!docked) {
       this.renderedPanelSnapshot = null;
@@ -1626,7 +1631,11 @@ export class TerminalView {
   private publishNetboxHost(): void {
     if (!this.panelActive) return;
     const host = this.host;
-    setSidePanelNetboxHost(host && isNetboxHost(host) ? host.id : null, this);
+    setSidePanelNetboxHost(
+      host && isNetboxHost(host) ? host.id : null,
+      this,
+      host?.display_name ?? null,
+    );
   }
 
   private esc(s: string): string {
@@ -1931,7 +1940,9 @@ export class TerminalView {
     this.panelUnsubscribe = null;
     this.panelHandlers = null;
     this.renderedPanelSnapshot = null;
-    if (this.panelActive) clearSidePanelNetboxHost(this);
+    // The session is ending, so its held NetBox summaries go with it; if this
+    // view was the pane's subject, the page falls back to its empty state.
+    releaseSidePanelNetboxSession(this);
     this.panelActive = false;
     this.platformIndex = null;
     document.body.classList.remove("tv-resizing");

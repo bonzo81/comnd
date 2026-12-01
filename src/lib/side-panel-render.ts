@@ -31,6 +31,8 @@ export interface SidePanelHandlers {
   runExample: (command: string) => void;
   /** Fetch the NetBox summary again after a failed load. */
   retryNetbox: () => void;
+  /** Force one fresh fetch of the device whose summary is on screen. */
+  refreshNetbox: () => void;
   /** Open a session to a cabled peer that matches a Comnd host. */
   connect: (hostId: string) => void;
   /** Bring an already-live session to the front instead of connecting again. */
@@ -79,6 +81,7 @@ export function renderSidePanel(
   if (snapshot.kind === "netbox") {
     root.innerHTML = netboxMarkup(snapshot);
     root.querySelector(".nbd-retry")?.addEventListener("click", () => handlers.retryNetbox());
+    root.querySelector(".nbd-refresh")?.addEventListener("click", () => handlers.refreshNetbox());
     root.querySelectorAll<HTMLButtonElement>(".nbd-connect").forEach((button) => {
       button.addEventListener("click", () => {
         const hostId = button.dataset.hostId;
@@ -118,6 +121,17 @@ type NetboxSnapshot = Extract<SidePanelSnapshot, { kind: "netbox" }>;
  * never sits below stale device facts.
  */
 function netboxMarkup(snapshot: NetboxSnapshot): string {
+  if (snapshot.phase === "empty") {
+    const text = snapshot.hostName
+      ? `NetBox details are not available for ${snapshot.hostName}.`
+      : "No active session. Open a session to see NetBox device details.";
+    return `
+      <div class="nbd nbd-empty">
+        <p class="sb-placeholder">${escHtml(text)}</p>
+      </div>
+    `;
+  }
+
   if (snapshot.phase === "loading") {
     return `
       <div class="nbd nbd-loading" role="status" aria-live="polite">
@@ -163,6 +177,7 @@ function netboxMarkup(snapshot: NetboxSnapshot): string {
             : ""}
         </div>
         ${tagMarkup(summary.tags)}
+        <button type="button" class="btn-secondary btn-small nbd-refresh" aria-label="Refresh NetBox device details">Refresh</button>
       </div>
       ${facts.length > 0 ? `<dl class="nbd-facts">${facts.join("")}</dl>` : ""}
       <section class="nbd-section" aria-label="Interfaces">

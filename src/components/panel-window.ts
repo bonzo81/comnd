@@ -67,6 +67,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
     add: () => bridge.send({ type: "add" }),
     runExample: (command: string) => bridge.send({ type: "run", command }),
     retryNetbox: () => bridge.send({ type: "retry-netbox" }),
+    refreshNetbox: () => bridge.send({ type: "refresh-netbox" }),
     connect: (hostId: string) => bridge.send({ type: "connect", hostId }),
     switchSession: (sessionId: number) => bridge.send({ type: "switch", sessionId }),
     openLink: (url: string) => bridge.send({ type: "open-url", url }),
@@ -83,7 +84,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
       tab.classList.toggle("active", state.mode === mode);
       tab.setAttribute("aria-selected", String(state.mode === mode));
     }
-    netboxTab.hidden = state.netboxHostId === null;
+    netboxTab.hidden = state.netboxHostId === null && state.mode !== "netbox";
     if (state.snapshot === renderedSnapshot) return;
     renderedSnapshot = state.snapshot;
     renderSidePanel(content, state.snapshot, handlers);
