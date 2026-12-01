@@ -206,8 +206,9 @@
 .session-menu {
   position: fixed;
   z-index: 200;
+  /* Hug the rows: an empty gutter after a short device name reads as a
+     broken layout, so there is no artificial minimum width. */
   width: max-content;
-  min-width: 220px;
   max-width: min(340px, calc(100vw - var(--space-2)));
   max-height: calc(100vh - var(--space-2));
   overflow-y: auto;
@@ -305,8 +306,9 @@
   position: fixed;
   z-index: 1;
   display: block;
+  /* Hugs its rows: a submenu of short device names should not carry a box
+     wider than its content needs. */
   width: max-content;
-  min-width: 220px;
   max-width: min(340px, calc(100vw - var(--space-2)));
   max-height: calc(100vh - var(--space-2));
   overflow-y: auto;
