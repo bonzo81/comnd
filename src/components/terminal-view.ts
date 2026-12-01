@@ -1025,6 +1025,11 @@ export class TerminalView {
         const reason = e.reason;
         const isConnectionLost = reason === "connection_lost";
 
+        // The SSH transport behind this view ended, so the NetBox summaries it
+        // fetched go with it: the view stays for Reconnect, but a republish
+        // fetches rather than reusing the dropped connection's data.
+        if (wasConnected && this.host) releaseSidePanelNetboxSession(this);
+
         if (wasConnected && this.host && isConnectionLost) {
           // Unexpected network drop — show reconnect banner in the terminal
           this.showDisconnectBanner(reason);

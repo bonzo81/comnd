@@ -509,6 +509,45 @@ describe("NetBox side-panel tab", () => {
     expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(2);
   });
 
+  it("drops the subject id when the session ends on another page", async () => {
+    const { h, owner } = await selectNetbox();
+    setSidePanelMode("kb");
+    expect(getSidePanelState().netboxHostId).toBe("netbox:201");
+
+    // The subject view's SSH session ends while Knowledge Base is selected:
+    // the tab has nothing left to show, so it goes away with the subject.
+    releaseSidePanelNetboxSession(owner);
+    expect(getSidePanelState().mode).toBe("kb");
+    expect(getSidePanelState().netboxHostId).toBeNull();
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "placeholder" });
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(1);
+  });
+
+  it("fetches again when the same view republishes after its session ended", async () => {
+    const h = createHarness();
+    h.ipc.mockImpl("netbox_get_device_summary", () => summary());
+    const owner = {};
+
+    openSidePanel();
+    setSidePanelNetboxHost("netbox:201", owner, "tab-device");
+    setSidePanelMode("netbox");
+    await waitForReady();
+
+    // The SSH connection dropped, then the same view reconnected to the same
+    // host: the old connection's entry is gone, so the republish fetches.
+    releaseSidePanelNetboxSession(owner);
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "netbox",
+      phase: "empty",
+      hostName: null,
+    });
+
+    setSidePanelNetboxHost("netbox:201", owner, "tab-device");
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "loading" });
+    expect((await waitForReady()).name).toBe("tab-device");
+    expect(h.ipc.calls("netbox_get_device_summary")).toHaveLength(2);
+  });
+
   it("keeps the NetBox tab live across a NetBox-to-NetBox hand-off", async () => {
     const h = createHarness();
     h.ipc.mockImpl("netbox_get_device_summary", (args) =>

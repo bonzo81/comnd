@@ -15,8 +15,9 @@ Spec: bonzo81/comnd#177, artifact `spec-netbox-device-tab`
 > behaviour; each is marked inline. The panel now keeps the user's selected page across a
 > session change, shows an empty NetBox pane naming a non-NetBox host, and holds each
 > device's raw summary per terminal-view session (frontend only) until the ready pane's
-> Refresh forces a new fetch or that session ends. The Rust command is still uncached and
-> still the only fetch path.
+> Refresh forces a new fetch or that session ends; a dropped SSH connection also ends that
+> session's entries, so a Reconnect fetches rather than reusing the previous connection's
+> data. The Rust command is still uncached and still the only fetch path.
 
 ## Background
 

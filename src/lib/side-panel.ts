@@ -676,10 +676,11 @@ export function clearSidePanelNetboxHost(owner: object): void {
 }
 
 /**
- * The session behind `owner` ended: its held summaries go with it. If that
- * view was the pane's subject, NetBox stays the selected page and shows the
- * empty "no active session" pane; another live tab republishes its own subject
- * when the app activates it.
+ * The session behind `owner` ended, so its held summaries go with it. If that
+ * view was the pane's subject, the NetBox page is emptied: it stays selected
+ * with the "no active session" pane, and its host id is cleared too, so the tab
+ * cannot outlive the subject when another page is showing. A reconnect
+ * republishes this host and therefore fetches again.
  */
 export function releaseSidePanelNetboxSession(owner: object): void {
   netboxCache.delete(owner);
@@ -688,7 +689,10 @@ export function releaseSidePanelNetboxSession(owner: object): void {
   publishedSubjectOwner = null;
   publishedSubjectHostName = null;
   invalidateNetboxFetch();
-  if (state.mode !== "netbox") return;
+  if (state.mode !== "netbox") {
+    setState({ netboxHostId: null });
+    return;
+  }
   setState({
     netboxHostId: null,
     snapshot: { kind: "netbox", phase: "empty", hostName: null },
