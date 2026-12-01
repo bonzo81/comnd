@@ -15,6 +15,11 @@ import { log, LogTag } from "../lib/logger";
 
 type Mode = "hosts" | "commands";
 
+/** Placeholder at rest. The Tab hint is only accurate while the result list
+ *  is closed — with results open Tab moves the highlight instead. */
+const PLACEHOLDER_IDLE = "Search hosts & commands (Tab to switch)";
+const PLACEHOLDER_RESULTS_OPEN = "Search hosts & commands";
+
 interface CommandHit {
   platform: string;
   cmd: Command;
@@ -66,7 +71,7 @@ export class GlobalSearch {
     this.input = document.createElement("input");
     this.input.type = "text";
     this.input.className = "title-bar-search-input";
-    this.input.placeholder = "Search hosts…";
+    this.input.placeholder = PLACEHOLDER_IDLE;
     this.input.setAttribute("role", "combobox");
     this.input.setAttribute("aria-expanded", "false");
     this.input.setAttribute("aria-label", "Global search");
@@ -130,7 +135,6 @@ export class GlobalSearch {
     this.toggle.querySelectorAll<HTMLElement>(".title-bar-search-seg").forEach((el) => {
       el.classList.toggle("active", el.getAttribute("aria-label") === (mode === "hosts" ? "Search hosts" : "Search commands"));
     });
-    this.input.placeholder = mode === "hosts" ? "Search hosts…" : "Search commands…";
     this.input.value = "";
     this.rows = [];
     this.selectedIdx = 0;
@@ -224,6 +228,7 @@ export class GlobalSearch {
 
   private renderResults() {
     this.open = true;
+    this.updatePlaceholder();
     this.results.classList.remove("hidden");
     this.positionResults();
     this.input.setAttribute("aria-expanded", "true");
@@ -285,8 +290,13 @@ export class GlobalSearch {
 
   private closeResults() {
     this.open = false;
+    this.updatePlaceholder();
     this.results.classList.add("hidden");
     this.input.setAttribute("aria-expanded", "false");
+  }
+
+  private updatePlaceholder() {
+    this.input.placeholder = this.open ? PLACEHOLDER_RESULTS_OPEN : PLACEHOLDER_IDLE;
   }
 
   private scheduleHide() {
