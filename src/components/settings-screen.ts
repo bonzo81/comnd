@@ -61,15 +61,17 @@ import {
 
 /** Icon-nav entries — one per settings page, in rail order. The main nav
  *  panel's Settings sub-items (nav-panel.ts SETTINGS_ITEMS) use the same
- *  ids; the two stay in sync via setItem()/onItemChanged. */
-const SETTINGS_NAV: { id: string; label: string; icon: keyof typeof icons }[] = [
+ *  ids; the two stay in sync via setItem()/onItemChanged.
+ *  `beta` marks a page whose feature is still settling (LLM import, external
+ *  credential providers) — it renders a chip after the label. */
+const SETTINGS_NAV: { id: string; label: string; icon: keyof typeof icons; beta?: boolean }[] = [
   { id: "general", label: "General", icon: "sliders" },
   { id: "logging", label: "Logging", icon: "fileText" },
   { id: "theme", label: "Theme", icon: "paintbrush" },
   { id: "terminal", label: "Terminal", icon: "monitor" },
   { id: "reading-comfort", label: "Reading Comfort", icon: "type" },
-  { id: "llm", label: "LLM API / KB Import", icon: "bot" },
-  { id: "auth", label: "Auth Integrations", icon: "lock" },
+  { id: "llm", label: "LLM API / KB Import", icon: "bot", beta: true },
+  { id: "auth", label: "Auth Integrations", icon: "lock", beta: true },
   { id: "netbox", label: "NetBox", icon: "netbox" },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
 ];
@@ -278,6 +280,7 @@ export class SettingsScreen {
                       ${active ? 'aria-current="true" tabindex="0"' : 'tabindex="-1"'}>
                 ${icons[item.icon]}
                 <span class="settings-nav-label">${escHtml(item.label)}</span>
+                ${item.beta ? '<span class="settings-nav-beta">Beta</span>' : ""}
               </button>`;
           }).join("")}
           ${appVersion
