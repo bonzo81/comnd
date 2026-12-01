@@ -43,9 +43,10 @@ of use, and bounded to the thing it exists for.
 
 ## Options
 
-- **Always append the legacy names, with no setting.** Cost: every connection
-  can be silently downgraded when an attacker strips the modern algorithms, and
-  no user choice is expressed.
+- **Always append the legacy names, with no setting.** Cost: every host offers
+  legacy algorithms even where it has no use for them, and a peer that offers
+  no modern match can negotiate a weaker algorithm without an explicit per-host
+  choice.
 - **One global setting.** Cost: legacy devices are usually a small subset of the
   host list, so one switch weakens every host at once.
 - **One per-host switch covering all three lists (the issue's proposal).**
@@ -94,11 +95,14 @@ at the setting only when the host's opt-in is off.
   `hmac-sha1-96`, and host-key algorithms are not part of this decision; a
   device that insists on either still fails. That is unrecorded progress, not a
   silent gap.
-- Accepted risk: a network attacker who strips the modern algorithms can force
-  the legacy lists on any host where the user opted in. The exposure is bounded
-  by the opt-in being explicit, per host, and visible in the form's warning
-  text. `diffie-hellman-group1-sha1` is 1024-bit and materially weaker, which is
-  why it has its own toggle rather than riding with the other KEX names.
+- Accepted risk: a peer that offers only legacy algorithms, or that is malicious
+  or compromised, can negotiate one on any host where the user opted in. An
+  active attacker cannot strip a capable peer's modern names without breaking
+  the signed exchange hash, so this is not a silent downgrade of a capable
+  device. The blast radius is bounded by the opt-in being explicit, per host,
+  and by the form's warning text. `diffie-hellman-group1-sha1` is 1024-bit and
+  materially weaker, which is why it has its own toggle rather than riding with
+  the other KEX names.
 - Rules out: enabling legacy algorithms by default, offering them before the
   modern lists, and any global "legacy for every host" switch. Any of those
   supersedes this ADR.

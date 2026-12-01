@@ -642,13 +642,24 @@ pub(crate) fn client_config(legacy_ssh: LegacySshAlgorithms) -> client::Config {
 }
 
 /// Wrap a failed `client::connect`. Russh's text is kept verbatim; the hint is
-/// added only for a negotiation failure on a host that has not opted in.
+/// added only for the families the setting changes (KEX, MAC, cipher) on a host
+/// that has not opted in. Host-key and compression mismatches share
+/// `NoCommonAlgo` but cannot be fixed by these flags.
 pub(crate) fn connect_failure_message(
     addr: &str,
     error: &russh::Error,
     legacy_ssh: LegacySshAlgorithms,
 ) -> String {
-    if legacy_ssh.is_off() && matches!(error, russh::Error::NoCommonAlgo { .. }) {
+    let setting_can_help = matches!(
+        error,
+        russh::Error::NoCommonAlgo {
+            kind: russh::AlgorithmKind::Kex
+                | russh::AlgorithmKind::Mac
+                | russh::AlgorithmKind::Cipher,
+            ..
+        }
+    );
+    if legacy_ssh.is_off() && setting_can_help {
         format!(
             "Failed to connect to {}: {}. No common modern algorithm; if the device cannot be \
              upgraded, turn on Allow legacy SSH algorithms for this host.",
@@ -1466,6 +1477,35 @@ mod tests {
             connect_failure_message("host:22", &russh::Error::UnknownAlgo, Default::default());
         assert!(!message.contains("Allow legacy SSH algorithms"));
         assert!(message.starts_with("Failed to connect to host:22:"));
+    }
+
+    #[test]
+    fn test_connect_failure_message_hints_only_for_the_families_the_setting_changes() {
+        let no_common = |kind| russh::Error::NoCommonAlgo {
+            kind,
+            ours: vec!["ours".to_string()],
+            theirs: vec!["theirs".to_string()],
+        };
+
+        for kind in [
+            russh::AlgorithmKind::Kex,
+            russh::AlgorithmKind::Mac,
+            russh::AlgorithmKind::Cipher,
+        ] {
+            let message = connect_failure_message("host:22", &no_common(kind), Default::default());
+            assert!(
+                message.contains("turn on Allow legacy SSH algorithms"),
+                "missing hint for {message}"
+            );
+        }
+
+        for kind in [russh::AlgorithmKind::Key, russh::AlgorithmKind::Compression] {
+            let message = connect_failure_message("host:22", &no_common(kind), Default::default());
+            assert!(
+                !message.contains("Allow legacy SSH algorithms"),
+                "hint offered for a family the setting cannot change: {message}"
+            );
+        }
     }
 
     #[test]
