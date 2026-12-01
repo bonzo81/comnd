@@ -89,6 +89,24 @@
   overflow-wrap: break-word;
 }
 
+/* "Beta" chip on a rail item whose page ships unfinished. Pushed to the row's
+   trailing edge so it never crowds the label: the label wraps first, the chip
+   stays whole. Tokens carry the ink/tint pair per theme because the tint is
+   the chip's own background, not the page surface. */
+.settings-nav-beta {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 1px var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-badge-beta-tint);
+  color: var(--color-badge-beta);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--font-tracking-label);
+  line-height: var(--font-leading-title);
+  text-transform: uppercase;
+}
+
 /* Runtime version, pinned to the bottom of the rail: plain text, never a
    focus stop, so the roving tabindex still cycles only .settings-nav-item. */
 .settings-nav-version {

@@ -778,6 +778,20 @@ describe("SettingsScreen — version footer (#102)", () => {
     nav.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     expect(document.activeElement).toBe(buttons[0]);
   });
+
+  it("marks only the LLM and Auth pages as beta", async () => {
+    const { container } = await mountWithVersion("0.5.0");
+    const chipped = Array.from(container.querySelectorAll<HTMLElement>(".settings-nav-item"))
+      .filter((btn) => btn.querySelector(".settings-nav-beta") !== null)
+      .map((btn) => btn.dataset.itemId);
+
+    expect(chipped).toEqual(["llm", "auth"]);
+    // The chip is real text, so the row announces "LLM API / KB Import Beta" —
+    // the state is not carried by colour alone (docs/specs/accessibility.md).
+    const llm = container.querySelector<HTMLElement>('.settings-nav-item[data-item-id="llm"]')!;
+    expect(llm.querySelector(".settings-nav-label")?.textContent).toBe("LLM API / KB Import");
+    expect(llm.querySelector(".settings-nav-beta")?.textContent).toBe("Beta");
+  });
 });
 
 describe("SettingsScreen — setting prose in info tooltips", () => {
