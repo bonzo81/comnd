@@ -206,7 +206,12 @@
 .session-menu {
   position: fixed;
   z-index: 200;
+  width: max-content;
   min-width: 220px;
+  max-width: min(340px, calc(100vw - var(--space-2)));
+  max-height: calc(100vh - var(--space-2));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1) 0;
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
@@ -220,17 +225,20 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1-5) var(--space-3);
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
+  line-height: var(--font-leading-meta);
   cursor: pointer;
   user-select: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .session-menu-item:hover,
 .session-menu-trigger:hover,
 .session-menu-item:focus,
-.session-menu-trigger:focus {
+.session-menu-trigger:focus,
+.session-menu-trigger[aria-expanded="true"] {
   background: var(--color-surface-selected);
   outline: none;
 }
@@ -241,10 +249,18 @@
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
-/* The active session keeps the same text colour as every other row; only the
-   small marker sets it apart, so nothing looks pre-selected on open. */
-.session-menu-active-dot {
-  color: var(--color-accent);
+/* A reserved gutter on every row keeps the labels aligned; only the active
+   session fills it, so nothing looks pre-selected on open. */
+.session-menu-marker {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.session-menu-marker.active {
+  background: var(--color-accent);
 }
 
 .session-menu-label {
@@ -255,28 +271,46 @@
   white-space: nowrap;
 }
 
+/* Secondary, not tertiary: the count and a connecting state are information,
+   and tertiary text falls below AA contrast on the elevated surface. */
 .session-menu-state {
+  flex: 0 0 auto;
   margin-left: auto;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .session-menu-chevron {
-  margin-left: auto;
-  color: var(--color-text-tertiary);
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  margin-left: var(--space-1);
+  color: var(--color-text-secondary);
+  transition: color 0.12s ease, transform 0.12s ease;
 }
 
-.session-menu-group {
-  position: relative;
+.session-menu-trigger[aria-expanded="true"] .session-menu-chevron {
+  color: var(--color-accent);
+  transform: rotate(90deg);
 }
 
+/* Fixed to the viewport so the list's own scrolling cannot clip it; the
+   popup positions it beside the trigger row. */
 .session-menu-submenu {
-  position: absolute;
-  left: 100%;
-  top: 0;
+  position: fixed;
+  z-index: 1;
   display: block;
+  width: max-content;
   min-width: 220px;
+  max-width: min(340px, calc(100vw - var(--space-2)));
+  max-height: calc(100vh - var(--space-2));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1) 0;
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
@@ -287,6 +321,14 @@
 
 .session-menu-submenu[hidden] {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-menu-item,
+  .session-menu-trigger,
+  .session-menu-chevron {
+    transition: none;
+  }
 }
 
 /* ─── Inline SVG icon sizing (see src/lib/icons.ts) ─── */

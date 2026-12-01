@@ -171,13 +171,12 @@ function renderLeaf(session: SessionMenuLeaf): HTMLElement {
       + `${session.active ? " — active session" : ""}`,
   );
 
-  if (session.active) {
-    const marker = document.createElement("span");
-    marker.className = "session-menu-active-dot";
-    marker.setAttribute("aria-hidden", "true");
-    marker.textContent = "●";
-    row.appendChild(marker);
-  }
+  // Every row reserves the indicator gutter so labels line up; only the
+  // active session paints the dot.
+  const marker = document.createElement("span");
+  marker.className = "session-menu-marker" + (session.active ? " active" : "");
+  marker.setAttribute("aria-hidden", "true");
+  row.appendChild(marker);
 
   const label = document.createElement("span");
   label.className = "session-menu-label";
@@ -214,6 +213,11 @@ function renderGroup(group: SessionMenuGroup): HTMLElement {
     `${group.label} — ${group.sessions.length} sessions`
       + `${group.containsActive ? " — active session inside" : ""}`,
   );
+
+  const marker = document.createElement("span");
+  marker.className = "session-menu-marker";
+  marker.setAttribute("aria-hidden", "true");
+  trigger.appendChild(marker);
 
   const label = document.createElement("span");
   label.className = "session-menu-label";
@@ -344,15 +348,19 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     submenu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
 
-    // Flip the submenu to the trigger's left when it would cross the right
-    // edge. Position only — the stylesheet owns everything visual.
-    submenu.style.left = "";
-    submenu.style.right = "";
+    // Fixed to the viewport so a scrolling list never clips it. Sit just
+    // right of the trigger, flip left near the right edge, and clamp both
+    // axes. Position only — the stylesheet owns everything visual.
     const rect = trigger.getBoundingClientRect();
-    if (rect.right + submenu.offsetWidth > window.innerWidth - 4) {
-      submenu.style.left = "auto";
-      submenu.style.right = "100%";
-    }
+    const width = submenu.offsetWidth;
+    const height = submenu.offsetHeight;
+    const gap = 4;
+    let left = rect.right + gap;
+    if (left + width > window.innerWidth - gap) left = rect.left - width - gap;
+    left = Math.max(gap, Math.min(left, window.innerWidth - width - gap));
+    const top = Math.max(gap, Math.min(rect.top, window.innerHeight - height - gap));
+    submenu.style.left = `${left}px`;
+    submenu.style.top = `${top}px`;
 
     if (focusFirst) submenu.querySelector<HTMLElement>(".session-menu-item")?.focus();
   };
@@ -400,6 +408,14 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     if (!wrapper) return;
     const trigger = wrapper.querySelector<HTMLElement>(".session-menu-trigger");
     if (trigger && trigger.getAttribute("aria-expanded") !== "true") expand(trigger, false);
+  };
+
+  // A fixed submenu would drift away from its row if the list scrolled under
+  // it, so close any open submenu when the list moves.
+  const onScroll = (): void => {
+    for (const group of Array.from(menu.querySelectorAll<HTMLElement>(".session-menu-group"))) {
+      collapse(group.querySelector<HTMLElement>(".session-menu-trigger"));
+    }
   };
 
   const move = (delta: number): void => {
@@ -490,6 +506,7 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     document.removeEventListener("mousedown", onMouseDown, true);
     menu.removeEventListener("click", onClick);
     menu.removeEventListener("mouseover", onHover);
+    menu.removeEventListener("scroll", onScroll);
     menu.remove();
     if (restoreFocus && anchor.isConnected) anchor.focus();
     onClose();
@@ -497,6 +514,7 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
 
   menu.addEventListener("click", onClick);
   menu.addEventListener("mouseover", onHover);
+  menu.addEventListener("scroll", onScroll, { passive: true });
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("mousedown", onMouseDown, true);
 
