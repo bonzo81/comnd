@@ -194,4 +194,56 @@ describe("dropped connection", () => {
     ch.dispose();
     teardown();
   });
+
+  it("does not reuse a summary fetched while disconnected for the new connection", async () => {
+    let fetches = 0;
+    __configureSidePanel({
+      loadNetbox: async () => {
+        fetches += 1;
+        return netboxSummary();
+      },
+    });
+    const netboxHost = hostFixture({
+      id: "netbox:201",
+      display_name: "edge-01",
+      source: "netbox",
+    });
+    const { view, root, teardown } = makeView();
+
+    view.setPanelActive(true);
+    await view.connect(netboxHost);
+    const ch = channelOf(view);
+    await emitTauri("ssh-connected", { reason: "ok", session_id: ch.sessionId });
+    await tick();
+    openSidePanel();
+    setSidePanelMode("netbox");
+    await vi.waitFor(() =>
+      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
+    );
+    expect(fetches).toBe(1);
+
+    await emitTauri("ssh-disconnected", { reason: "connection_lost", session_id: ch.sessionId });
+    await tick();
+
+    // The user visits another tab and comes back before reconnecting. The
+    // retained view republishes its host, so the page loads again while no SSH
+    // session is live.
+    view.setPanelActive(false);
+    view.setPanelActive(true);
+    await vi.waitFor(() =>
+      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
+    );
+    expect(fetches).toBe(2);
+
+    // Reconnect must not treat that summary as belonging to the new session:
+    // the connection boundary drops it and the republish fetches once more.
+    root.querySelector<HTMLButtonElement>(".tv-banner-reconnect")!.click();
+    await vi.waitFor(() => expect(fetches).toBe(3));
+    await vi.waitFor(() =>
+      expect(getSidePanelState().snapshot).toMatchObject({ kind: "netbox", phase: "ready" }),
+    );
+
+    ch.dispose();
+    teardown();
+  });
 });

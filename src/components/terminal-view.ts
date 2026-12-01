@@ -817,6 +817,11 @@ export class TerminalView {
     }
 
     this.host = host;
+    // A connect (or Reconnect) is a new SSH session: nothing the previous one
+    // fetched may be reused, including a summary fetched while this view was
+    // disconnected. Publishing below then republishes the subject and fetches
+    // when the panel is open on NetBox.
+    releaseSidePanelNetboxSession(this);
     // The app-wide panel follows the active tab (ADR-013); publish this host so
     // the NetBox tab appears only for a NetBox-sourced device.
     this.publishNetboxHost();
