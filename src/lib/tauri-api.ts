@@ -29,8 +29,18 @@ export interface Host {
   sort_order: number;
   tags: string[];
   group_id: string | null;
+  /** Per-host opt-in for legacy SSH algorithms (issue #255, ADR 026). */
+  legacy_ssh: LegacySshAlgorithms;
   /** Host source integration that materialized this host ("netbox"), null for user hosts. */
   source?: string | null;
+}
+
+/** Legacy SSH algorithm families offered after russh's modern defaults. */
+export interface LegacySshAlgorithms {
+  kex: boolean;
+  group1: boolean;
+  mac: boolean;
+  cipher: boolean;
 }
 
 export interface HostGroup {
@@ -722,6 +732,8 @@ export interface DeviceOverlay {
   credential: CredentialSource | null;
   last_connected: string | null;
   notes: string | null;
+  /** Per-device opt-in for legacy SSH algorithms (issue #255, ADR 026). */
+  legacy_ssh: LegacySshAlgorithms;
 }
 
 export interface NetBoxDeviceEntry {

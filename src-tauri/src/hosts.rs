@@ -16,6 +16,26 @@ use crate::{credentials, netbox};
 
 // ─── Host Types ──────────────────────────────────────────────────────
 
+/// Per-host opt-in for SSH algorithms russh's safe defaults exclude
+/// (issue #255, ADR 026). All four false is the setting's off state and
+/// reproduces `Preferred::DEFAULT` exactly.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LegacySshAlgorithms {
+    pub kex: bool,
+    /// `diffie-hellman-group1-sha1` on its own: 1024-bit DH is materially
+    /// weaker than the other SHA-1 KEX names.
+    pub group1: bool,
+    pub mac: bool,
+    pub cipher: bool,
+}
+
+impl LegacySshAlgorithms {
+    pub fn is_off(&self) -> bool {
+        !(self.kex || self.group1 || self.mac || self.cipher)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Host {
     #[serde(default)]
@@ -49,6 +69,10 @@ pub struct Host {
     pub tags: Vec<String>,
     #[serde(default)]
     pub group_id: Option<String>,
+    /// Legacy SSH algorithm opt-in (issue #255). Off unless the user turns
+    /// on a family on this host's form.
+    #[serde(default)]
+    pub legacy_ssh: LegacySshAlgorithms,
     /// Host source integration that materialized this host (e.g. "netbox").
     /// `None` = user-created. NetBox hosts are guarded against save/delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -710,6 +734,40 @@ mod tests {
         // Reload roundtrip keeps the variant
         let reloaded: Host = serde_json::from_str(&json).unwrap();
         assert_eq!(reloaded.credential, Some(CredentialSource::Password));
+    }
+
+    #[test]
+    fn test_legacy_ssh_flags_round_trip() {
+        let mut host = mk_host("R1", "10.0.0.1");
+        host.legacy_ssh = LegacySshAlgorithms {
+            kex: true,
+            group1: false,
+            mac: true,
+            cipher: true,
+        };
+        let json = serde_json::to_string(&host).unwrap();
+        assert!(
+            json.contains("\"legacy_ssh\""),
+            "flags must serialize: {json}"
+        );
+
+        let reloaded: Host = serde_json::from_str(&json).unwrap();
+        assert_eq!(reloaded.legacy_ssh, host.legacy_ssh);
+        assert!(!reloaded.legacy_ssh.is_off());
+    }
+
+    #[test]
+    fn test_legacy_host_json_defaults_legacy_ssh_off() {
+        let json = r#"{"id":"h1","display_name":"R1","hostname":"10.0.0.1","port":22,"username":"admin","platform":"cisco-iosxe"}"#;
+        let host: Host = serde_json::from_str(json).unwrap();
+        assert_eq!(host.legacy_ssh, LegacySshAlgorithms::default());
+        assert!(host.legacy_ssh.is_off());
+
+        // A partial object (what the frontend sends before it knows the field)
+        // keeps the same default.
+        let partial: LegacySshAlgorithms = serde_json::from_str(r#"{"kex":true}"#).unwrap();
+        assert!(partial.kex);
+        assert!(!partial.group1 && !partial.mac && !partial.cipher);
     }
 
     #[test]

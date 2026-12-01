@@ -54,6 +54,7 @@ const overlay = {
   credential: null,
   last_connected: null,
   notes: null,
+  legacy_ssh: { kex: false, group1: false, mac: false, cipher: false },
 };
 
 const cases: WrapperCase[] = [

@@ -512,6 +512,11 @@ mod tests {
             credential: Some(CredentialSource::Password),
             last_connected: Some("2026-08-27T10:00:00Z".into()),
             notes: Some("core router".into()),
+            legacy_ssh: crate::hosts::LegacySshAlgorithms {
+                kex: true,
+                mac: true,
+                ..Default::default()
+            },
         };
         store.set_overlay(2, overlay.clone()).unwrap();
 

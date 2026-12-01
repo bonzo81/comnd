@@ -166,6 +166,10 @@ pub struct DeviceOverlay {
     pub last_connected: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Legacy SSH algorithm opt-in (issue #255). Off unless the user turns on
+    /// a family in Configure.
+    #[serde(default)]
+    pub legacy_ssh: crate::hosts::LegacySshAlgorithms,
 }
 
 /// One cached device. `enabled` and `overlay` are the only user-owned
@@ -355,6 +359,7 @@ pub struct ConnectParams {
     pub username: String,
     pub credential: Option<CredentialSource>,
     pub secret_key: String,
+    pub legacy_ssh: crate::hosts::LegacySshAlgorithms,
 }
 
 /// Resolve connection parameters for a NetBox-sourced device from its overlay
@@ -400,6 +405,7 @@ pub fn resolve_connect_params(
         username,
         credential,
         secret_key,
+        legacy_ssh: device.overlay.legacy_ssh,
     })
 }
 
@@ -606,6 +612,7 @@ pub fn materialize_host(device: &NetBoxDeviceEntry, cfg: &NetBoxConfig) -> crate
         sort_order: device.netbox_id as u32,
         tags: device.tags.clone(),
         group_id: Some(group_id_for(device)),
+        legacy_ssh: device.overlay.legacy_ssh,
         source: Some("netbox".to_string()),
     }
 }
@@ -929,11 +936,17 @@ mod tests {
         d.overlay.credential = Some(CredentialSource::SshKey {
             key_path: "/k".into(),
         });
+        d.overlay.legacy_ssh = crate::hosts::LegacySshAlgorithms {
+            kex: true,
+            mac: true,
+            ..Default::default()
+        };
         let cfg = cfg_with(Some("default-user"), 2222, Some(CredentialSource::Password));
 
         let p = resolve_connect_params(&d, &cfg).unwrap();
         assert_eq!(p.username, "overlay-user");
         assert_eq!(p.port, 2200);
+        assert_eq!(p.legacy_ssh, d.overlay.legacy_ssh);
         assert_eq!(
             p.credential,
             Some(CredentialSource::SshKey {
@@ -953,8 +966,25 @@ mod tests {
         assert_eq!(p.username, "default-user");
         assert_eq!(p.port, 2222);
         assert_eq!(p.credential, Some(CredentialSource::Password));
+        assert!(p.legacy_ssh.is_off());
         // No overlay credential → shared source-default secret key.
         assert_eq!(p.secret_key, DEFAULT_PW_KEY.to_string());
+    }
+
+    #[test]
+    fn test_device_overlay_defaults_legacy_ssh_off() {
+        // Cached JSON written before issue #255 has no `legacy_ssh` key.
+        let overlay: DeviceOverlay = serde_json::from_str(
+            r#"{"username":null,"port":null,"credential":null,"last_connected":null,"notes":null}"#,
+        )
+        .unwrap();
+        assert!(overlay.legacy_ssh.is_off());
+
+        // A partial object keeps per-field defaults.
+        let overlay: DeviceOverlay =
+            serde_json::from_str(r#"{"legacy_ssh":{"group1":true}}"#).unwrap();
+        assert!(overlay.legacy_ssh.group1);
+        assert!(!overlay.legacy_ssh.kex && !overlay.legacy_ssh.mac && !overlay.legacy_ssh.cipher);
     }
 
     #[test]
@@ -1178,10 +1208,17 @@ mod tests {
             credential: Some(CredentialSource::Agent { identity: None }),
             last_connected: Some("2026-08-27T10:00:00Z".into()),
             notes: Some("core".into()),
+            legacy_ssh: crate::hosts::LegacySshAlgorithms {
+                kex: true,
+                group1: true,
+                mac: true,
+                cipher: false,
+            },
         };
         let h = materialize_host(&device, &cfg);
         assert_eq!(h.username, "netadmin");
         assert_eq!(h.port, 2022);
+        assert_eq!(h.legacy_ssh, device.overlay.legacy_ssh);
         assert_eq!(
             h.credential,
             Some(CredentialSource::Agent { identity: None })

@@ -24,6 +24,7 @@ import { collectCredential, renderCredentialFieldset, updateCredentialVisibility
 import { platformBadge, platformColorClass } from "../lib/platforms";
 import { openModal, ModalHandle } from "../lib/modal";
 import { icons } from "../lib/icons";
+import { renderLegacySshFieldset, wireLegacySshFieldset, readLegacySshFieldset } from "../lib/legacy-ssh";
 
 export class NetBoxConfigureDialog {
   private modal: ModalHandle | null = null;
@@ -119,6 +120,7 @@ export class NetBoxConfigureDialog {
           <span>Notes</span>
           <textarea class="form-input" name="notes" rows="3" placeholder="Optional notes">${escHtml(o.notes ?? "")}</textarea>
         </label>
+        ${renderLegacySshFieldset({ idPrefix: "nb-cfg", value: o.legacy_ssh })}
         <div class="form-actions">
           <button type="button" class="btn-text" id="nb-cfg-cancel">Cancel</button>
           <button type="submit" class="btn-primary">Save</button>
@@ -152,6 +154,7 @@ export class NetBoxConfigureDialog {
       });
     });
     panel.querySelector<HTMLButtonElement>("#nb-cfg-cancel")?.addEventListener("click", () => this.close());
+    wireLegacySshFieldset(panel, "nb-cfg");
     panel.querySelectorAll<HTMLInputElement>('input[name="auth_type"]').forEach((radio) => {
       radio.addEventListener("change", () => this.updateAuthVisibility());
     });
@@ -226,6 +229,7 @@ export class NetBoxConfigureDialog {
       credential,
       last_connected: this.device.overlay.last_connected,
       notes,
+      legacy_ssh: readLegacySshFieldset(this.modal.panel, "nb-cfg"),
     };
 
     try {

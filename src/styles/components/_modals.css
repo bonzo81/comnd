@@ -175,6 +175,61 @@ select.form-input {
   padding: 0 var(--space-1);
 }
 
+/* Legacy SSH algorithm opt-in (issue #255, ADR 026). The master switch mirrors
+   the four stored flags — no fifth boolean is stored. */
+.legacy-ssh-group {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.legacy-ssh-legend {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  padding: 0 var(--space-1);
+}
+
+.host-form .legacy-ssh-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  cursor: pointer;
+}
+
+.host-form .legacy-ssh-row .settings-switch {
+  margin-top: var(--space-0-5);
+}
+
+.host-form .legacy-ssh-row .legacy-ssh-label {
+  display: block;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+}
+
+.host-form .legacy-ssh-row .legacy-ssh-detail {
+  display: block;
+  margin-top: var(--space-0-5);
+  color: var(--color-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.legacy-ssh-hint {
+  margin-bottom: var(--space-2);
+}
+
+.legacy-ssh-subs {
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--color-border);
+}
+
+.legacy-ssh-subs.is-disabled {
+  opacity: 0.6;
+}
+
 .radio-label {
   display: inline-flex !important;
   align-items: center;

@@ -10,11 +10,12 @@ use std::sync::Arc;
 use base64::Engine as _;
 use russh::client::{DisconnectReason, KeyboardInteractiveAuthResponse};
 use russh::keys::{PublicKey, PublicKeyOrCertificate};
-use russh::{client, ChannelId, Disconnect};
+use russh::{cipher, client, kex, mac, ChannelId, Disconnect, Preferred};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
 use crate::credentials::{self, ResolvedCredentials};
+use crate::hosts::LegacySshAlgorithms;
 use crate::netbox;
 use crate::state::AppState;
 
@@ -594,6 +595,70 @@ where
     }
 }
 
+/// Build the offered algorithm lists. All-off returns `Preferred::DEFAULT`
+/// untouched, so the offered lists stay exactly today's. An enabled family is
+/// appended after the modern names and never replaces or reorders them, which
+/// keeps a capable device on a modern algorithm (ADR 026).
+pub(crate) fn preferred_for(legacy_ssh: LegacySshAlgorithms) -> Preferred {
+    let mut preferred = Preferred::DEFAULT;
+    if legacy_ssh.is_off() {
+        return preferred;
+    }
+    if legacy_ssh.kex {
+        let mut kex_list = preferred.kex.to_vec();
+        kex_list.push(kex::DH_GEX_SHA1);
+        kex_list.push(kex::DH_G14_SHA1);
+        preferred.kex = std::borrow::Cow::Owned(kex_list);
+    }
+    if legacy_ssh.group1 {
+        let mut kex_list = preferred.kex.to_vec();
+        kex_list.push(kex::DH_G1_SHA1);
+        preferred.kex = std::borrow::Cow::Owned(kex_list);
+    }
+    if legacy_ssh.mac {
+        let mut macs = preferred.mac.to_vec();
+        macs.push(mac::HMAC_SHA1);
+        macs.push(mac::HMAC_SHA1_ETM);
+        preferred.mac = std::borrow::Cow::Owned(macs);
+    }
+    if legacy_ssh.cipher {
+        let mut ciphers = preferred.cipher.to_vec();
+        ciphers.push(cipher::TRIPLE_DES_CBC);
+        ciphers.push(cipher::AES_128_CBC);
+        ciphers.push(cipher::AES_192_CBC);
+        ciphers.push(cipher::AES_256_CBC);
+        preferred.cipher = std::borrow::Cow::Owned(ciphers);
+    }
+    preferred
+}
+
+pub(crate) fn client_config(legacy_ssh: LegacySshAlgorithms) -> client::Config {
+    client::Config {
+        keepalive_interval: Some(std::time::Duration::from_secs(15)),
+        keepalive_max: 3,
+        preferred: preferred_for(legacy_ssh),
+        ..Default::default()
+    }
+}
+
+/// Wrap a failed `client::connect`. Russh's text is kept verbatim; the hint is
+/// added only for a negotiation failure on a host that has not opted in.
+pub(crate) fn connect_failure_message(
+    addr: &str,
+    error: &russh::Error,
+    legacy_ssh: LegacySshAlgorithms,
+) -> String {
+    if legacy_ssh.is_off() && matches!(error, russh::Error::NoCommonAlgo { .. }) {
+        format!(
+            "Failed to connect to {}: {}. No common modern algorithm; if the device cannot be \
+             upgraded, turn on Allow legacy SSH algorithms for this host.",
+            addr, error
+        )
+    } else {
+        format!("Failed to connect to {}: {}", addr, error)
+    }
+}
+
 impl SshSession {
     // The signature mirrors everything `ssh_connect` resolves for a connection
     // and every test fixture needs to drive it; grouping the parameters would
@@ -609,6 +674,7 @@ impl SshSession {
         password: Option<&str>,
         key_path: Option<&str>,
         agent: crate::hosts::AgentAuth,
+        legacy_ssh: LegacySshAlgorithms,
         cols: u32,
         rows: u32,
         session_id: u64,
@@ -632,11 +698,7 @@ impl SshSession {
         );
 
         // Build russh config
-        let config = Arc::new(client::Config {
-            keepalive_interval: Some(std::time::Duration::from_secs(15)),
-            keepalive_max: 3,
-            ..Default::default()
-        });
+        let config = Arc::new(client_config(legacy_ssh));
 
         let host_key = format!("{}:{}", hostname, port);
 
@@ -665,7 +727,7 @@ impl SshSession {
         )
         .await
         .map_err(|_| format!("Connection timed out after 10s to {}", addr))?
-        .map_err(|e| format!("Failed to connect to {}: {}", addr, e))?;
+        .map_err(|e| connect_failure_message(&addr, &e, legacy_ssh))?;
 
         log::info!("SSH TCP connected to {}", addr);
 
@@ -1286,6 +1348,127 @@ mod tests {
     }
 
     #[test]
+    fn test_legacy_off_reproduces_default_lists() {
+        let preferred = preferred_for(LegacySshAlgorithms::default());
+        assert_eq!(preferred.kex.as_ref(), Preferred::DEFAULT.kex.as_ref());
+        assert_eq!(preferred.mac.as_ref(), Preferred::DEFAULT.mac.as_ref());
+        assert_eq!(
+            preferred.cipher.as_ref(),
+            Preferred::DEFAULT.cipher.as_ref()
+        );
+        assert_eq!(preferred.key.as_ref(), Preferred::DEFAULT.key.as_ref());
+        assert_eq!(
+            preferred.compression.as_ref(),
+            Preferred::DEFAULT.compression.as_ref()
+        );
+    }
+
+    #[test]
+    fn test_legacy_kex_appends_only_its_names_after_the_modern_list() {
+        let base = Preferred::DEFAULT.kex.to_vec();
+        let preferred = preferred_for(LegacySshAlgorithms {
+            kex: true,
+            ..Default::default()
+        });
+        assert_eq!(&preferred.kex[..base.len()], &base[..]);
+        assert_eq!(
+            &preferred.kex[base.len()..],
+            &[kex::DH_GEX_SHA1, kex::DH_G14_SHA1]
+        );
+        assert!(!preferred.kex.contains(&kex::DH_G1_SHA1));
+        assert_eq!(preferred.mac.as_ref(), Preferred::DEFAULT.mac.as_ref());
+        assert_eq!(
+            preferred.cipher.as_ref(),
+            Preferred::DEFAULT.cipher.as_ref()
+        );
+    }
+
+    #[test]
+    fn test_legacy_group1_is_offered_only_by_its_own_toggle() {
+        let base = Preferred::DEFAULT.kex.to_vec();
+        let preferred = preferred_for(LegacySshAlgorithms {
+            group1: true,
+            ..Default::default()
+        });
+        assert_eq!(&preferred.kex[..base.len()], &base[..]);
+        assert_eq!(&preferred.kex[base.len()..], &[kex::DH_G1_SHA1]);
+        assert!(!preferred.kex.contains(&kex::DH_G14_SHA1));
+    }
+
+    #[test]
+    fn test_legacy_mac_appends_only_its_names_after_the_modern_list() {
+        let base = Preferred::DEFAULT.mac.to_vec();
+        let preferred = preferred_for(LegacySshAlgorithms {
+            mac: true,
+            ..Default::default()
+        });
+        assert_eq!(&preferred.mac[..base.len()], &base[..]);
+        assert_eq!(
+            &preferred.mac[base.len()..],
+            &[mac::HMAC_SHA1, mac::HMAC_SHA1_ETM]
+        );
+        assert_eq!(preferred.kex.as_ref(), Preferred::DEFAULT.kex.as_ref());
+    }
+
+    #[test]
+    fn test_legacy_cipher_appends_only_its_names_after_the_modern_list() {
+        let base = Preferred::DEFAULT.cipher.to_vec();
+        let preferred = preferred_for(LegacySshAlgorithms {
+            cipher: true,
+            ..Default::default()
+        });
+        assert_eq!(&preferred.cipher[..base.len()], &base[..]);
+        assert_eq!(
+            &preferred.cipher[base.len()..],
+            &[
+                cipher::TRIPLE_DES_CBC,
+                cipher::AES_128_CBC,
+                cipher::AES_192_CBC,
+                cipher::AES_256_CBC,
+            ]
+        );
+        assert_eq!(preferred.mac.as_ref(), Preferred::DEFAULT.mac.as_ref());
+    }
+
+    #[test]
+    fn test_legacy_toggles_compose() {
+        let preferred = preferred_for(LegacySshAlgorithms {
+            kex: true,
+            group1: true,
+            mac: true,
+            cipher: true,
+        });
+        let kex_names = preferred.kex.to_vec();
+        assert_eq!(
+            &kex_names[kex_names.len() - 3..],
+            &[kex::DH_GEX_SHA1, kex::DH_G14_SHA1, kex::DH_G1_SHA1]
+        );
+        let mac_names = preferred.mac.to_vec();
+        assert_eq!(
+            &mac_names[mac_names.len() - 2..],
+            &[mac::HMAC_SHA1, mac::HMAC_SHA1_ETM]
+        );
+        let cipher_names = preferred.cipher.to_vec();
+        assert_eq!(
+            &cipher_names[cipher_names.len() - 4..],
+            &[
+                cipher::TRIPLE_DES_CBC,
+                cipher::AES_128_CBC,
+                cipher::AES_192_CBC,
+                cipher::AES_256_CBC,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_connect_failure_message_skips_the_hint_for_other_errors() {
+        let message =
+            connect_failure_message("host:22", &russh::Error::UnknownAlgo, Default::default());
+        assert!(!message.contains("Allow legacy SSH algorithms"));
+        assert!(message.starts_with("Failed to connect to host:22:"));
+    }
+
+    #[test]
     fn test_insert_and_get() {
         let m = map_with(&[1]);
         assert!(m.get(1).is_some());
@@ -1687,6 +1870,7 @@ mod tests {
             Some(&password),
             Some(&key_path),
             AgentAuth::Off,
+            LegacySshAlgorithms::default(),
             80,
             24,
             session_id,
@@ -1878,6 +2062,7 @@ mod tests {
             Some(password),
             None,
             AgentAuth::Off,
+            LegacySshAlgorithms::default(),
             80,
             24,
             session_id,
@@ -1995,7 +2180,7 @@ pub async fn ssh_connect(
     // webview. HostStore first (fast path), then the NetBox cache for
     // `netbox:` ids (plan §8.3). All std-Mutex guards are dropped before
     // any await point.
-    let (hostname, port, username, credential, secret_key) = {
+    let (hostname, port, username, credential, secret_key, legacy_ssh) = {
         let hosts = state.hosts.lock().map_err(|e| e.to_string())?;
         match hosts.get_all()?.into_iter().find(|h| h.id == host_id) {
             Some(host) => (
@@ -2004,6 +2189,7 @@ pub async fn ssh_connect(
                 host.username,
                 host.credential,
                 credentials::host_key(&host_id),
+                host.legacy_ssh,
             ),
             None if netbox::is_netbox_host_id(&host_id) => {
                 log::info!("Connecting to NetBox-sourced host {}", host_id);
@@ -2024,7 +2210,14 @@ pub async fn ssh_connect(
 
                 // Overlay wins over source defaults (plan §6)
                 let p = netbox::resolve_connect_params(&device, &netbox_cfg)?;
-                (p.hostname, p.port, p.username, p.credential, p.secret_key)
+                (
+                    p.hostname,
+                    p.port,
+                    p.username,
+                    p.credential,
+                    p.secret_key,
+                    p.legacy_ssh,
+                )
             }
             None => return Err(format!("Host not found: {}", host_id)),
         }
@@ -2110,6 +2303,7 @@ pub async fn ssh_connect(
         creds.password.as_deref(),
         creds.key_path.as_deref(),
         creds.agent,
+        legacy_ssh,
         cols,
         rows,
         session_id,

@@ -28,6 +28,7 @@ const host = (overrides: Partial<Host> = {}): Host => ({
   sort_order: 0,
   tags: [],
   group_id: null,
+  legacy_ssh: { kex: false, group1: false, mac: false, cipher: false },
   source: null,
   ...overrides,
 });
