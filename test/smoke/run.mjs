@@ -3257,6 +3257,15 @@ async function main() {
         assert(searchOpen.focused,
           "Terminal chrome: opening the menu did not put the caret in the search field");
 
+        // A query with no hits reports "0" rather than an empty slot, so
+        // "found nothing" is not indistinguishable from "not searched yet".
+        await browser.keys("zzzzzz");
+        await waitFor(browser, () => {
+          const count = document.querySelector("#tv-control-menu .ctx-search-count");
+          return count?.textContent === "0";
+        }, "Terminal chrome: the menu search field did not report zero matches");
+        await setInput(browser, "#tv-control-menu .ctx-search", "");
+
         await browser.keys("Welcome");
         await waitFor(browser, () => {
           const count = document.querySelector("#tv-control-menu .ctx-search-count");

@@ -72,6 +72,12 @@
   pointer-events: none;
 }
 
+/* Without the step arrows the count takes their inset instead of leaving a
+   dead gap where they would sit. */
+#tv-control-menu .ctx-search-wrap:has(.ctx-search-nav[hidden]) .ctx-search-count {
+  right: var(--space-2);
+}
+
 /* Step between matches, as the old search bar's arrows did. Hidden until there
    is more than one result. */
 #tv-control-menu .ctx-search-nav {

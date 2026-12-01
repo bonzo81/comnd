@@ -212,8 +212,9 @@ separate top bar or device status bar.
 * **Controls menu** — the sliders button opens a `role="menu"` popover. The
   first row is the scrollback search field itself, not a row that opens one:
   typing searches as it goes, the match count sits at the field's right edge in
-  a live region, `Enter` steps forward and `Shift+Enter` back, and
-  `Ctrl+Shift+F` opens the menu with the caret already in the field. A divider
+  a live region and reads 0 when nothing matches, `Enter` steps forward and
+  `Shift+Enter` back, and `Ctrl+Shift+F` opens the menu with the caret already
+  in the field. A divider
   separates the field and the theme row from the settings rows: line
   timestamps, command suggestions, auto-copy on selection and output
   highlighting (disabled for a host with no highlighter). A row copies a

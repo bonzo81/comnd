@@ -1458,7 +1458,11 @@ class App {
     const searchNav = menu.querySelector<HTMLElement>(".ctx-search-nav");
     if (search) {
       this.controlsMenuUnsubSearch = view.onSearchResults((n) => {
-        if (searchCount) searchCount.textContent = n > 0 ? String(n) : "";
+        // "0" is the no-match state: an empty slot only means "not searched
+        // yet", so a query that found nothing must say so.
+        if (searchCount) {
+          searchCount.textContent = n > 0 || search.value.length > 0 ? String(n) : "";
+        }
         if (searchNav) searchNav.hidden = n < 2;
       });
       search.addEventListener("input", () => {
