@@ -200,6 +200,99 @@
   height: 13px;
 }
 
+/* ─── Live sessions dropup (status bar) ─── */
+/* Appended to the body so the status bar's contentinfo role and layout stay
+   untouched. Position (left/top) is set inline by the popup itself. */
+.session-menu {
+  position: fixed;
+  z-index: 200;
+  min-width: 220px;
+  padding: var(--space-1) 0;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  box-sizing: border-box;
+}
+
+.session-menu-item,
+.session-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+.session-menu-item:hover,
+.session-menu-trigger:hover,
+.session-menu-item:focus,
+.session-menu-trigger:focus {
+  background: var(--color-surface-selected);
+  outline: none;
+}
+
+.session-menu-item:focus-visible,
+.session-menu-trigger:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-offset));
+}
+
+.session-menu-item[aria-current="true"],
+.session-menu-active-dot,
+.session-menu-trigger.has-active .session-menu-label {
+  color: var(--color-accent);
+}
+
+.session-menu-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-menu-state {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.session-menu-item[aria-current="true"] .session-menu-state {
+  color: var(--color-accent);
+}
+
+.session-menu-chevron {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+}
+
+.session-menu-group {
+  position: relative;
+}
+
+.session-menu-submenu {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  display: block;
+  min-width: 220px;
+  padding: var(--space-1) 0;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  box-sizing: border-box;
+}
+
+.session-menu-submenu[hidden] {
+  display: none;
+}
+
 /* ─── Inline SVG icon sizing (see src/lib/icons.ts) ─── */
 .btn-primary svg,
 .btn-secondary svg,

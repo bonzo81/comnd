@@ -2490,6 +2490,47 @@ async function main() {
           timeoutMsg: "Duplicate session: both sessions did not reach the connected state",
         });
 
+        // The status-bar count opens a list of live sessions. Both sessions
+        // go to the same device, so the device is a submenu trigger and the
+        // nested rows reuse the tab bar's duplicate-session labels.
+        await actOn(browser, ".sb-sessions");
+        await waitForSelector(browser, "#session-menu",
+          "Duplicate session: the status-bar session list did not open");
+        const sessionMenu = await browser.execute(() => ({
+          group: document.querySelector(".session-menu-trigger .session-menu-label")?.textContent ?? "",
+          rows: [...document.querySelectorAll(".session-menu-submenu .session-menu-item")]
+            .map((row) => row.querySelector(".session-menu-label")?.textContent ?? ""),
+          expanded: document.querySelector(".session-menu-trigger")?.getAttribute("aria-expanded"),
+        }));
+        assert.equal(
+          sessionMenu.group,
+          host.display_name,
+          `Duplicate session: the session list should group under the device, saw ${JSON.stringify(sessionMenu)}`,
+        );
+        assert.deepEqual(
+          sessionMenu.rows,
+          [`${host.display_name}, session 1 of 2`, `${host.display_name}, session 2 of 2`],
+          `Duplicate session: wrong nested session rows ${JSON.stringify(sessionMenu.rows)}`,
+        );
+        assert.equal(
+          sessionMenu.expanded,
+          "true",
+          "Duplicate session: the focused device row should open its submenu",
+        );
+
+        // Choosing the first session switches to it; the second one was active.
+        await actOn(browser, ".session-menu-submenu .session-menu-item", { index: 0 });
+        await browser.waitUntil(async () => (await wrapperState())[0]?.visible === true, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Duplicate session: choosing a session in the status-bar list did not switch tabs",
+        });
+        assert.equal(
+          await browser.execute(() => !!document.querySelector("#session-menu")),
+          false,
+          "Duplicate session: choosing a session should close the status-bar list",
+        );
+
         // Same host:port, two sessions, two log files with distinct ids.
         const logDir = path.join(dataDir, "session-logs");
         await browser.waitUntil(async () =>
