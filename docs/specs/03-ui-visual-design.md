@@ -228,11 +228,12 @@ separate top bar or device status bar.
   description, plus the reason when a row is disabled. Activating a row applies
   its change in place and leaves the menu open, with focus on that row, so
   several settings can be changed in a row — the theme row cycles in place.
-  Escape or Tab from the menu closes it and returns focus to the button; so do
-  an outside mousedown, the trigger button, and leaving the terminal view.
-  Closing the menu drops the search highlights. Enter/Space opens,
-  arrows/Home/End move, Enter/Space applies, Escape or Tab closes and returns
-  focus to the button.
+  Escape or Tab from the menu closes it and returns focus to the button;
+  clicking the trigger again also closes it. An outside mousedown and leaving
+  the terminal view close it without moving focus, because the clicked control
+  keeps it and a hidden trigger is never focused. Closing the menu drops the
+  search highlights. Enter/Space opens, arrows/Home/End move, Enter/Space
+  applies.
 * **≡ panel button** — icon-only, toggles the side panel and keeps
   `aria-expanded` and `aria-controls="tv-sidebar"`. `Ctrl+Shift+B` reaches the
   same lifecycle (spec 07), and a rebinding updates `aria-keyshortcuts`.
