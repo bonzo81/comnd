@@ -6,7 +6,7 @@ These shortcuts work while you are connected to a device with an active SSH sess
 
 | Shortcut | Action |
 |---|---|
-| `Tab` | Accept the ghost text suggestion if one is showing. Otherwise, pass through to the remote device |
+| `Tab` | Accept the highlighted dropdown row if the dropdown is open. Otherwise accept the ghost text suggestion if one is showing. Otherwise pass through to the remote device |
 | `Ctrl+Space` | Toggle suggestion dropdown (auto-show the list while typing) |
 | `Escape` | See [Escape Cascade](#escape-cascade) |
 | `↑` / `↓` | Navigate dropdown items if the dropdown is open. Navigate remote command history if it is closed |
