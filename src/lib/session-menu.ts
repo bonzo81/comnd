@@ -432,11 +432,19 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     e.stopPropagation();
   };
 
+  // Keys belong to the list only when they originate on its button or inside
+  // it. With nothing focused (the usual after a mouse-open), the document body
+  // is the target and the list still answers the arrow keys.
+  const ownsEventTarget = (target: EventTarget | null): boolean =>
+    target instanceof Node
+    && (menu.contains(target) || anchor.contains(target) || target === document.body);
+
   const onKeyDown = (e: KeyboardEvent): void => {
     if (closed || !menu.isConnected) return;
     // Never claim a chord: Ctrl+W is delete-word in the remote shell and must
     // pass through untouched.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!ownsEventTarget(e.target)) return;
     const row = activeRow();
 
     switch (e.key) {
@@ -499,11 +507,21 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
     close(false);
   };
 
+  // Focus leaving for another control (for example the "/" shortcut moving
+  // the caret into global search) dismisses the list. Otherwise its
+  // capture-phase keys would keep eating Arrow/Escape/Tab meant for that
+  // control.
+  const onFocusIn = (e: FocusEvent): void => {
+    if (ownsEventTarget(e.target)) return;
+    close(false);
+  };
+
   function close(restoreFocus = false): void {
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("mousedown", onMouseDown, true);
+    document.removeEventListener("focusin", onFocusIn, true);
     menu.removeEventListener("click", onClick);
     menu.removeEventListener("mouseover", onHover);
     menu.removeEventListener("scroll", onScroll);
@@ -517,6 +535,7 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
   menu.addEventListener("scroll", onScroll, { passive: true });
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("mousedown", onMouseDown, true);
+  document.addEventListener("focusin", onFocusIn, true);
 
   // A fresh open focuses nothing: every row looks the same until the user
   // hovers or navigates into the list. A rebuild restores the row that had

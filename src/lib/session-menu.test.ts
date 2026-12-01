@@ -220,4 +220,20 @@ describe("session menu keyboard", () => {
     expect(event.defaultPrevented).toBe(false);
     expect(handle.element.isConnected).toBe(true);
   });
+
+  it("dismisses when focus leaves and never steals keys from another field", () => {
+    const { handle, onClose } = openMenu(duplicateTabs, null);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    try {
+      input.focus();
+      expect(handle.element.isConnected).toBe(false);
+      expect(onClose).toHaveBeenCalled();
+
+      const event = press("ArrowDown");
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      input.remove();
+    }
+  });
 });
