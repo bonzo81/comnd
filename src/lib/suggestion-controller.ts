@@ -477,7 +477,10 @@ export class SuggestionController {
   refresh(): void {
     if (this.secretInputActive) return;
     if (!this.suggestionsEnabled && !this.ghostTextEnabled) return;
-    if (this.shadowBuffer.content && !this.receivingOutput && this.connected) {
+    // Same trust gate as the debounce: a line-editing key leaves the buffer
+    // describing a cursor we have not seen echoed, so a ghost painted now would
+    // anchor to the wrong cell and Tab would accept from there.
+    if (this.shadowBuffer.content && !this.receivingOutput && !this.cursorMoved && this.connected) {
       this.showSuggestions(this.shadowBuffer.content);
     }
   }

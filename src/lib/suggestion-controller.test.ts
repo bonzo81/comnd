@@ -1066,4 +1066,18 @@ describe("SuggestionController — inline ghost text preference", () => {
     expect(ghostText(ctx.container)).toBe("faces");
     expect(ctx.dropdown.isVisible()).toBe(false);
   });
+
+  it("refresh refuses a buffer the echo has not trusted yet", () => {
+    const ctx = setup(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    // A line-editing key leaves the shadow buffer describing a cursor we have
+    // not seen echoed; painting here would anchor the ghost to the wrong cell.
+    ctx.c.keyIn("\x1b[D");
+
+    ctx.c.setGhostTextEnabled(true);
+    ctx.c.refresh();
+
+    expect(ctx.ghost.isShowing()).toBe(false);
+  });
 });
