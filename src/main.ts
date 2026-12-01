@@ -43,6 +43,9 @@ import {
 } from "./lib/side-panel";
 import { resolvePeerHost as matchNetboxPeerHost, type NetBoxPeerSession } from "./lib/netbox-peer";
 import { sessionTabLabels } from "./lib/session-label";
+import {
+  buildSessionMenuModel, showSessionMenu, type SessionMenuHandle, type SessionMenuTab,
+} from "./lib/session-menu";
 import { getTerminalFontSize, setTerminalFontSize, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, TERMINAL_FONT_DEFAULT } from "./lib/terminal-prefs";
 import {
   ariaKeyShortcuts, formatCombo, getOverrides, initShortcuts, matches, resolvedCombo,
@@ -139,6 +142,9 @@ class App {
   private sbSessions: HTMLElement | null = null;
   private sbView: HTMLElement | null = null;
   private sbReadingComfort: HTMLElement | null = null;
+  /** Open live-session dropup; rebuilt by refreshStatusBar when a tab or
+   *  connection state changes, so the list never goes stale. */
+  private sessionMenu: SessionMenuHandle | null = null;
   private rcPopover: HTMLElement | null = null;
   private rcPopoverOn = false; // enabled-state the open popover was built with
   private rcPopoverOutside: ((e: MouseEvent) => void) | null = null;
@@ -712,11 +718,15 @@ class App {
     bar.setAttribute("aria-label", "Application status");
 
     const sessions = document.createElement("button");
+    sessions.type = "button";
     sessions.className = "statusbar-item sb-sessions";
-    sessions.title = "Show terminal";
-    sessions.setAttribute("aria-label", "Show terminal");
+    sessions.title = "Live sessions";
+    sessions.setAttribute("aria-label", "Live sessions");
+    sessions.setAttribute("aria-haspopup", "menu");
+    sessions.setAttribute("aria-expanded", "false");
     sessions.addEventListener("click", () => {
-      if (this.tabs.size > 0) this.showView("terminal");
+      if (this.sessionMenu) this.closeSessionMenu(true);
+      else this.openSessionMenu();
     });
 
     const view = document.createElement("span");
@@ -777,8 +787,17 @@ class App {
 
   private refreshStatusBar() {
     if (!this.sbSessions || !this.sbView) return;
-    const n = this.liveSessionCount;
+    const model = buildSessionMenuModel(this.sessionMenuTabs(), this.activeTabId);
+    const n = model.count;
     this.sbSessions.innerHTML = `<span class="sb-dot${n > 0 ? " on" : ""}">●</span>${n} session${n === 1 ? "" : "s"}`;
+    // The accessible name contains the visible text (WCAG 2.5.3), and the
+    // list is only promised while something is live.
+    this.sbSessions.title = model.buttonLabel;
+    this.sbSessions.setAttribute("aria-label", model.buttonLabel);
+    this.sbSessions.setAttribute("aria-expanded", String(this.sessionMenu !== null));
+    // Tab add/remove and connection-state changes all come through here. An
+    // open list is rebuilt in place, keeping focus on the same row.
+    if (this.sessionMenu) this.openSessionMenu(this.sessionMenu.focusedKey());
     const labels: Record<AppView, string> = {
       connections: "Connections",
       terminal: "Terminal",
@@ -1168,6 +1187,57 @@ class App {
     });
 
     this.renderSessionTabBar();
+    // The open session list marks the active row, so an activation from the
+    // tab bar or a menu rebuild must keep it in step.
+    this.refreshStatusBar();
+  }
+
+  /** Tab facts in tab order, for the status-bar live-session list. */
+  private sessionMenuTabs(): SessionMenuTab[] {
+    return [...this.tabs.values()].map((tab) => ({
+      sessionId: tab.sessionId,
+      hostId: tab.host.id,
+      displayName: tab.host.display_name,
+      status: tab.view.connectionStatus,
+    }));
+  }
+
+  /**
+   * Open (or rebuild) the live-session dropup above the status-bar button.
+   * With no live sessions there is nothing to list: the button keeps its
+   * existing inert behaviour rather than opening an empty menu.
+   */
+  private openSessionMenu(focusKey?: string | null): void {
+    if (!this.sbSessions) return;
+    const model = buildSessionMenuModel(this.sessionMenuTabs(), this.activeTabId);
+    if (model.items.length === 0) {
+      this.closeSessionMenu(false);
+      return;
+    }
+
+    this.sessionMenu?.close(false);
+    this.sessionMenu = null;
+    this.sbSessions.setAttribute("aria-expanded", "true");
+    this.sessionMenu = showSessionMenu({
+      model,
+      anchor: this.sbSessions,
+      focusKey,
+      onSelect: (sessionId) => {
+        this.sessionMenu = null;
+        this.sbSessions?.setAttribute("aria-expanded", "false");
+        this.activateTab(sessionId);
+        this.showView("terminal");
+      },
+      onClose: () => {
+        this.sessionMenu = null;
+        this.sbSessions?.setAttribute("aria-expanded", "false");
+      },
+    });
+  }
+
+  private closeSessionMenu(restoreFocus = false): void {
+    this.sessionMenu?.close(restoreFocus);
+    this.sessionMenu = null;
   }
 
   private closeTab(sessionId: number) {

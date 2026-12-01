@@ -2490,6 +2490,94 @@ async function main() {
           timeoutMsg: "Duplicate session: both sessions did not reach the connected state",
         });
 
+        // The status-bar count opens a list of live sessions. Both sessions
+        // go to the same device, so the device is a submenu trigger and the
+        // nested rows reuse the tab bar's duplicate-session labels.
+        await actOn(browser, ".sb-sessions");
+        await waitForSelector(browser, "#session-menu",
+          "Duplicate session: the status-bar session list did not open");
+        // Opening selects nothing: no row has focus and no submenu is shown
+        // until the device row is hovered or activated.
+        const opened = await browser.execute(() => ({
+          expanded: document.querySelector(".session-menu-trigger")?.getAttribute("aria-expanded"),
+          rowFocused: !!document.activeElement?.closest(
+            ".session-menu-item, .session-menu-trigger",
+          ),
+        }));
+        assert.equal(
+          opened.expanded,
+          "false",
+          "Duplicate session: a submenu must not open on its own",
+        );
+        assert.equal(
+          opened.rowFocused,
+          false,
+          "Duplicate session: opening the list must not pre-select a row",
+        );
+
+        // Activating the device row opens its submenu and lists the sessions.
+        await actOn(browser, ".session-menu-trigger");
+        const sessionMenu = await browser.execute(() => ({
+          group: document.querySelector(".session-menu-trigger .session-menu-label")?.textContent ?? "",
+          rows: [...document.querySelectorAll(".session-menu-submenu .session-menu-item")]
+            .map((row) => ({
+              label: row.querySelector(".session-menu-label")?.textContent ?? "",
+              accessible: row.getAttribute("aria-label") ?? "",
+              state: row.querySelector(".session-menu-state")?.textContent ?? "",
+            })),
+          expanded: document.querySelector(".session-menu-trigger")?.getAttribute("aria-expanded"),
+        }));
+        assert.equal(
+          sessionMenu.group,
+          host.display_name,
+          `Duplicate session: the session list should group under the device, saw ${JSON.stringify(sessionMenu)}`,
+        );
+        // Visible rows stay clean: device name only, no state or suffix.
+        assert.deepEqual(
+          sessionMenu.rows.map((row) => row.label),
+          [host.display_name, host.display_name],
+          `Duplicate session: wrong nested session rows ${JSON.stringify(sessionMenu.rows)}`,
+        );
+        assert.deepEqual(
+          sessionMenu.rows.map((row) => row.state),
+          ["", ""],
+          "Duplicate session: connected sessions must not paint a state label",
+        );
+        // The tab bar's duplicate wording still reaches assistive technology.
+        assert(
+          sessionMenu.rows[0].accessible.includes(`${host.display_name}, session 1 of 2`)
+            && sessionMenu.rows[1].accessible.includes(`${host.display_name}, session 2 of 2`),
+          `Duplicate session: accessible labels lost their position ${JSON.stringify(sessionMenu.rows)}`,
+        );
+        assert.equal(
+          sessionMenu.expanded,
+          "true",
+          "Duplicate session: activating the device row should open its submenu",
+        );
+
+        // Choosing the first session switches to it; the second one was active.
+        await actOn(browser, ".session-menu-submenu .session-menu-item", { index: 0 });
+        await browser.waitUntil(async () => (await wrapperState())[0]?.visible === true, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Duplicate session: choosing a session in the status-bar list did not switch tabs",
+        });
+        assert.equal(
+          await browser.execute(() => !!document.querySelector("#session-menu")),
+          false,
+          "Duplicate session: choosing a session should close the status-bar list",
+        );
+
+        // The menu switched to the first session; the rest of the scenario
+        // (per-session suggestions, then closing the newest tab) assumes the
+        // second one is active again.
+        await actOn(browser, ".session-tab", { index: 1 });
+        await browser.waitUntil(async () => (await wrapperState())[1]?.visible === true, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Duplicate session: restoring the newest session as the active tab failed",
+        });
+
         // Same host:port, two sessions, two log files with distinct ids.
         const logDir = path.join(dataDir, "session-logs");
         await browser.waitUntil(async () =>
