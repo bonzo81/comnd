@@ -28,7 +28,7 @@ import {
 } from "./lib/duplicate-session";
 import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
 import { getAppConfig, openUrl, setDuplicateSessionPolicy } from "./lib/tauri-api";
-import { getAppTheme, setAppTheme, terminalThemeLabel, nextTerminalTheme } from "./lib/theme";
+import { getAppTheme, setAppTheme } from "./lib/theme";
 import {
   isReadingComfortEnabled, enable as rcEnable, disable as rcDisable,
   update as rcUpdate, resetToPreset as rcReset, getReadingComfortState, RC_PRESET,
@@ -49,6 +49,7 @@ import {
   SECTION_TITLES, SHORTCUT_DEFS, SHORTCUT_SECTIONS,
 } from "./lib/shortcuts";
 import { initContextMenu, setToggleState } from "./lib/a11y";
+import { buildControlsMenu, syncControlsMenu } from "./lib/terminal-controls-menu";
 import { tabText } from "./lib/tab-description";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -116,6 +117,10 @@ class App {
   private controlsMenuEl: HTMLElement | null = null;
   private controlsMenuOutside: ((e: MouseEvent) => void) | null = null;
   private controlsMenuUnsubPrefs: (() => void) | null = null;
+  private controlsMenuUnsubSearch: (() => void) | null = null;
+  /** The session view whose search the open menu drives, so closing clears the
+   *  marks on that view even if the active tab changed meanwhile. */
+  private controlsMenuView: TerminalView | null = null;
   private panelStateUnsub: (() => void) | null = null;
   private terminalArea: HTMLElement;
 
@@ -1095,6 +1100,14 @@ class App {
       () => this.closeTab(sessionId),
       (hostId) => this.connectHostById(hostId),
     );
+    // The scrollback-search shortcut opens the controls menu, whose first row
+    // is the search field; the caret lands there ready to type. An already
+    // active tab skips activation, because activateTab() focuses the terminal
+    // on the next frame and would pull the caret back out of the field.
+    view.onOpenSearchCb = () => {
+      if (this.activeTabId !== sessionId) this.activateTab(sessionId);
+      this.openTerminalControlsMenu();
+    };
     // Failed attempts keep their tab open for Retry but hold no SSH session,
     // Failed attempts keep their tab open for Retry but hold no SSH session,
     // so the tab must follow each transition, not just tab add/remove.
@@ -1413,39 +1426,17 @@ class App {
 
     this.closeTerminalControlsMenu(false);
 
-    const menu = document.createElement("div");
-    menu.className = "context-menu";
-    menu.id = "tv-control-menu";
-
-    const item = (control: string, label: string, role: "menuitem" | "menuitemcheckbox") => {
-      const el = document.createElement("div");
-      el.className = "ctx-item";
-      el.dataset.control = control;
-      el.setAttribute("role", role);
-      el.textContent = label;
-      menu.appendChild(el);
-      return el;
-    };
-    const divider = () => {
-      const el = document.createElement("div");
-      el.className = "ctx-divider";
-      menu.appendChild(el);
-    };
-
-    item("timestamps", "Line timestamps", "menuitemcheckbox");
-    item("suggestions", "Command suggestions", "menuitemcheckbox");
-    item("auto-copy", "Auto-copy on selection", "menuitemcheckbox");
-    item("highlight", "Output highlighting", "menuitemcheckbox");
-    divider();
-    item("theme", "Terminal theme", "menuitem");
-    item("search", "Search scrollback", "menuitem");
+    const menu = buildControlsMenu();
+    this.controlsMenuView = view;
 
     menu.addEventListener("click", (e) => {
+      // The info glyph opens its own tip; it is not the row's control.
+      if ((e.target as HTMLElement).closest(".ctx-info")) return;
       const target = (e.target as HTMLElement).closest<HTMLElement>(".ctx-item");
       if (!target || target.classList.contains("ctx-disabled")) return;
       const control = target.dataset.control;
       // Return focus to the trigger; an action that needs focus elsewhere
-      // (scrollback search) takes it after this.
+      // takes it after this.
       this.closeTerminalControlsMenu();
       switch (control) {
         case "timestamps": view.toggleTimestamps(); break;
@@ -1453,9 +1444,40 @@ class App {
         case "auto-copy": view.toggleAutoCopy(); break;
         case "highlight": view.toggleOutputHighlight(); break;
         case "theme": view.cycleTerminalTheme(); break;
-        case "search": view.openSearch(); break;
       }
     });
+
+    // The search field is the menu's first row: typing searches the scrollback
+    // as it goes, Enter steps forward and Shift+Enter back, and the step arrows
+    // appear once there is more than one match to move between.
+    const search = menu.querySelector<HTMLInputElement>(".ctx-search");
+    const searchCount = menu.querySelector<HTMLElement>(".ctx-search-count");
+    const searchNav = menu.querySelector<HTMLElement>(".ctx-search-nav");
+    if (search) {
+      this.controlsMenuUnsubSearch = view.onSearchResults((n) => {
+        if (searchCount) searchCount.textContent = n > 0 ? String(n) : "";
+        if (searchNav) searchNav.hidden = n < 2;
+      });
+      search.addEventListener("input", () => {
+        view.search(search.value);
+      });
+      search.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        // An IME confirmation is not a request to step matches; it must reach
+        // the field so the composed text is committed.
+        if (e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        view.search(search.value, e.shiftKey ? -1 : 1);
+      });
+      for (const step of ["prev", "next"] as const) {
+        searchNav
+          ?.querySelector<HTMLButtonElement>(`[data-step="${step}"]`)
+          ?.addEventListener("click", () => {
+            view.search(search.value, step === "prev" ? -1 : 1);
+          });
+      }
+    }
 
     document.body.appendChild(menu);
     this.controlsMenuEl = menu;
@@ -1471,6 +1493,10 @@ class App {
 
     trigger.setAttribute("aria-expanded", "true");
     initContextMenu(menu, () => this.closeTerminalControlsMenu());
+    // The field is the reason the menu exists now: open with the caret in it
+    // and the previous query selected, so typing replaces it.
+    search?.focus();
+    search?.select();
 
     // A preference change from a shortcut or another tab must reach the open
     // menu's checked state, not only the next time it opens.
@@ -1495,42 +1521,26 @@ class App {
   /** Paint the open menu from the active session's current control state. */
   private syncTerminalControlsMenu(): void {
     const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
-    if (!view) return;
-    const state = view.getControlState();
-
-    const setChecked = (control: string, on: boolean, disabled = false) => {
-      const item = this.controlsMenuEl?.querySelector<HTMLElement>(
-        `.ctx-item[data-control="${control}"]`,
-      );
-      if (!item) return;
-      item.setAttribute("aria-checked", String(on));
-      item.classList.toggle("ctx-disabled", disabled);
-      if (disabled) item.setAttribute("aria-disabled", "true");
-      else item.removeAttribute("aria-disabled");
-    };
-    setChecked("timestamps", state.timestamps);
-    setChecked("suggestions", state.suggestions);
-    setChecked("auto-copy", state.autoCopy);
-    setChecked("highlight", state.highlight, !state.highlightAvailable);
-
-    const theme = this.controlsMenuEl?.querySelector<HTMLElement>(
-      '.ctx-item[data-control="theme"]',
-    );
-    if (theme) {
-      theme.textContent = `Terminal theme: ${terminalThemeLabel(state.theme)}`
-        + ` — next ${terminalThemeLabel(nextTerminalTheme(state.theme))}`;
-    }
+    if (!view || !this.controlsMenuEl) return;
+    syncControlsMenu(this.controlsMenuEl, view.getControlState());
   }
 
   private closeTerminalControlsMenu(restoreFocus = true): void {
     this.controlsMenuUnsubPrefs?.();
     this.controlsMenuUnsubPrefs = null;
+    this.controlsMenuUnsubSearch?.();
+    this.controlsMenuUnsubSearch = null;
     if (this.controlsMenuOutside) {
       document.removeEventListener("mousedown", this.controlsMenuOutside);
       this.controlsMenuOutside = null;
     }
+    const hadMenu = this.controlsMenuEl !== null;
     this.controlsMenuEl?.remove();
     this.controlsMenuEl = null;
+    // The marks belong to the session that opened the menu, not to whichever tab
+    // is active by the time it closes — switching tabs closes it.
+    if (hadMenu) this.controlsMenuView?.clearSearch();
+    this.controlsMenuView = null;
     const trigger = this.sessionTabBar?.querySelector<HTMLElement>(".tv-menu-btn");
     trigger?.setAttribute("aria-expanded", "false");
     if (restoreFocus) trigger?.focus();

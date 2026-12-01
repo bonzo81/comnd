@@ -22,6 +22,13 @@ export function initContextMenu(menu: HTMLElement, onClose: () => void): void {
   if (items.length > 0) items[0].focus();
 
   menu.addEventListener("keydown", (e: KeyboardEvent) => {
+    // A menu may host a text field (the terminal controls menu's search). Space,
+    // Home, End and Enter belong to that field while the caret is in it, or a
+    // typed space would be swallowed and the query would lose it.
+    if (isEditable(e.target) && (e.key === " " || e.key === "Home" || e.key === "End" || e.key === "Enter")) {
+      return;
+    }
+
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
@@ -64,6 +71,16 @@ function moveMenuFocus(items: NodeListOf<HTMLElement>, delta: number): void {
   const current = Array.from(items).indexOf(document.activeElement as HTMLElement);
   const next = current < 0 ? 0 : (current + delta + items.length) % items.length;
   items[next]?.focus();
+}
+
+/** A text field the user is typing in, which owns its own editing keys. */
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLInputElement) {
+    return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes(target.type);
+  }
+  return target instanceof HTMLTextAreaElement;
 }
 
 /** Set aria-pressed on a toggle button and keep the accessible label in sync. */

@@ -175,8 +175,9 @@ export class TerminalView {
   private terminal: Terminal | null = null;
   private fitAddon: FitAddon | null = null;
   private searchAddon: SearchAddon | null = null;
-  private searchBarOpen = false;
-  private lastSearchDir = 1;
+  private searchSubscribers = new Set<(count: number) => void>();
+  /** Set by the app: the controls menu owns the search field. */
+  onOpenSearchCb: (() => void) | null = null;
   private onDetachCb: () => void;
   private onDisconnectCb: () => void;
   private onSessionDiedCb: () => void;
@@ -323,8 +324,7 @@ export class TerminalView {
     this.searchAddon = new SearchAddon();
     this.terminal.loadAddon(this.searchAddon);
     this.searchAddon.onDidChangeResults(({ resultCount }) => {
-      const el = this.$(".tv-search-count");
-      if (el) el.textContent = String(resultCount);
+      for (const cb of this.searchSubscribers) cb(resultCount);
     });
 
     const termContainer = this.$(".tv-terminal")!;
@@ -433,7 +433,7 @@ export class TerminalView {
       // actions never fire from this handler.
       if (e.type === "keydown" && matches(e, "terminal") === "scrollback-search") {
         e.preventDefault();
-        this.openSearch();
+        this.onOpenSearchCb?.();
         return false;
       }
 
@@ -611,38 +611,38 @@ export class TerminalView {
     this.terminal?.focus();
   }
 
-  /** Show the transient scrollback search bar and focus its input. */
-  openSearch() {
-    const bar = this.$(".tv-search-bar");
-    if (!bar) return;
-    bar.classList.remove("hidden");
-    this.searchBarOpen = true;
-    const input = this.$(".tv-search-input") as HTMLInputElement;
-    input.focus();
-    input.select();
+  /**
+   * Live scrollback search, driven by the controls menu's field. An empty
+   * query clears the marks it left behind.
+   */
+  search(query: string, direction: 1 | -1 = 1): void {
+    if (!this.searchAddon) return;
+    if (!query) {
+      // clearDecorations() drops the stored results without emitting a count
+      // change, so the zero has to be published here or the menu keeps the last
+      // count and its step arrows.
+      this.clearSearch();
+      return;
+    }
+    // 0.16 takes the decorations as a nested option; spread at the top level
+    // the addon ignores them and never reports a result count.
+    const opts = { decorations: getSearchDecorations(), incremental: true };
+    if (direction < 0) this.searchAddon.findPrevious(query, opts);
+    else this.searchAddon.findNext(query, opts);
   }
 
-  private closeSearch() {
-    const bar = this.$(".tv-search-bar");
-    if (!bar) return;
-    bar.classList.add("hidden");
-    this.searchBarOpen = false;
+  /** Drop the highlights and reset the count (menu closed or query emptied). */
+  clearSearch(): void {
     this.searchAddon?.clearDecorations();
-    const input = this.$(".tv-search-input") as HTMLInputElement;
-    input.value = "";
-    const c = this.$(".tv-search-count"); if (c) c.textContent = "0";
-    this.terminal?.focus();
+    for (const cb of this.searchSubscribers) cb(0);
   }
 
-  private doSearch(direction: number) {
-    const input = this.$(".tv-search-input") as HTMLInputElement | null;
-    if (!input || !this.searchAddon) return;
-    const term = input.value;
-    if (!term) return;
-    this.lastSearchDir = direction;
-    const opts = { ...getSearchDecorations(), incremental: true };
-    if (direction < 0) this.searchAddon.findPrevious(term, opts);
-    else this.searchAddon.findNext(term, opts);
+  /** Subscribe to match-count changes; returns the unsubscribe. */
+  onSearchResults(cb: (count: number) => void): () => void {
+    this.searchSubscribers.add(cb);
+    return () => {
+      this.searchSubscribers.delete(cb);
+    };
   }
 
   mount(container: HTMLElement) {
@@ -671,13 +671,6 @@ export class TerminalView {
                 <button class="btn-primary btn-small tv-banner-reconnect">Reconnect</button>
                 <button class="btn-text tv-banner-back">Back to hosts</button>
               </div>
-            </div>
-            <div class="tv-search-bar hidden" id="tv-search-bar" role="search">
-              <input type="text" class="tv-search-input" placeholder="Search scrollback…" aria-label="Search scrollback" autocomplete="off" spellcheck="false" />
-              <span class="tv-search-count" aria-live="polite">0</span>
-              <button class="btn-text tv-search-prev" aria-label="Previous match" title="Previous match"></button>
-              <button class="btn-text tv-search-next" aria-label="Next match" title="Next match"></button>
-              <button class="btn-text tv-search-close" aria-label="Close search" title="Close search"></button>
             </div>
           </div>
           <div
@@ -716,7 +709,7 @@ export class TerminalView {
 
     // Right-click context menu on the terminal area
     this.$(".tv-terminal-wrap")!.addEventListener("contextmenu", (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest?.(".tv-search-bar")) return; // native menu in search input
+      if ((e.target as HTMLElement).closest?.(".ctx-search")) return; // native menu in search input
       e.preventDefault();
       this.showContextMenu(e.clientX, e.clientY);
     });
@@ -776,32 +769,8 @@ export class TerminalView {
     this.panelUnsubscribe = subscribeSidePanel((state) => this.applyPanelState(state));
     this.applyPanelState(getSidePanelState());
 
-    // Scrollback search (controls menu + Ctrl+Shift+F)
-    const searchInput = this.$(".tv-search-input") as HTMLInputElement;
-    searchInput.addEventListener("input", () => {
-      if (!searchInput.value) {
-        this.searchAddon?.clearDecorations();
-        const c = this.$(".tv-search-count"); if (c) c.textContent = "0";
-        return;
-      }
-      this.doSearch(this.lastSearchDir);
-    });
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        this.doSearch(e.shiftKey ? -1 : 1);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        this.closeSearch();
-      }
-    });
-    this.$(".tv-search-next")!.innerHTML = "↓";
-    this.$(".tv-search-prev")!.innerHTML = "↑";
-    this.$(".tv-search-close")!.innerHTML = icons.x;
-    this.$(".tv-search-next")!.addEventListener("click", () => this.doSearch(1));
-    this.$(".tv-search-prev")!.addEventListener("click", () => this.doSearch(-1));
-    this.$(".tv-search-close")!.addEventListener("click", () => this.closeSearch());
-
+    // Scrollback search lives in the controls menu: the shortcut above opens it
+    // with the caret in the field, so this view keeps only the addon API.
     // Overlay cancel
     this.$(".tv-overlay-cancel")!.addEventListener("click", () => {
       void this.cancelConnect();
