@@ -257,6 +257,8 @@ export class TerminalView {
   private retroHighlighter: RetroHighlighter | null = null;
   private retroScheduler: RetroHighlightScheduler | null = null;
   private highlightRules: readonly HighlightRule[] = [];
+  private retroColumns: number | null = null;
+  private retroResizeTimer: number | null = null;
   /** Teardown for an open first-connect host-key (TOFU) confirm dialog. */
   private tofuDialogClose: (() => void) | null = null;
 
@@ -348,6 +350,7 @@ export class TerminalView {
     }
     this.timestampGutter = new TimestampGutter(this.terminal);
     this.retroHighlighter = new RetroHighlighter(this.terminal);
+    this.retroColumns = this.terminal.cols;
     this.retroScheduler = new RetroHighlightScheduler(
       () => this.applyRetroHighlight(),
       getOutputHighlightEnabled(),
@@ -413,6 +416,7 @@ export class TerminalView {
 
     // xterm.js resize event → send PTY resize to remote
     this.terminal.onResize(({ cols, rows }) => {
+      this.handleRetroResize(cols);
       if (this.sidebarResizing) return;
       if (this.channel.state === "connected" && this.channel.sessionId) {
         sshResize(this.channel.sessionId, cols, rows).catch(() => {});
@@ -1819,6 +1823,27 @@ export class TerminalView {
     if (count > 0) log.info(LogTag.Terminal, `Retro output highlight: ${count} span(s)`);
   }
 
+  /**
+   * A column reflow moves text within the buffer. Markers follow the row but
+   * not the character column, so an old decoration can point at different
+   * cells. Once the layout settles, drop the retro overlays and reapply them
+   * to the reflowed window. With the feature off the stale overlays are
+   * dropped rather than re-created against output that arrived plain.
+   */
+  private handleRetroResize(cols: number): void {
+    const previous = this.retroColumns;
+    this.retroColumns = cols;
+    if (previous === null || previous === cols) return;
+    if (!this.retroHighlighter?.hasDecorations()) return;
+
+    if (this.retroResizeTimer !== null) window.clearTimeout(this.retroResizeTimer);
+    this.retroResizeTimer = window.setTimeout(() => {
+      this.retroResizeTimer = null;
+      this.retroHighlighter?.reset();
+      if (getOutputHighlightEnabled()) this.applyRetroHighlight();
+    }, 150);
+  }
+
   // ─── Controls (the session tab bar's menu) ───────────────────────
 
   /** Mode the prompt tracker last detected ("" before the first prompt). */
@@ -2005,6 +2030,11 @@ export class TerminalView {
 
     this.timestampGutter?.dispose();
     this.timestampGutter = null;
+    if (this.retroResizeTimer !== null) {
+      window.clearTimeout(this.retroResizeTimer);
+      this.retroResizeTimer = null;
+    }
+    this.retroColumns = null;
     this.retroHighlighter?.dispose();
     this.retroHighlighter = null;
     this.retroScheduler?.dispose();

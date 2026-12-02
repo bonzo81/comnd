@@ -390,9 +390,12 @@ markers plus decorations.
   measured upward from the row above the cursor. Whole rows only; older rows
   are untouched.
 - **Exclusions:** the cursor row (the prompt/input line), the alternate buffer,
-  passthrough sessions, and any row whose cells carry a non-default foreground
-  or background (`isFgDefault()` / `isBgDefault()`) — the cell-level equivalent
-  of the forward path's ANSI test.
+  passthrough sessions, and any logical line whose cells carry a non-default
+  foreground or background (`isFgDefault()` / `isBgDefault()`) — the cell-level
+  equivalent of the forward path's ANSI test.
+- **Wrapped rows:** rows are joined into the logical line before matching, so a
+  token split at a wrap point is still found; each match is then split back
+  into per-row decorations.
 - **Decorations:** one marker and one decoration per match, with
   `layer: "top"` and `foregroundColor` from `DECORATION_COLORS` (the #RRGGBB
   equivalents of the same 256-colour indexes `ANSI_CODES` uses). `x` is a
@@ -401,9 +404,18 @@ markers plus decorations.
 - **Shared matcher:** the overlap/priority logic lives in
   `src/lib/highlight-spans.ts` and is used by both the forward transform and
   the retro pass.
+- **Overwrites:** a decoration re-checks its source cells when it paints and
+  disposes itself if the text changed, so a write over highlighted cells cannot
+  colour unrelated text.
+- **Reflow:** a column change drops the retro decorations after a short
+  debounce and re-applies them to the reflowed window when the feature is still
+  on. Markers track rows, not character columns, so the old coordinates cannot
+  be reused.
 - **Idempotence:** a row that already has a live retro decoration is skipped,
   so repeated off -> on does not stack spans. Disabling leaves existing
   decorations in place.
+- **Cancellation:** disabling before a hidden tab is shown clears its pending
+  pass, so the tab does not highlight when it is later shown.
 - **Known gap:** the `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration
   equivalent, so the retro pass skips it rather than inventing a colour.
 

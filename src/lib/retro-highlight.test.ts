@@ -18,7 +18,7 @@ interface CellSpec {
   bgDefault?: boolean;
 }
 
-function fakeLine(cells: CellSpec[]): IBufferLine {
+function fakeLine(cells: CellSpec[], options: { wrapped?: boolean } = {}): IBufferLine {
   const text = cells.map((cell) => cell.chars).join("");
   const objects = cells.map((cell) => ({
     getWidth: () => cell.width ?? 1,
@@ -29,8 +29,11 @@ function fakeLine(cells: CellSpec[]): IBufferLine {
 
   return {
     length: cells.length,
-    isWrapped: false,
-    translateToString: () => text,
+    isWrapped: options.wrapped ?? false,
+    translateToString: (trimRight = false, start = 0, end = text.length) => {
+      const slice = text.slice(start, end);
+      return trimRight ? slice.replace(/\s+$/, "") : slice;
+    },
     getCell: (x: number) => objects[x],
   } as unknown as IBufferLine;
 }
@@ -70,9 +73,12 @@ interface Registration {
 function fakeTerminal(buffer: IBuffer) {
   const registrations: Registration[] = [];
   const decorations: IDecoration[] = [];
+  const renderCallbacks: Array<() => void> = [];
 
   const terminal = {
     buffer: { active: buffer },
+    cols: 80,
+    rows: 24,
     registerMarker: (offset: number) => {
       const cursorRow = buffer.baseY + buffer.cursorY;
       const marker = {
@@ -93,7 +99,10 @@ function fakeTerminal(buffer: IBuffer) {
         options,
         element: undefined,
         isDisposed: false,
-        onRender: () => ({ dispose() {} }),
+        onRender: (cb: () => void) => {
+          renderCallbacks.push(cb);
+          return { dispose() {} };
+        },
         onDispose: () => ({ dispose() {} }),
         dispose() {
           decoration.isDisposed = true;
@@ -110,7 +119,7 @@ function fakeTerminal(buffer: IBuffer) {
     },
   };
 
-  return { terminal: terminal as unknown as RetroTerminal, registrations, decorations };
+  return { terminal: terminal as unknown as RetroTerminal, registrations, decorations, renderCallbacks };
 }
 
 const RULES: HighlightRule[] = [
@@ -122,7 +131,7 @@ const RULES: HighlightRule[] = [
 describe("planRetroWindow", () => {
   const lineBuffer = (rows: number, lineLength: number): PlannerBuffer => ({
     length: rows,
-    getLine: () => ({ translateToString: () => "x".repeat(lineLength) }),
+    getLine: () => ({ isWrapped: false, translateToString: () => "x".repeat(lineLength) }),
   });
 
   it("caps a long buffer at the last 2,000 rows", () => {
@@ -240,6 +249,70 @@ describe("RetroHighlighter.apply", () => {
     expect(highlighter.apply(RULES)).toBe(0);
     expect(fake.registrations).toHaveLength(firstRun);
   });
+
+  it("joins wrapped rows before matching", () => {
+    const row0 = fakeLine([..."err"].map((ch) => ({ chars: ch })));
+    const row1 = fakeLine([..."or"].map((ch) => ({ chars: ch })), { wrapped: true });
+    const fake = fakeTerminal(fakeBuffer([row0, row1, textLine("Router#")], { cursorY: 2 }));
+
+    const count = new RetroHighlighter(fake.terminal).apply([
+      { pattern: /error/, color: "red", priority: 1 },
+    ]);
+
+    expect(count).toBe(2);
+    expect(fake.registrations.map((r) => ({
+      offset: r.offset,
+      x: r.options.x,
+      width: r.options.width,
+      color: r.options.foregroundColor,
+    }))).toEqual([
+      { offset: -2, x: 0, width: 3, color: "#FF0000" },
+      { offset: -1, x: 0, width: 2, color: "#FF0000" },
+    ]);
+  });
+
+  it("drops a decoration whose source cells are overwritten", () => {
+    let text = "error here";
+    const line = {
+      get length() {
+        return text.length;
+      },
+      isWrapped: false,
+      translateToString: (trimRight = false, start = 0, end = text.length) => {
+        const slice = text.slice(start, end);
+        return trimRight ? slice.replace(/\s+$/, "") : slice;
+      },
+      getCell: (x: number) => ({
+        getWidth: () => 1,
+        getChars: () => text[x] ?? "",
+        isFgDefault: () => true,
+        isBgDefault: () => true,
+      }) as unknown as IBufferCell,
+    } as unknown as IBufferLine;
+
+    const fake = fakeTerminal(fakeBuffer([line, textLine("Router#")], { cursorY: 1 }));
+    const highlighter = new RetroHighlighter(fake.terminal);
+    highlighter.apply(RULES);
+
+    expect(fake.decorations[0].isDisposed).toBe(false);
+    text = "ready here";
+    for (const callback of fake.renderCallbacks) callback();
+
+    expect(fake.decorations[0].isDisposed).toBe(true);
+    expect(highlighter.hasDecorations()).toBe(false);
+  });
+
+  it("reset drops decorations so a reflowed pass can run again", () => {
+    const fake = fakeTerminal(twoOutputRows());
+    const highlighter = new RetroHighlighter(fake.terminal);
+    highlighter.apply(RULES);
+
+    expect(highlighter.hasDecorations()).toBe(true);
+    highlighter.reset();
+
+    expect(highlighter.hasDecorations()).toBe(false);
+    expect(fake.decorations.every((decoration) => decoration.isDisposed)).toBe(true);
+  });
 });
 
 describe("RetroHighlightScheduler", () => {
@@ -274,5 +347,16 @@ describe("RetroHighlightScheduler", () => {
 
     scheduler.setShown(true);
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a deferred pass when highlighting is disabled", () => {
+    const apply = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, false);
+
+    scheduler.onToggle(true); // hidden, so the pass is pending
+    scheduler.onToggle(false); // disabled before the tab was shown
+    scheduler.setShown(true);
+
+    expect(apply).not.toHaveBeenCalled();
   });
 });

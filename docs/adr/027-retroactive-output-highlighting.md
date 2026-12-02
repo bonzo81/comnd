@@ -64,10 +64,17 @@ highlighted text matches output highlighted on arrival. The span/overlap matcher
 `OutputHighlighter` and shared by both paths.
 
 The pass skips the cursor's current row, skips the alternate buffer and passthrough, and skips any
-row whose cells already carry a non-default foreground or background — the cell-level equivalent of
-the forward path's "device already coloured it" test. Nothing runs on output, nothing runs when the
-toggle is already on, and disabling neither removes nor redistributes existing decorations, matching
-the issue's "disabling does not repaint anything".
+logical line whose cells already carry a non-default foreground or background — the cell-level
+equivalent of the forward path's "device already coloured it" test. Nothing runs on output, nothing
+runs when the toggle is already on, and disabling neither removes nor redistributes existing
+decorations, matching the issue's "disabling does not repaint anything".
+
+Wrapped rows are joined into their logical line before matching and split back into per-row
+decorations, so a token split at a wrap point is still coloured. Each decoration re-checks its
+source cells when it paints and disposes itself if the text changed, because overwriting cells does
+not dispose their marker. A column reflow invalidates the character anchors: the retro decorations
+are dropped after a short debounce and re-applied to the reflowed window while the feature is on.
+A pass deferred for a hidden tab is cancelled if the feature is disabled before that tab is shown.
 
 Scope is per session: the active session applies the window immediately, and another open session
 applies it lazily when it is next shown. A session opened after the toggle was enabled has no earlier
