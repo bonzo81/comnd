@@ -44,6 +44,12 @@ export interface DropdownOptions {
    * layout, and in any caller that only renders rows.
    */
   anchor?: () => DropdownAnchor | null;
+  /**
+   * The highlighted command changed — open, re-query, arrow move or hover.
+   * Choice mode reports the parent command (the rows are token words, not
+   * commands). Never fired from hide(): closing keeps the last subject.
+   */
+  onSelectionChange?: (command: Command) => void;
 }
 
 /** Space between the cursor row and the list, px (--space-0-5). */
@@ -65,6 +71,10 @@ export class Dropdown {
   private onAccept: AcceptFn;
   private currentPrefix = "";
   private anchor?: () => DropdownAnchor | null;
+  private onSelectionChange?: (command: Command) => void;
+  /** Last subject reported, so re-queries and repeat hovers stay quiet. */
+  private reportedItem: SuggestionResult | null = null;
+  private reportedIndex = -1;
 
   /** When non-null, the dropdown shows choice options instead of commands. */
   private choiceMode: ChoiceMode | null = null;
@@ -73,6 +83,7 @@ export class Dropdown {
     this.container = container;
     this.onAccept = onAccept;
     this.anchor = options.anchor;
+    this.onSelectionChange = options.onSelectionChange;
 
     this.el = document.createElement("div");
     this.el.className = "suggestion-dropdown";
@@ -88,12 +99,15 @@ export class Dropdown {
     this.choiceMode = this.deriveChoiceMode(results);
     this.selectedIndex = this.choiceMode ? firstCompatibleIndex(this.choiceMode) : 0;
     this._pendingPayload = null;
+    this.reportedItem = null;
+    this.reportedIndex = -1;
     this._visible = true;
     // Shown before rendering: while display is none the dropdown has no
     // layout, so choice mode would scroll to a row it cannot measure.
     this.el.style.display = "block";
     if (this.choiceMode) this.renderChoice();
     else this.render();
+    this.reportSelection();
     // Rise in on the closed→open edge only; updateResults() re-renders while
     // open and must stay still. hide() clears the class, so a later open
     // animates again without a forced reflow.
@@ -104,6 +118,8 @@ export class Dropdown {
   hide() {
     this._visible = false;
     this.choiceMode = null;
+    // No selection report here: the panel keeps the last highlighted command
+    // until the prompt advances or a new query starts.
     this.el.style.display = "none";
     this.el.classList.remove("suggestion-dropdown--enter", "suggestion-dropdown--above");
     // Position is recomputed on every show; drop the inline geometry so a
@@ -155,11 +171,13 @@ export class Dropdown {
         && isCompatible(next, this.selectedIndex);
       this.selectedIndex = keep ? this.selectedIndex : firstCompatibleIndex(next);
       this.renderChoice();
+      this.reportSelection();
       return;
     }
 
     this.selectedIndex = Math.min(this.selectedIndex, results.length - 1);
     this.render();
+    this.reportSelection();
   }
 
   /**
@@ -203,12 +221,53 @@ export class Dropdown {
       const step = pos < 0 ? 0 : (pos + delta + compat.length) % compat.length;
       this.selectedIndex = compat[step];
       this.renderChoice();
+      this.reportSelection();
       return;
     }
     moveListItem(this.items.length, this.selectedIndex, (i) => {
       this.selectedIndex = i;
       this.render();
+      this.reportSelection();
     }, delta);
+  }
+
+  /**
+   * Hover selects the row under the pointer without accepting it. The row is
+   * repainted in place rather than re-rendered: replacing the list under a
+   * stationary pointer would re-fire `mouseenter` on the fresh row.
+   */
+  private hoverSelect(index: number): void {
+    if (this.choiceMode) {
+      if (!isCompatible(this.choiceMode, index)) return;
+    } else if (!this.items[index]) {
+      return;
+    }
+    if (index === this.selectedIndex) return;
+    this.selectedIndex = index;
+    this.el.querySelectorAll<HTMLElement>(".suggestion-item").forEach((row) => {
+      const idx = parseInt(row.dataset.index ?? "0", 10);
+      row.classList.toggle("selected", idx === index);
+    });
+    this.scrollSelectedIntoView();
+    this.reportSelection();
+  }
+
+  /**
+   * The one place the highlighted subject is announced. Re-queries hand back
+   * fresh result objects, so identity plus row index is enough to stay quiet
+   * when nothing actually moved. Choice mode reports the parent command: its
+   * rows are token words, not commands.
+   */
+  private reportSelection(): void {
+    const item = this.choiceMode ? this.items[0] : this.items[this.selectedIndex];
+    if (!item) return;
+    // Choice rows change the highlighted row without changing the subject, so
+    // the row index is part of the key in both modes.
+    const index = this.selectedIndex;
+    if (item === this.reportedItem && index === this.reportedIndex) return;
+    this.reportedItem = item;
+    this.reportedIndex = index;
+    this.onSelectionChange?.(item.command);
   }
 
   /**
@@ -260,6 +319,8 @@ export class Dropdown {
   /** Clean up DOM */
   destroy() {
     this.el.remove();
+    this.reportedItem = null;
+    this.reportedIndex = -1;
   }
 
   private render() {
@@ -293,8 +354,12 @@ export class Dropdown {
 
     // Click handlers
     this.el.querySelectorAll(".suggestion-item").forEach((el) => {
+      const row = el as HTMLElement;
+      row.addEventListener("mouseenter", () => {
+        this.hoverSelect(parseInt(row.dataset.index ?? "0", 10));
+      });
       el.addEventListener("click", () => {
-        const idx = parseInt((el as HTMLElement).dataset.index ?? "0", 10);
+        const idx = parseInt(row.dataset.index ?? "0", 10);
         if (this.items[idx]) {
           this.selectedIndex = idx;
           this.acceptCurrent();
@@ -395,6 +460,9 @@ export class Dropdown {
     this.el.querySelectorAll(".choice-row").forEach((el) => {
       const idx = parseInt((el as HTMLElement).dataset.index ?? "0", 10);
       if (!isCompatible(mode, idx)) return;
+      el.addEventListener("mouseenter", () => {
+        this.hoverSelect(idx);
+      });
       el.addEventListener("click", () => {
         this.selectedIndex = idx;
         this.acceptCurrent();

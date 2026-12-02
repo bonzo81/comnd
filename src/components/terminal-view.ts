@@ -999,6 +999,8 @@ export class TerminalView {
             this.controller.acceptFromDropdown(cmd, payload);
           }, {
             anchor: () => this.dropdownAnchor(),
+            // The panel follows the highlighted row, exactly as ghost text does.
+            onSelectionChange: (cmd) => this.controller.onDropdownSelectionChange(cmd),
           });
           // Output highlighter — per-host profile ("auto" → use platform)
           const hlProfile = this.host?.highlight_profile;

@@ -24,7 +24,12 @@ function makeController(opts: {
   document.body.appendChild(container);
   const ghost = new GhostText(opts.terminal ?? createTerminalFake().terminal, container);
   let c!: SuggestionController;
-  const dropdown = new Dropdown(container, (command, payload) => c.acceptFromDropdown(command, payload));
+  const dropdown = new Dropdown(
+    container,
+    (command, payload) => c.acceptFromDropdown(command, payload),
+    // Mirrors the terminal view: the panel follows the highlighted row.
+    { onSelectionChange: (command) => c.onDropdownSelectionChange(command) },
+  );
   const detail = vi.fn();
   const placeholder = vi.fn();
   const ui = {
@@ -853,6 +858,97 @@ describe("SuggestionController — choice mode", () => {
 
     ctx.c.keyIn("\t");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("oute");
+  });
+});
+
+describe("SuggestionController — panel follows the highlighted suggestion", () => {
+  const lastDetail = (ctx: Ctx): Command => {
+    const calls = ctx.detail.mock.calls;
+    return calls[calls.length - 1][0] as Command;
+  };
+
+  it("moves the sidebar detail to the second result on ↓ and back on ↑", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    const first = lastDetail(ctx);
+    expect(first).toBeDefined();
+
+    ctx.c.keyIn("\x1b[B");
+    const second = lastDetail(ctx);
+    expect(second.name).not.toBe(first.name);
+
+    ctx.c.keyIn("\x1b[A");
+    expect(lastDetail(ctx)).toBe(first);
+  });
+
+  it("keeps the panel on the selected row when more is typed", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\x1b[B");
+
+    type(ctx, "i");
+    vi.advanceTimersByTime(50);
+
+    // Both matches survive, so the selection stays on row 1 — and the panel
+    // must not snap back to the top match.
+    const selectedRow = ctx.container.querySelector<HTMLElement>(".suggestion-item.selected");
+    expect(selectedRow?.dataset.index).toBe("1");
+    expect(lastDetail(ctx)).toBe(ctx.dropdown.getSelected()?.command);
+  });
+
+  it("keeps the parent command as the detail while choice rows highlight", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([{
+      ...cmd("systemctl"),
+      tokens: [
+        { lit: "systemctl" },
+        { choice: ["status", "start", "stop"] },
+      ] as CommandToken[],
+    }], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "systemctl ");
+    vi.advanceTimersByTime(50);
+    ctx.detail.mockClear();
+
+    ctx.c.keyIn("\x1b[B");
+    ctx.c.keyIn("\x1b[B");
+
+    expect(ctx.detail.mock.calls.length).toBeGreaterThan(0);
+    expect(ctx.detail.mock.calls.every((call) => (call[0] as Command).name === "systemctl")).toBe(true);
+    const selected = ctx.container.querySelectorAll(".choice-row.selected");
+    expect(selected).toHaveLength(1);
+    expect((selected[0] as HTMLElement).dataset.index).toBe("2");
+  });
+
+  it("keeps the last highlighted detail after the dropdown closes", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\x1b[B");
+    const second = lastDetail(ctx);
+    ctx.placeholder.mockClear();
+
+    ctx.c.keyIn("\x1b");
+
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(lastDetail(ctx)).toBe(second);
+    expect(ctx.placeholder).not.toHaveBeenCalled();
   });
 });
 

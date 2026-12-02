@@ -530,9 +530,9 @@ export class SuggestionController {
     this.applyTopMatch(top, text, results.length - 1);
 
     // Auto-show dropdown when enabled; keep in sync while open
-    if (this.suggestionsEnabled) {
-      const dd = this.deps.dropdown();
-      if (dd?.isVisible()) {
+    const dd = this.deps.dropdown();
+    if (this.suggestionsEnabled && dd) {
+      if (dd.isVisible()) {
         dd.updateResults(results, text);
         // New results can change the selected row (and choice mode), so the
         // preview has to follow the selection, not just the top match.
@@ -540,12 +540,22 @@ export class SuggestionController {
       } else {
         this.openDropdown(results);
       }
-    } else if (this.deps.dropdown()?.isVisible()) {
-      this.deps.dropdown()?.hide();
+      // The open list reports its own highlighted command (open, re-query,
+      // arrow move, hover), so do not race it with the top match here.
+    } else {
+      if (dd?.isVisible()) dd.hide();
+      // No list to follow: ghost-only mode keeps the top match as the subject.
+      this.deps.sidebar.detail(top.command);
     }
+  }
 
-    // Update sidebar with top match detail
-    this.deps.sidebar.detail(top.command);
+  /**
+   * Dropdown selection report (open, re-query, arrow move, hover). The panel
+   * mirrors the highlighted row; choice mode reports its parent command.
+   */
+  onDropdownSelectionChange(command: Command): void {
+    if (this.secretInputActive) return;
+    this.deps.sidebar.detail(command);
   }
 
   /**
