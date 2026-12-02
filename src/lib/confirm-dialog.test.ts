@@ -71,6 +71,11 @@ describe("confirmDialog", () => {
     expect(document.activeElement).toBe(getOverlay()!.querySelector(".confirm-ok"));
   });
 
+  it("can focus Cancel instead when acting is the risk", () => {
+    openDestructive({ cancelIsDefault: true });
+    expect(document.activeElement).toBe(getOverlay()!.querySelector(".confirm-cancel"));
+  });
+
   it("non-destructive dialog uses primary button styling", () => {
     openDestructive({ destructive: false, confirmLabel: "Reconnect" });
     expect(getOverlay()!.querySelector(".confirm-ok")!.className).toBe("btn-primary confirm-ok");
