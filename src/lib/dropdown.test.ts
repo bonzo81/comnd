@@ -31,11 +31,11 @@ function tokenMatchAt(tokens: CommandToken[], index: number, input = ""): TokenM
 
 const cleanups: Array<() => void> = [];
 
-function makeDropdown() {
+function makeDropdown(onSelectionChange?: (cmd: Command) => void) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const onAccept = vi.fn();
-  const dropdown = new Dropdown(container, onAccept);
+  const dropdown = new Dropdown(container, onAccept, onSelectionChange ? { onSelectionChange } : {});
   cleanups.push(() => {
     dropdown.destroy();
     container.remove();
@@ -258,6 +258,118 @@ describe("Dropdown — selection", () => {
     expect(selectedIndex()).toBe("2");
     dropdown.moveUp();
     expect(selectedIndex()).toBe("1");
+  });
+
+  it("repaints the highlight between the existing rows instead of re-rendering", () => {
+    const { dropdown, container } = makeDropdown();
+    dropdown.show([makeResult(command("alpha")), makeResult(command("beta"))], "");
+    const before = [...container.querySelectorAll<HTMLElement>(".suggestion-item")];
+
+    dropdown.moveDown();
+
+    const after = container.querySelectorAll<HTMLElement>(".suggestion-item");
+    // Same nodes: a re-render would put fresh rows under a resting pointer and
+    // could hand the selection back to the hovered row.
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[1].classList.contains("selected")).toBe(true);
+    expect(after[0].classList.contains("selected")).toBe(false);
+  });
+});
+
+describe("Dropdown — selection reporting", () => {
+  it("reports the top command when the list opens", () => {
+    const onSelectionChange = vi.fn();
+    const { dropdown } = makeDropdown(onSelectionChange);
+
+    dropdown.show([makeResult(command("alpha")), makeResult(command("beta"))], "");
+
+    expect(onSelectionChange).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange.mock.calls[0][0].name).toBe("alpha");
+  });
+
+  it("reports each arrow move once, and nothing after hide()", () => {
+    const onSelectionChange = vi.fn();
+    const { dropdown } = makeDropdown(onSelectionChange);
+    dropdown.show(
+      [command("alpha"), command("beta"), command("gamma")].map((c) => makeResult(c)),
+      "",
+    );
+    onSelectionChange.mockClear();
+
+    dropdown.moveDown();
+    dropdown.moveUp();
+    dropdown.hide();
+
+    expect(onSelectionChange.mock.calls.map((call) => call[0].name)).toEqual(["beta", "alpha"]);
+  });
+});
+
+describe("Dropdown — hover selection", () => {
+  const hover = (container: HTMLElement, index: number) => {
+    const row = container.querySelector<HTMLElement>(`.suggestion-item[data-index="${index}"]`)!;
+    row.dispatchEvent(new MouseEvent("mouseenter"));
+  };
+
+  it("moves the selection and reports it without accepting", () => {
+    const onSelectionChange = vi.fn();
+    const { dropdown, container, onAccept } = makeDropdown(onSelectionChange);
+    dropdown.show(
+      [command("alpha"), command("beta"), command("gamma")].map((c) => makeResult(c)),
+      "",
+    );
+    onSelectionChange.mockClear();
+
+    hover(container, 2);
+
+    const selected = container.querySelectorAll(".suggestion-item.selected");
+    expect(selected).toHaveLength(1);
+    expect((selected[0] as HTMLElement).dataset.index).toBe("2");
+    expect(onSelectionChange.mock.calls.map((call) => call[0].name)).toEqual(["gamma"]);
+    expect(onAccept).not.toHaveBeenCalled();
+    expect(dropdown.isVisible()).toBe(true);
+  });
+
+  it("stays quiet when the pointer enters the already-selected row", () => {
+    const onSelectionChange = vi.fn();
+    const { dropdown, container } = makeDropdown(onSelectionChange);
+    dropdown.show([makeResult(command("alpha")), makeResult(command("beta"))], "");
+    onSelectionChange.mockClear();
+
+    hover(container, 0);
+
+    expect(onSelectionChange).not.toHaveBeenCalled();
+  });
+
+  it("highlights the hovered choice row but reports the parent command", () => {
+    const onSelectionChange = vi.fn();
+    const tokens = systemctlTokens();
+    const { dropdown, container, onAccept } = makeDropdown(onSelectionChange);
+    dropdown.show([systemctlResult(tokens)], "systemctl ");
+    onSelectionChange.mockClear();
+
+    hover(container, 2);
+
+    const selected = container.querySelectorAll(".choice-row.selected");
+    expect(selected).toHaveLength(1);
+    expect((selected[0] as HTMLElement).dataset.index).toBe("2");
+    // Rows are option words: the panel subject stays the parent command.
+    expect(onSelectionChange.mock.calls.map((call) => call[0].name)).toEqual(["systemctl"]);
+    expect(onAccept).not.toHaveBeenCalled();
+  });
+
+  it("ignores a hovered choice row the typed word cannot complete to", () => {
+    const onSelectionChange = vi.fn();
+    const tokens = systemctlTokens();
+    const { dropdown, container } = makeDropdown(onSelectionChange);
+    // Only "stop" (index 2) can complete "sto"; row 0 is not selectable.
+    dropdown.show([systemctlResult(tokens, "sto")], "systemctl sto");
+    onSelectionChange.mockClear();
+
+    hover(container, 0);
+
+    expect((container.querySelector(".choice-row.selected") as HTMLElement).dataset.index).toBe("2");
+    expect(onSelectionChange).not.toHaveBeenCalled();
   });
 });
 
