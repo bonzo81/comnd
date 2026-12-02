@@ -936,6 +936,10 @@ class App {
     this.kbScreenWrapper.style.display = view === "knowledge-base" ? "" : "none";
     if (this.replayWrapper) this.replayWrapper.style.display = view === "replay" ? "" : "none";
     this.settingsWrapper.style.display = view === "settings" ? "" : "none";
+    // Only the active tab in the terminal view can run a pending retro pass.
+    for (const t of this.tabs.values()) {
+      t.view.setShown(view === "terminal" && t.sessionId === this.activeTabId);
+    }
     // Nav panel keeps its current section state in the terminal view
     if (view === "connections") {
       this.navPanel.setSection("connections");
@@ -1175,7 +1179,12 @@ class App {
     const order = activateTabState(this.tabStates(), sessionId);
     for (const t of order) {
       const entry = this.tabs.get(t.id);
-      if (entry) entry.wrapper.style.display = t.active ? "" : "none";
+      if (entry) {
+        entry.wrapper.style.display = t.active ? "" : "none";
+        // Retro highlighting applies lazily: a hidden tab keeps its pending
+        // pass until it is the one the terminal view is showing.
+        entry.view.setShown(t.active && this.currentView === "terminal");
+      }
     }
 
     // One app-wide panel follows the active tab (ADR-013) — every tab stays
