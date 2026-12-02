@@ -13,8 +13,9 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { importJob } from "./lib/import-status";
 import { icons } from "./lib/icons";
 import {
-  applyAvailableUpdate, checkForUpdatesNow, currentUpdateAction, getUpdateStatus, subscribeUpdates,
+  checkForUpdatesNow, currentUpdateAction, getUpdateStatus, subscribeUpdates,
 } from "./lib/updater";
+import { confirmUpdate } from "./lib/update-confirm";
 import { escHtml } from "./lib/format";
 import { confirmDialog } from "./lib/confirm-dialog";
 import { describeWindowClose } from "./lib/window-close";
@@ -673,7 +674,10 @@ class App {
     indicator.innerHTML = icons.download;
     indicator.addEventListener("click", (e) => {
       e.stopPropagation();
-      void this.installUpdateFromIndicator();
+      // WebView2 focuses a clicked button, but do it explicitly so the modal
+      // always has the indicator to restore focus to on Cancel/Esc.
+      indicator.focus();
+      this.confirmUpdateFromIndicator();
     });
 
     // Insert left of the window controls (right of the import indicator).
@@ -696,18 +700,20 @@ class App {
     this.updateIndicator.title = label;
   }
 
-  private async installUpdateFromIndicator() {
-    try {
-      const result = await applyAvailableUpdate();
-      if (result === "opened-release-page") {
-        showToast("Opened the latest release page — download and install from there", "info");
-      } else {
-        showToast("Installing update — Comnd is restarting…", "info");
-      }
-    } catch (err) {
-      log.error(LogTag.App, "Update install failed:", err);
-      showToast(err instanceof Error ? err.message : String(err), "error");
-    }
+  private confirmUpdateFromIndicator() {
+    confirmUpdate({
+      onApplied: (result) => {
+        if (result === "opened-release-page") {
+          showToast("Opened the latest release page — download and install from there", "info");
+        } else {
+          showToast("Installing update — Comnd is restarting…", "info");
+        }
+      },
+      onFailed: (err) => {
+        log.error(LogTag.App, "Update install failed:", err);
+        showToast(err instanceof Error ? err.message : String(err), "error");
+      },
+    });
   }
 
   private renderStatusBar() {

@@ -63,9 +63,10 @@ The undocked window never opens itself at launch, even when the app was quit whi
 `Escape` follows a consistent "back out" behaviour:
 
 
-1. If dropdown is open → dismiss dropdown
-2. If side panel is open → close side panel
-3. If nothing is open → return to connection manager
+1. If a modal dialog is open → dismiss the topmost dialog and return focus to the control that opened it (the title-bar update confirmation included)
+2. If dropdown is open → dismiss dropdown
+3. If side panel is open → close side panel
+4. If nothing is open → return to connection manager
 
 This means repeatedly pressing Escape always gets you back to the home screen.
 

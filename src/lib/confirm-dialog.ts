@@ -12,6 +12,8 @@ export interface ConfirmOptions {
   confirmLabel: string;
   /** Red confirm-button styling. */
   destructive?: boolean;
+  /** Focus Cancel instead of Confirm. Use for prompts where acting is the risk. */
+  cancelIsDefault?: boolean;
   onConfirm: () => void;
   /** Called when dismissed without confirming (cancel/Esc/backdrop). */
   onCancel?: () => void;
@@ -29,7 +31,7 @@ export function confirmDialog(opts: ConfirmOptions): () => void {
         <button class="${opts.destructive ? "btn-danger" : "btn-primary"} confirm-ok">${opts.confirmLabel}</button>
       </div>
     `,
-    initialFocus: ".confirm-ok",
+    initialFocus: opts.cancelIsDefault ? ".confirm-cancel" : ".confirm-ok",
     onDismiss: () => opts.onCancel?.(),
   });
 
