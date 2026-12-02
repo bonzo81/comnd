@@ -220,21 +220,24 @@ export class Dropdown {
       const pos = compat.indexOf(this.selectedIndex);
       const step = pos < 0 ? 0 : (pos + delta + compat.length) % compat.length;
       this.selectedIndex = compat[step];
-      this.renderChoice();
+      this.paintSelection();
+      this.scrollSelectedIntoView();
       this.reportSelection();
       return;
     }
     moveListItem(this.items.length, this.selectedIndex, (i) => {
       this.selectedIndex = i;
-      this.render();
+      this.paintSelection();
+      this.scrollSelectedIntoView();
       this.reportSelection();
     }, delta);
   }
 
   /**
-   * Hover selects the row under the pointer without accepting it. The row is
+   * Hover selects the row under the pointer without accepting it. Selection is
    * repainted in place rather than re-rendered: replacing the list under a
-   * stationary pointer would re-fire `mouseenter` on the fresh row.
+   * stationary pointer would re-fire `mouseenter` on the fresh row, and an
+   * engine that reports that boundary event could undo the row the user chose.
    */
   private hoverSelect(index: number): void {
     if (this.choiceMode) {
@@ -244,12 +247,21 @@ export class Dropdown {
     }
     if (index === this.selectedIndex) return;
     this.selectedIndex = index;
-    this.el.querySelectorAll<HTMLElement>(".suggestion-item").forEach((row) => {
-      const idx = parseInt(row.dataset.index ?? "0", 10);
-      row.classList.toggle("selected", idx === index);
-    });
+    this.paintSelection();
     this.scrollSelectedIntoView();
     this.reportSelection();
+  }
+
+  /**
+   * Move the `selected` class between the existing rows. Arrow keys use this
+   * too: a re-render would put new nodes under a resting pointer and could
+   * hand the selection back to whichever row the pointer sits over.
+   */
+  private paintSelection(): void {
+    this.el.querySelectorAll<HTMLElement>(".suggestion-item").forEach((row) => {
+      const idx = parseInt(row.dataset.index ?? "0", 10);
+      row.classList.toggle("selected", idx === this.selectedIndex);
+    });
   }
 
   /**

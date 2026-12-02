@@ -67,7 +67,6 @@ interface RouteDecision {
   dismissSidebar?: boolean;
   toggleSuggestions?: boolean;
   moveDropdown?: "up" | "down";
-  rebuildGhost?: boolean;
 }
 
 const LINE_EDIT = new Set([
@@ -114,9 +113,9 @@ function routeKeystroke(
     return { action: { kind: "noop" }, shadowOps: [], toggleSuggestions: true };
 
   if (view.dropdownVisible && data === "\x1b[A")
-    return { action: { kind: "noop" }, shadowOps: [], moveDropdown: "up", rebuildGhost: true };
+    return { action: { kind: "noop" }, shadowOps: [], moveDropdown: "up" };
   if (view.dropdownVisible && data === "\x1b[B")
-    return { action: { kind: "noop" }, shadowOps: [], moveDropdown: "down", rebuildGhost: true };
+    return { action: { kind: "noop" }, shadowOps: [], moveDropdown: "down" };
 
   if (ALT_ARROW_RIGHT.includes(data))
     return { action: { kind: "acceptNextWord", fallback: data }, shadowOps: [] };
@@ -177,6 +176,9 @@ export class SuggestionController {
   // always applies the stored value before a session accepts keystrokes.
   private ghostTextEnabled = true;
   private connected = false;
+  /** Counts dropdown selection reports, so a query knows the report already
+   *  rebuilt the ghost and does not render it twice. */
+  private selectionReportSeq = 0;
   private readonly deps: ControllerDeps;
 
   constructor(deps: ControllerDeps) {
@@ -299,7 +301,6 @@ export class SuggestionController {
     if (!this.secretInputActive && r.markCursorMoved) this.markCursorMoved();
     if (r.moveDropdown === "up") dropdown?.moveUp();
     else if (r.moveDropdown === "down") dropdown?.moveDown();
-    if (r.rebuildGhost) this.syncDropdownToGhostText();
     if (r.hideGhost) ghost?.hide();
     if (r.hideDropdown) dropdown?.hide();
     if (r.dismissSidebar) this.deps.ui.dismissSidebar();
@@ -532,14 +533,15 @@ export class SuggestionController {
     // Auto-show dropdown when enabled; keep in sync while open
     const dd = this.deps.dropdown();
     if (this.suggestionsEnabled && dd) {
+      const reports = this.selectionReportSeq;
       if (dd.isVisible()) {
         dd.updateResults(results, text);
-        // New results can change the selected row (and choice mode), so the
-        // preview has to follow the selection, not just the top match.
-        this.syncDropdownToGhostText();
       } else {
         this.openDropdown(results);
       }
+      // The report above already rebuilt the ghost when the row changed; when
+      // it did not, the new input still needs a fresh payload for that row.
+      if (this.selectionReportSeq === reports) this.syncDropdownToGhostText();
       // The open list reports its own highlighted command (open, re-query,
       // arrow move, hover), so do not race it with the top match here.
     } else {
@@ -551,11 +553,14 @@ export class SuggestionController {
 
   /**
    * Dropdown selection report (open, re-query, arrow move, hover). The panel
-   * mirrors the highlighted row; choice mode reports its parent command.
+   * mirrors the highlighted row; choice mode reports its parent command. The
+   * ghost preview follows the same row, so a hovered row shows what Tab sends.
    */
   onDropdownSelectionChange(command: Command): void {
     if (this.secretInputActive) return;
+    this.selectionReportSeq++;
     this.deps.sidebar.detail(command);
+    this.syncDropdownToGhostText();
   }
 
   /**
@@ -664,8 +669,9 @@ export class SuggestionController {
   }
 
   private openDropdown(results: SuggestionResult[]) {
+    // show() reports the selected row, which rebuilds the ghost via
+    // onDropdownSelectionChange().
     this.deps.dropdown()?.show(results, this.shadowBuffer.content);
-    this.syncDropdownToGhostText();
   }
 
   dispose(): void {

@@ -259,6 +259,22 @@ describe("Dropdown — selection", () => {
     dropdown.moveUp();
     expect(selectedIndex()).toBe("1");
   });
+
+  it("repaints the highlight between the existing rows instead of re-rendering", () => {
+    const { dropdown, container } = makeDropdown();
+    dropdown.show([makeResult(command("alpha")), makeResult(command("beta"))], "");
+    const before = [...container.querySelectorAll<HTMLElement>(".suggestion-item")];
+
+    dropdown.moveDown();
+
+    const after = container.querySelectorAll<HTMLElement>(".suggestion-item");
+    // Same nodes: a re-render would put fresh rows under a resting pointer and
+    // could hand the selection back to the hovered row.
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[1].classList.contains("selected")).toBe(true);
+    expect(after[0].classList.contains("selected")).toBe(false);
+  });
 });
 
 describe("Dropdown — selection reporting", () => {

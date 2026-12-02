@@ -932,6 +932,30 @@ describe("SuggestionController — panel follows the highlighted suggestion", ()
     expect((selected[0] as HTMLElement).dataset.index).toBe("2");
   });
 
+  it("moves the ghost preview to the hovered row, so Tab sends what it shows", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([{
+      ...cmd("systemctl"),
+      tokens: [
+        { lit: "systemctl" },
+        { choice: ["status", "start", "stop"] },
+      ] as CommandToken[],
+    }], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "systemctl ");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("status");
+
+    const stop = ctx.container.querySelector<HTMLElement>('.choice-row[data-index="2"]')!;
+    stop.dispatchEvent(new MouseEvent("mouseenter"));
+
+    expect(ghostText(ctx.container)).toBe("stop");
+    ctx.c.keyIn("\t");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("stop");
+  });
+
   it("keeps the last highlighted detail after the dropdown closes", () => {
     const ctx = makeController();
     ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
