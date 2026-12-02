@@ -1,0 +1,103 @@
+# 027. Retroactive output highlighting uses buffer decorations, not a buffer rewrite
+
+Date: 2026-12-02
+Status: Proposed
+
+## Context
+
+Output highlighting (`src/lib/output-highlighter.ts`) only transforms output as it arrives. The
+caller in `src/components/terminal-view.ts` gates the transform on the feature flag, on
+`receivingOutput`, and on not being in passthrough. Output already on screen stays plain, so
+enabling the toggle mid-investigation appears to do nothing until the device prints again
+(issue #256).
+
+`docs/plans/014-plan-terminal-output-highlighting.md` records its library research as: no highlight
+addon exists, and `registerDecoration` "renders overlay DOM elements, not inline cell recoloring".
+That conclusion is right for the text attributes and wrong for colour.
+
+What xterm 6 actually offers (verified against the 6.0.0 typings and source):
+
+- `IBufferLine` is read-only — `getCell()` and `translateToString()` only. There is no way to set a
+  cell's characters or SGR attributes.
+- `IDecorationOptions` accepts `foregroundColor` and `backgroundColor` (`#RRGGBB`), `x`, `width` and
+  `layer`. `DecorationService.getDecorationsAtCell()` treats `x` as a 0-based cell column and
+  `width` as a cell count.
+- `DomRendererRowFactory` applies `decoration.foregroundColorRGB` and `backgroundColorRGB` as cell
+  colour overrides. This app does not load `@xterm/addon-webgl`, so the DOM renderer is what paints.
+- `CoreBrowserTerminal.registerMarker(offset)` resolves to `buffer.addMarker(ybase + y + offset)`,
+  so a negative offset reaches a scrollback line. Markers and their decorations are disposed when
+  the line they track is trimmed.
+- Registering a decoration requests a full redraw; `RenderService` coalesces those through its
+  render debouncer. xterm's own source comment says decorations "should be used sparingly".
+- Decorations are marked EXPERIMENTAL and need `allowProposedApi`, which `buildTerminalOptions()`
+  already sets.
+
+The timestamp gutter (`src/lib/timestamps.ts`) already uses markers and decorations, so the
+mechanism is familiar in this codebase.
+
+## Options
+
+- **Forward-only (today).** Cheapest. Rejected: the reported defect — the feature looks broken when
+  enabled mid-investigation, which is exactly when the user wants to read the output.
+- **Rewrite the buffer: read every cell, reset the terminal, re-emit it with the recent window**
+  **transformed.** Cost: reconstructing cells to keep device colours, plus restoring the prompt,
+  cursor, selection, scroll position and the timestamp/search decorations a reset invalidates.
+  Unbounded unless the whole buffer is rebuilt, and it rewrites history the user did not ask to
+  change.
+- **Rewrite only the visible screen.** Cost: scrolling up immediately shows plain text, which is one
+  of the alternatives the issue rejected.
+- **Markers + decorations over a bottom-anchored window.** Cost: an experimental API whose decoration
+  count scales with matches; no decoration equivalent for bold; a second, hex colour table must stay
+  in step with the ANSI one.
+- **Decorate the entire buffer.** Cost: unbounded decoration count, which xterm's own "used
+  sparingly" comment warns against, and the issue's rejected "highlight everything" outcome.
+
+## Decision
+
+Highlight the recent scrollback with markers and decorations, not a buffer rewrite.
+
+On the off -> on transition of `comnd:output-highlight` only, a session builds a bottom-anchored
+window of the last 2,000 buffer rows or roughly 200 KB of text, whichever is smaller, and registers
+one 0-based-column decoration per rule match on that window, with `layer: "top"`. Colours come from
+hex equivalents of the same 256-colour indexes `highlight-palette.ts` already uses, so retroactively
+highlighted text matches output highlighted on arrival. The span/overlap matcher is extracted from
+`OutputHighlighter` and shared by both paths.
+
+The pass skips the cursor's current row, skips the alternate buffer and passthrough, and skips any
+row whose cells already carry a non-default foreground or background — the cell-level equivalent of
+the forward path's "device already coloured it" test. Nothing runs on output, nothing runs when the
+toggle is already on, and disabling neither removes nor redistributes existing decorations, matching
+the issue's "disabling does not repaint anything".
+
+Scope is per session: the active session applies the window immediately, and another open session
+applies it lazily when it is next shown. A session opened after the toggle was enabled has no earlier
+output to highlight.
+
+The `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration equivalent; the retro pass skips it explicitly
+and the limitation is recorded rather than approximated with an invented colour.
+
+## Consequences
+
+- Easier: text, prompt, cursor, scroll position, device colours, selection and the timestamp/search
+  decorations are untouched, because nothing is rewritten. Work is bounded by the cap, and
+  decorations disappear with their lines as scrollback trims.
+- Harder: decorations are experimental and their count scales with matches, so the cap is the
+  performance guard, not a nicety. Re-enabling must recognise decorations it already applied rather
+  than stacking duplicates, and the hex colour table must stay in step with the ANSI indexes.
+- Harder: retro highlighting is a paint-time override, not text state. Copying text still yields
+  plain characters, exactly as the ANSI path does, but a future export that reads cells will see the
+  original colours.
+- Rules out: in-place cell recolouring, full-buffer highlighting, and any reset/rewrite/replay
+  approach (including `@xterm/addon-serialize` round-tripping) for this feature.
+- Known gap: the issue describes a "redraw" that restores the prompt line and cursor. The decoration
+  mechanism needs no redraw, so those requirements are satisfied trivially rather than implemented.
+- Documentation: plan 014's library-research note must be corrected to say decorations recolour
+  cells in xterm 6 via `foregroundColor`/`backgroundColor`.
+- Revisit when xterm exposes a writable buffer line, if the app adopts the WebGL addon (verify
+  decoration colour rendering there first), or if real sessions need the cap as a setting.
+
+## Related
+
+- `docs/plans/014-plan-terminal-output-highlighting.md` — forward path, rule sets, palette rationale.
+- Issue #256 — the reported behaviour and the cap values.
+- `src/lib/timestamps.ts` — the existing marker + decoration user.

@@ -78,6 +78,8 @@ import {
 } from "../lib/timestamps";
 import { getAutoCopyEnabled, setAutoCopyEnabled } from "../lib/auto-copy";
 import { OutputHighlighter } from "../lib/output-highlighter";
+import { rulesForPlatform, type HighlightRule } from "../lib/highlight-rules";
+import { RetroHighlighter, RetroHighlightScheduler } from "../lib/retro-highlight";
 import { getOutputHighlightEnabled, setOutputHighlightEnabled } from "../lib/output-highlight";
 import { initContextMenu } from "../lib/a11y";
 import { readStorage, writeStorage } from "../lib/storage";
@@ -251,7 +253,10 @@ export class TerminalView {
   private ghostTextChangeHandler: (() => void) | null = null;
   private autoCopyChangeHandler: (() => void) | null = null;
   private outputHighlighter: OutputHighlighter | null = null;
-  private highlightChangeHandler: (() => void) | null = null;
+  private highlightChangeHandler: ((e: Event) => void) | null = null;
+  private retroHighlighter: RetroHighlighter | null = null;
+  private retroScheduler: RetroHighlightScheduler | null = null;
+  private highlightRules: readonly HighlightRule[] = [];
   /** Teardown for an open first-connect host-key (TOFU) confirm dialog. */
   private tofuDialogClose: (() => void) | null = null;
 
@@ -342,6 +347,11 @@ export class TerminalView {
       window.__comndTerminal = this.terminal;
     }
     this.timestampGutter = new TimestampGutter(this.terminal);
+    this.retroHighlighter = new RetroHighlighter(this.terminal);
+    this.retroScheduler = new RetroHighlightScheduler(
+      () => this.applyRetroHighlight(),
+      getOutputHighlightEnabled(),
+    );
     this.syncTerminalChrome();
     this.syncTimestamps();
     this.syncSuggestions();
@@ -744,7 +754,10 @@ export class TerminalView {
     window.addEventListener("comnd:auto-copy", this.autoCopyChangeHandler);
     this.syncAutoCopy();
 
-    this.highlightChangeHandler = () => this.syncHighlight();
+    this.highlightChangeHandler = (e: Event) => {
+      this.syncHighlight();
+      this.retroScheduler?.onToggle((e as CustomEvent<boolean>).detail === true);
+    };
     window.addEventListener("comnd:output-highlight", this.highlightChangeHandler);
     this.syncHighlight();
 
@@ -1007,8 +1020,10 @@ export class TerminalView {
             : this.host?.platform ?? "linux-bash";
           if (hlPlatform === "none") {
             this.outputHighlighter = null;
+            this.highlightRules = [];
           } else {
             this.outputHighlighter = new OutputHighlighter(hlPlatform);
+            this.highlightRules = rulesForPlatform(hlPlatform);
           }
           // Update toolbar button state (disabled when profile is "none")
           this.syncHighlight();
@@ -1650,6 +1665,15 @@ export class TerminalView {
     else this.updateSidebarPlaceholder();
   }
 
+  /**
+   * Tell the retro pass whether this tab is the one the user can see. Enabling
+   * the highlight while the tab is hidden leaves the pass pending; the next
+   * time the tab is shown, it colours the recent window then.
+   */
+  setShown(shown: boolean): void {
+    this.retroScheduler?.setShown(shown);
+  }
+
   /** Publish this view's host as the panel subject while it owns the panel. */
   private publishNetboxHost(): void {
     if (!this.panelActive) return;
@@ -1781,6 +1805,18 @@ export class TerminalView {
 
   private syncHighlight() {
     this.onControlsChange?.();
+  }
+
+  /**
+   * One-off retro pass over the recent scrollback. The forward path skips
+   * passthrough and sessions without a platform profile; this mirrors that.
+   * Nothing here runs on output or while the toggle is already on.
+   */
+  private applyRetroHighlight(): void {
+    if (!this.retroHighlighter || this.highlightRules.length === 0) return;
+    if (this.tracker.isPassthrough) return;
+    const count = this.retroHighlighter.apply(this.highlightRules);
+    if (count > 0) log.info(LogTag.Terminal, `Retro output highlight: ${count} span(s)`);
   }
 
   // ─── Controls (the session tab bar's menu) ───────────────────────
@@ -1969,6 +2005,11 @@ export class TerminalView {
 
     this.timestampGutter?.dispose();
     this.timestampGutter = null;
+    this.retroHighlighter?.dispose();
+    this.retroHighlighter = null;
+    this.retroScheduler?.dispose();
+    this.retroScheduler = null;
+    this.highlightRules = [];
     this.controller.dispose();
     this.ghostText?.destroy();
     this.ghostText = null;

@@ -15,19 +15,14 @@
  * See docs/plans/plan-terminal-output-highlighting.md.
  */
 
-import { HIGHLIGHT_RULES, HighlightRule } from "./highlight-rules";
-import { ANSI_CODES, ANSI_RESET, AnsiColor } from "./highlight-palette";
+import { HighlightRule, rulesForPlatform } from "./highlight-rules";
+import { ANSI_CODES, ANSI_RESET } from "./highlight-palette";
+import { matchLine } from "./highlight-spans";
 
 const ANSI_DETECT = /\x1b\[/;
 const BURST_LINE_THRESHOLD = 500;
 const BURST_WINDOW_MS = 1000;
 const BURST_COOLDOWN_MS = 500;
-
-interface Injection {
-  start: number;
-  end: number;
-  color: AnsiColor;
-}
 
 export class OutputHighlighter {
   private rules: HighlightRule[] = [];
@@ -43,7 +38,7 @@ export class OutputHighlighter {
 
   /** Update platform rules (e.g. on reconnect to a different host type). */
   setPlatform(platform: string): void {
-    this.rules = HIGHLIGHT_RULES[platform] ?? [];
+    this.rules = rulesForPlatform(platform);
     this.lineBuffer = "";
   }
 
@@ -88,37 +83,18 @@ export class OutputHighlighter {
     if (this.burstMode) return line;
 
     // Apply rules, tracking claimed spans to avoid overlap (first rule wins)
-    const claimed: Array<[number, number]> = [];
-    const injections: Injection[] = [];
-    const sorted = [...this.rules].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
-
-    for (const rule of sorted) {
-      const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : rule.pattern.flags + "g";
-      const re = new RegExp(rule.pattern.source, flags);
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(line)) !== null) {
-        const s = m.index;
-        const e = s + m[0].length;
-        // Check overlap with already-claimed spans
-        if (claimed.some(([cs, ce]) => s < ce && e > cs)) continue;
-        claimed.push([s, e]);
-        injections.push({ start: s, end: e, color: rule.color });
-        if (m[0].length === 0) re.lastIndex++; // avoid zero-length loop
-      }
-    }
-
-    if (injections.length === 0) return line;
+    const spans = matchLine(line, this.rules);
+    if (spans.length === 0) return line;
 
     // Build output by splicing ANSI codes around matched spans
-    injections.sort((a, b) => a.start - b.start);
     let result = "";
     let pos = 0;
-    for (const inj of injections) {
-      result += line.substring(pos, inj.start);
-      result += `\x1b[${ANSI_CODES[inj.color]}m`;
-      result += line.substring(inj.start, inj.end);
+    for (const span of spans) {
+      result += line.substring(pos, span.start);
+      result += `\x1b[${ANSI_CODES[span.color]}m`;
+      result += line.substring(span.start, span.start + span.length);
       result += ANSI_RESET;
-      pos = inj.end;
+      pos = span.start + span.length;
     }
     result += line.substring(pos);
     return result;

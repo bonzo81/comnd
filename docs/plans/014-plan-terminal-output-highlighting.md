@@ -22,7 +22,12 @@ knows bespoke is deliberate, not an oversight.
 `addon-serialize`, `addon-webgl`, `addon-unicode11`): **no highlight addon
 exists.** The `ICharacterJoiner` API is for grapheme clusters (combining
 characters), not recoloring. `registerDecoration` (used by the existing
-timestamps feature) renders overlay DOM elements, not inline cell recoloring.
+timestamps feature) does not write the buffer, so it cannot change cell
+attributes — but in xterm 6 `IDecorationOptions` accepts `foregroundColor` and
+`backgroundColor` (`#RRGGBB`) together with `x`, `width` and `layer`, and the
+DOM renderer (which this app uses; no WebGL addon is loaded) applies those as
+cell colour overrides. That is the mechanism the retroactive window uses; it is
+not a substitute for the byte-stream transform on the forward path.
 Writing a custom renderer addon would mean reimplementing the WebGL/DOM renderer
 — massive overkill for color injection.
 
@@ -366,6 +371,44 @@ Wire it identically to `.tv-suggestions-btn` (see lines 519-524):
 
 Because the toggle dispatches a `window` event and each `TerminalView` instance
 listens, all open session tabs stay in sync (same pattern as timestamps/theme).
+
+## Retroactive window on enable (issue #256)
+
+Output already on screen used to stay plain until the device printed again.
+The buffer is read-only (`IBufferLine` has no setter), so the retro pass does
+not rewrite, clear or reset it. It highlights the recent scrollback with
+markers plus decorations.
+
+- **Trigger:** only the off -> on transition of `comnd:output-highlight`,
+  per session. Nothing runs on output, nothing runs when the toggle is already
+  on, and turning the toggle off is a no-op.
+- **Scope:** the active session applies immediately; any other open session
+  keeps the pass pending and applies it the next time it is the shown tab. A
+  session opened after the toggle was enabled has no earlier output.
+- **Window:** the last `RETRO_WINDOW_MAX_LINES` (2,000) rows or
+  `RETRO_WINDOW_MAX_CHARS` (200 * 1024) characters, whichever binds first,
+  measured upward from the row above the cursor. Whole rows only; older rows
+  are untouched.
+- **Exclusions:** the cursor row (the prompt/input line), the alternate buffer,
+  passthrough sessions, and any row whose cells carry a non-default foreground
+  or background (`isFgDefault()` / `isBgDefault()`) — the cell-level equivalent
+  of the forward path's ANSI test.
+- **Decorations:** one marker and one decoration per match, with
+  `layer: "top"` and `foregroundColor` from `DECORATION_COLORS` (the #RRGGBB
+  equivalents of the same 256-colour indexes `ANSI_CODES` uses). `x` is a
+  0-based cell column and `width` is a cell count; character offsets are mapped
+  through `getCell().getWidth()` / `getChars()` so wide characters are covered.
+- **Shared matcher:** the overlap/priority logic lives in
+  `src/lib/highlight-spans.ts` and is used by both the forward transform and
+  the retro pass.
+- **Idempotence:** a row that already has a live retro decoration is skipped,
+  so repeated off -> on does not stack spans. Disabling leaves existing
+  decorations in place.
+- **Known gap:** the `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration
+  equivalent, so the retro pass skips it rather than inventing a colour.
+
+See `docs/adr/027-retroactive-output-highlighting.md` for the decision and its
+consequences.
 
 ## Files to create / modify
 

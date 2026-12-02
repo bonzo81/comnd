@@ -238,3 +238,10 @@ export const HIGHLIGHT_RULES: Record<string, HighlightRule[]> = {
   "f5-tmos": [...F5_RULES, ...COMMON_RULES],
   "linux-bash": [...LINUX_RULES, ...COMMON_RULES],
 };
+
+const NO_RULES: HighlightRule[] = [];
+
+/** Rules for a platform key, shared with the forward and retro paths. */
+export function rulesForPlatform(platform: string): HighlightRule[] {
+  return HIGHLIGHT_RULES[platform] ?? NO_RULES;
+}
