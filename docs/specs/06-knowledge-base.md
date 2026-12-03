@@ -76,6 +76,8 @@ negation_prefix: "no "             # optional; see Negation below
 
 `prompt_patterns` are matched against the **entire trailing line** of output (the detector wraps each pattern in `^(?:…)$`). A pattern must describe the prompt alone, with nothing after it — if it also matched prompt + typed characters (e.g. `Router#sh`), prompt detection would re-fire while the user types, resetting the shadow buffer and wiping the ghost-text suggestion.
 
+`default_mode` is required in the schema, but it is read only when a platform defines no `prompt_patterns`. A platform that defines prompt patterns starts with no confirmed mode and shows unfiltered suggestions until its first prompt matches (ADR-028); its `default_mode` is never applied as a pre-detection hint. `linux-bash` ships `prompt_patterns: {}` and `default_mode: shell`, so it starts in `shell`, its only mode.
+
 `secret_prompt_patterns` is an optional list of regex strings matched against the **entire trailing line** as output arrives, before the normal prompt idle window. This prevents early secret keystrokes from entering the shadow buffer. A match clears and suppresses the shadow buffer and suggestions until the next normal prompt. Use narrowly scoped patterns for secret-entry prompts only. When a user index is merged with a bundled platform, omitting this field inherits the bundled patterns; an explicit empty list overrides them.
 
 ```yaml

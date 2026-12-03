@@ -234,8 +234,8 @@ const TMOS_INDEX = platform(
   "f5-tmos",
   // knowledge-base/f5-tmos/index.yaml
   {
-    tmsh: "^[\\w\\-]+(?:@\\([\\w\\-\\.]+\\))?\\(tmos(\\.[\\w]+)?\\)#\\s*$",
-    bash: "^\\[[\\w\\-\\.@:]+\\S*\\][\\s\\$#]*\\s*$",
+    tmsh: "^[\\w\\-]+(?:@(?:\\([^)]*\\))+)?\\(tmos(?:\\.[\\w]+)?\\)#\\s*$",
+    bash: "^\\[[^\\s\\]]+@[^\\]\\r\\n]*\\](?:\\s+[^\\s#$]+)?(?:\\s*[\\$#])?\\s*$",
   },
   "tmsh",
   [
@@ -344,7 +344,7 @@ const CISCO_IOSXE: Fixture = {
   ],
   steps: [
     // Banner (OSC title + bold) ending in the user-exec prompt: the tracker
-    // starts at `default_mode: privileged-exec`, so this is mode change 1.
+    // starts unconfirmed, so this is mode change 1.
     out("\x1b]0;edge-rtr1\x07\x1b[1mEdge Router Lab\x1b[0m - simulated device\r\n\r\nPress RETURN to get started.\r\n\r\nedge-rtr1>"),
     idle(300),
     // "Press RETURN to get started." then the same prompt: a detection with no
@@ -491,15 +491,16 @@ const CISCO_NXOS: Fixture = {
   },
 };
 
-/** f5-tmos: starts in tmsh, drops to the bash shell, back to tmsh. */
+/** f5-tmos: starts unconfirmed, drops to the bash shell, back to tmsh. */
 const F5_TMOS: Fixture = {
   label: "f5-tmos",
   index: TMOS_INDEX,
   commands: [command("show sys version", { mode: "tmsh" }), command("list auth user", { mode: "tmsh" })],
   steps: [
-    // Banner ending in the bash prompt: `default_mode` is tmsh, so mode
-    // change 1.
-    out("\x1b]0;lb1-lab\x07\x1b[1mBIG-IP TMOS 17.0.0 lab device\x1b[0m\r\nLast login: lab console\r\n[admin@lb1:Active:Standalone] #"),
+    // Banner ending in the reported bash prompt: the identity contains a space
+    // (`Active:In Sync`) and the working directory has no marker. The platform
+    // starts unconfirmed, so this is mode change 1 (issue #284).
+    out("\x1b]0;lb1-lab\x07\x1b[1mBIG-IP TMOS 17.0.0 lab device\x1b[0m\r\nLast login: lab console\r\n[root@LAB-F5:Active:In Sync] config"),
     idle(300),
     // Line editing in bash: `lss` → `ls` → `ls-l`.
     type("lss"),
@@ -510,18 +511,18 @@ const F5_TMOS: Fixture = {
     out("-l"),
     key(...repeat("\x1b[D", 2)),
     type(" "),
-    out("\r\n[admin@lb1:Active:Standalone] # ls -l"),
+    out("\r\n[root@LAB-F5:Active:In Sync] config ls -l"),
     idle(400),
     key("\r"),
-    out("\r\n[admin@lb1:Active:Standalone] # ls -l\r\ntotal 8\r\ndrwxr-xr-x 2 admin admin 4096 Jan  1 00:00 config\r\n"),
+    out("\r\n[root@LAB-F5:Active:In Sync] config ls -l\r\ntotal 8\r\ndrwxr-xr-x 2 admin admin 4096 Jan  1 00:00 config\r\n"),
     idle(2100),
-    out("\r\n[admin@lb1:Active:Standalone] # "),
+    out("\r\n[root@LAB-F5:Active:In Sync] config "),
     idle(300),
     // Back to tmsh — the mode change the fixture covers.
     type("tmsh"),
     out("tmsh"),
     key("\r"),
-    out("\r\nadmin(tmos)# "),
+    out("\r\nroot@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)# "),
     idle(300),
     // Mode change 2 (bash → tmsh).
     type("modify auth user admin password"),
@@ -539,7 +540,7 @@ const F5_TMOS: Fixture = {
     type("not-a-real-password"),
     key("\r"),
     // tmsh prompt: same mode, secret cleared, prompt count 4.
-    out("\r\nadmin(tmos)# "),
+    out("\r\nroot@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)# "),
     idle(300),
     type("show sys"),
     out("show sys"),
@@ -561,10 +562,10 @@ const F5_TMOS: Fixture = {
 };
 
 /**
- * juniper-junos: operational → configuration → operational → shell. The first
- * prompt is `default_mode`, so the banner is a detection with no mode change;
- * each later prompt is one. The final partial command proves the mode filter:
- * only the shell set can supply the ghost.
+ * juniper-junos: operational → configuration → operational → shell. The
+ * platform starts unconfirmed, so the banner is the first mode change and each
+ * later prompt is one. The final partial command proves the mode filter: only
+ * the shell set can supply the ghost.
  */
 const JUNIPER_JUNOS: Fixture = {
   label: "juniper-junos",
@@ -580,8 +581,8 @@ const JUNIPER_JUNOS: Fixture = {
     command("cli", { mode: "shell" }),
   ],
   steps: [
-    // Banner (OSC title + bold) ending in the operational prompt. `default_mode`
-    // is operational, so this detection changes no mode.
+    // Banner (OSC title + bold) ending in the operational prompt. The platform
+    // starts unconfirmed, so this is mode change 1.
     out("\x1b]0;lab-junos\x07\x1b[1mJunos OS lab device\x1b[0m\r\n\r\nlab@lab-junos>"),
     idle(300),
     // Line editing: `showw` → `show` → `ver`.
@@ -601,19 +602,19 @@ const JUNIPER_JUNOS: Fixture = {
     // Prompt after the output, still operational.
     out("\r\nlab@lab-junos>"),
     idle(300),
-    // `configure` → configuration mode (mode change 1).
+    // `configure` → configuration mode (mode change 2).
     type("configure"),
     out("configure"),
     key("\r"),
     out("\r\nEntering configuration mode\r\n\r\n[edit]\r\nlab@lab-junos#"),
     idle(300),
-    // `exit` → back to operational (mode change 2).
+    // `exit` → back to operational (mode change 3).
     type("exit"),
     out("exit"),
     key("\r"),
     out("\r\nExiting configuration mode\r\n\r\nlab@lab-junos>"),
     idle(300),
-    // `start shell` → the FreeBSD `%` prompt (mode change 3).
+    // `start shell` → the FreeBSD `%` prompt (mode change 4).
     type("start shell"),
     out("start shell"),
     key("\r"),
@@ -634,7 +635,7 @@ const JUNIPER_JUNOS: Fixture = {
     ghost: "i",
     dropdown: true,
     prompts: 5,
-    modeChanges: 3,
+    modeChanges: 4,
     secrets: 0,
   },
 };
@@ -646,6 +647,87 @@ const FIXTURES: ReadonlyArray<Fixture> = [
   JUNIPER_JUNOS,
   F5_TMOS,
 ];
+
+// ─── F5 bash prompt forms (issue #284) ─────────────────────────────────────
+
+/**
+ * The bash prompt carries a working directory on a real BIG-IP:
+ * `[admin@bigip1:Active:Standalone] ~ #`. Before #284 the pattern matched only
+ * the no-cwd form, so the prompt went unrecognised and the mode stayed at the
+ * assumed `tmsh`. The table pins every form the index pattern must accept, and
+ * the tmsh pattern alongside it.
+ */
+describe("f5-tmos — prompt forms", () => {
+  function detect(prompt: string): { mode: string; changes: string[] } {
+    const changes: string[] = [];
+    const tracker = new LineTracker(
+      (mode) => changes.push(mode),
+      () => {},
+      () => {},
+    );
+    tracker.loadPatterns(TMOS_INDEX.prompt_patterns, TMOS_INDEX.default_mode, []);
+    tracker.feed(prompt);
+    vi.advanceTimersByTime(200);
+    return { mode: tracker.mode, changes };
+  }
+
+  it.each([
+    ["the reported no-marker working directory", "[root@LAB-F5:Active:In Sync] config"],
+    ["no working directory", "[admin@lb1:Active:Standalone] #"],
+    ["a home working directory", "[admin@bigip1:Active:Standalone] ~ #"],
+    ["an absolute working directory", "[admin@bigip1:Active:Standalone] /var/log #"],
+  ])("detects bash with %s", (_label, prompt) => {
+    expect(detect(prompt)).toEqual({ mode: "bash", changes: ["bash"] });
+  });
+
+  it.each([
+    ["the short root prompt", "admin(tmos)# "],
+    [
+      "the full host and context chain",
+      "root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)#",
+    ],
+    [
+      "a context path",
+      "root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos.ltm)#",
+    ],
+  ])("detects tmsh for %s", (_label, prompt) => {
+    expect(detect(prompt)).toEqual({ mode: "tmsh", changes: ["tmsh"] });
+  });
+
+  it("does not treat a bash prompt plus typed input as a prompt", () => {
+    const { changes } = detect("[admin@bigip1:Active:Standalone] ~ # ls -l");
+    expect(changes).toEqual([]);
+  });
+
+  it("ignores a markerless prompt extended by echoed input on repaint", () => {
+    let prompts = 0;
+    let tracker!: LineTracker;
+    tracker = new LineTracker(
+      () => {},
+      () => {
+        prompts++;
+        tracker.reset();
+      },
+      () => {},
+    );
+    tracker.loadPatterns(TMOS_INDEX.prompt_patterns, TMOS_INDEX.default_mode, []);
+
+    tracker.feed("[root@LAB-F5:Active:In Sync] config");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(1);
+
+    // A repaint writes the prompt and the typed buffer with no separator:
+    // `config` + `ls` reads as a longer directory name to the pattern alone.
+    tracker.feed("\r\n[root@LAB-F5:Active:In Sync] configls");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(1);
+
+    // A genuinely different prompt still detects.
+    tracker.feed("\r\n[root@LAB-F5:Active:In Sync] /var/log");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(2);
+  });
+});
 
 // ─── Replay ─────────────────────────────────────────────────────────────────
 
@@ -674,7 +756,10 @@ function replay(fixture: Fixture, schedule: Schedule): ReplayResult {
   const samples: Sample[] = [];
   const sent: string[] = [];
   // Mirrors of the tracker's private state, updated only from its callbacks.
-  let mode = fixture.index.default_mode;
+  // Seeded from the tracker after loadPatterns, so the harness follows the
+  // production unknown-until-detected rule (ADR-028) rather than guessing
+  // default_mode on a platform that can confirm prompts.
+  let mode = "";
   let secret = false;
   let prompts = 0;
   let modeChanges = 0;
@@ -716,11 +801,12 @@ function replay(fixture: Fixture, schedule: Schedule): ReplayResult {
     fixture.index.default_mode,
     fixture.index.secret_prompt_patterns ?? [],
   );
+  mode = tracker.mode;
   controller.setPlatformIndex(fixture.index);
   controller.loadCommands(fixture.commands, fixture.index.id, fixture.index.negation_prefix ?? null);
   controller.setConnected(true);
   controller.setSuggestionsEnabled(true);
-  controller.setMode(fixture.index.default_mode);
+  controller.setMode(mode);
 
   const decoder = new StreamingTextDecoder();
   decoder.reset();

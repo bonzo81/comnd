@@ -53,9 +53,25 @@ describe("LineTracker — prompt detection", () => {
     t.loadPatterns({ enable: "Router#" }, "enable");
     t.feed("Router#");
     vi.advanceTimersByTime(200);
+    // Prompt patterns exist, so the tracker starts unconfirmed: the first
+    // prompt is the "" → "enable" transition (ADR-028).
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+    expect(onModeChange).toHaveBeenCalledWith("enable");
     t.feed("Router#");
     vi.advanceTimersByTime(200);
-    expect(onModeChange).not.toHaveBeenCalled();
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts unconfirmed when the platform defines prompt patterns", () => {
+    const { t } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "privileged-exec");
+    expect(t.mode).toBe("");
+  });
+
+  it("starts at default_mode when the platform defines no prompt patterns", () => {
+    const { t } = makeTracker();
+    t.loadPatterns({}, "shell");
+    expect(t.mode).toBe("shell");
   });
 
   it("backspace echo (\\b \\b triples) deletes one char per erase, prompt then matches", () => {
