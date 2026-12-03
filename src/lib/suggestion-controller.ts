@@ -176,6 +176,10 @@ export class SuggestionController {
   // Typed while the buffer was untrusted and not yet shown by the echo.
   private unEchoedInput = "";
   private suggestionsEnabled = false;
+  // Mirror of the tracker's interactive state, so a rising edge hides the
+  // widgets once instead of on every output chunk. The gate itself always
+  // reads the live tracker flag.
+  private interactiveSuppressed = false;
   // Inline ghost text is an independent preference. Defaults on so a
   // directly-constructed controller keeps its historical behaviour; the view
   // always applies the stored value before a session accepts keystrokes.
@@ -216,7 +220,10 @@ export class SuggestionController {
 
   setConnected(connected: boolean): void {
     this.connected = connected;
-    if (!connected) this.secretInputActive = false;
+    if (!connected) {
+      this.secretInputActive = false;
+      this.interactiveSuppressed = false;
+    }
   }
 
   setSuggestionsEnabled(enabled: boolean): void {
@@ -371,9 +378,10 @@ export class SuggestionController {
   onOutput(text: string): void {
     const tracker = this.deps.tracker;
     tracker.feed(text);
+    this.onSuppressionStateChanged();
     if (this.cursorMoved) this.outputSinceCursorMove = true;
 
-    if (!this.receivingOutput && !tracker.isPassthrough) {
+    if (!this.receivingOutput && !tracker.isPassthrough && !tracker.isSuggestionSuppressed) {
       if (this.cursorMoved) {
         // Reconcile on every chunk but leave the flag set: a chunk may be only
         // the `\r` of a repaint, where the line is momentarily empty and the
@@ -435,7 +443,8 @@ export class SuggestionController {
     // pre-edit echo: trusting it would make the repaint land on a trusted
     // buffer and skip its reconcile. Wait for output that postdates the key.
     if (!this.outputSinceCursorMove) return;
-    if (!this.cursorMoved || this.receivingOutput || tracker.isPassthrough) return;
+    if (!this.cursorMoved || this.receivingOutput || tracker.isPassthrough
+      || tracker.isSuggestionSuppressed) return;
     const echoed = tracker.contentAfter(tracker.lastPrompt, this.shadowBuffer.content);
     if (echoed === null) return;
     this.consumeEchoedInput(echoed);
@@ -478,6 +487,7 @@ export class SuggestionController {
   /** Prompt detected - reset shadow buffer, suppress output flag. */
   onPromptDetected(): void {
     this.secretInputActive = false;
+    this.interactiveSuppressed = false;
     this.reset();
     this.receivingOutput = false;
     this.deps.tracker.reset();
@@ -503,11 +513,40 @@ export class SuggestionController {
     this.deps.sidebar.placeholder();
   }
 
+  /**
+   * Re-evaluate the tracker's interactive state after xterm parsed output (a
+   * pager footer rendered, the alternate buffer switched, or the slow
+   * passthrough armed). Every query already gates on the live flag; this hides
+   * the three surfaces once on the rising edge.
+   */
+  onSuppressionStateChanged(): void {
+    const suppressed = this.deps.tracker.isSuggestionSuppressed;
+    if (suppressed === this.interactiveSuppressed) return;
+    this.interactiveSuppressed = suppressed;
+    if (!suppressed) return;
+    this.cancelPendingQuery();
+    this.deps.ghost()?.hide();
+    this.deps.dropdown()?.hide();
+    this.deps.sidebar.placeholder();
+  }
+
+  /**
+   * Escape hatch for a wrong detection: drop interactive suppression and
+   * re-query the current line. The shadow buffer is deliberately kept, so a
+   * false positive does not discard what the user has typed.
+   */
+  resumeSuggestions(): void {
+    this.deps.tracker.clearInteractiveSuppression();
+    this.interactiveSuppressed = false;
+    this.refresh();
+  }
+
   // â”€â”€â”€ Query pipeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   /** Toolbar toggle re-query — either suggestion mode needs it. */
   refresh(): void {
     if (this.secretInputActive) return;
+    if (this.deps.tracker.isSuggestionSuppressed) return;
     if (!this.suggestionsEnabled && !this.ghostTextEnabled) return;
     // Same trust gate as the debounce: a line-editing key leaves the buffer
     // describing a cursor we have not seen echoed, so a ghost painted now would
@@ -520,6 +559,7 @@ export class SuggestionController {
   private debounceSuggestionQuery(text: string) {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.secretInputActive || !text || this.receivingOutput || this.cursorMoved || !this.connected
+      || this.deps.tracker.isSuggestionSuppressed
       || text.length > MAX_SHADOW_LEN) {
       this.deps.ghost()?.hide();
       if (this.deps.dropdown()?.isVisible()) {
@@ -546,6 +586,7 @@ export class SuggestionController {
 
   private showSuggestions(text: string) {
     if (this.secretInputActive) return;
+    if (this.deps.tracker.isSuggestionSuppressed) return;
     const results = this.engine.query(text);
 
     if (results.length === 0) {

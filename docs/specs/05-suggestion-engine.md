@@ -50,7 +50,8 @@ Bash prompts are user-configurable (`PS1`) and cannot be reliably parsed for mod
 
 * Default mode: `shell` (all commands shown)
 * No sub-mode detection (e.g. inside vim, python REPL, etc.)
-* If the app detects a non-prompt interactive context (rapid output, no recognisable prompt), suggestions are disabled (raw pass-through mode)
+* Pagers and full-screen programs suppress suggestions. Pager footers (`--More--`, `---(more)---`, `(END)`, `:`) and xterm's alternate buffer are detected without prompt patterns; a non-alt-screen pager clears at the learned or conventional bash prompt on the next idle tick.
+* If the app detects a non-prompt interactive context (rapid output, no recognisable prompt), the 2 s passthrough fallback suppresses suggestions on platforms with prompt patterns. It never arms on bash.
 
 Other platforms define their own prompt patterns in `index.yaml`. A platform that defines prompt patterns starts with no confirmed mode until its first prompt matches, so suggestions are unfiltered (all commands for the platform) in the meantime. `default_mode` applies only to a platform that defines no prompt patterns (for example linux-bash ships `prompt_patterns: {}`), where it is the platform's only mode rather than a guess. See ADR-028.
 
@@ -102,6 +103,15 @@ Both switches apply to every open session immediately and persist across a resta
   text off. `Tab` then accepts the highlighted row, or passes through when no row is shown
 
 Both surfaces update in real time as the user types, filtered by platform + version + current mode.
+
+## Interactive Programs
+
+Suggestions are hidden while an interactive program owns the terminal:
+
+* **Pager** — a rendered footer (`--More--`, Junos `---(more)---`, `(END)`, or the `less` colon) suppresses ghost text, the dropdown, and the side panel detail. The panel shows its placeholder instead.
+* **Full screen** — xterm's alternate buffer suppresses the same three surfaces for `top`, `nano`, `vim`, `less` and any other program that switches buffers.
+
+Keystrokes are never swallowed to hide a suggestion. Space and Enter still reach the pager exactly once, and Tab and Ctrl+W keep their context-sensitive and pass-through meanings. Suppression clears when a prompt returns; on bash it also clears at the learned or conventional prompt after a non-alt-screen pager. If detection is wrong, `Mod+Shift+S` (terminal-scope **Resume suggestions**, rebindable) drops the suppression for the current session without discarding the typed line. See ADR-029.
 
 ## Suggestion Sources (MVP)
 

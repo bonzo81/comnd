@@ -27,6 +27,7 @@ export type ShortcutAction =
   | "font-zoom-out"
   | "font-zoom-reset"
   | "toggle-suggestions" // terminal scope
+  | "resume-suggestions" // terminal scope
   | "scrollback-search" // terminal scope
   | "focus-search" // bare key
   | "shortcuts-modal" // bare key
@@ -82,6 +83,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "disconnect", label: "Disconnect", defaultKey: "Mod+Shift+Q", scope: "global", section: "terminal" },
   { id: "scrollback-search", label: "Scrollback search", defaultKey: "Mod+Shift+F", scope: "terminal", section: "terminal" },
   { id: "toggle-suggestions", label: "Toggle suggestion dropdown", defaultKey: "Ctrl+Space", scope: "terminal", section: "terminal", modLocked: true },
+  { id: "resume-suggestions", label: "Resume suggestions after a wrong interactive detection", defaultKey: "Mod+Shift+S", scope: "terminal", section: "terminal" },
 ];
 
 // ─── Platform resolution ────────────────────────────────────────────

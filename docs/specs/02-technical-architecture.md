@@ -108,7 +108,7 @@ This is the core technical challenge. The app must observe user input to power s
 
 **Edge cases:**
 
-* **Interactive commands** (e.g. `more`, `vi`, `top`): When the prompt detector identifies a non-prompt interactive context (rapid output with no idle gap, or unrecognised output patterns), the app enters **raw pass-through mode** — shadow buffer and suggestions disabled until next prompt is detected
+* **Interactive commands** (e.g. `more`, `vi`, `top`): suggestions are suppressed while an interactive program owns the screen. Full-screen state comes from xterm's alternate buffer (`terminal.buffer.onBufferChange`, `buffer.active.type === "alternate"`), never from escape-sequence scanning. Pager state comes from the rendered buffer: a debounced `onWriteParsed` samples the cursor row and the last viewport rows for `--More--`, Junos `---(more)---`, `(END)` and the `less` colon prompt. The existing 2 s passthrough remains a slow fallback on platforms with prompt patterns. Suppression clears on a prompt match, the alternate-buffer leave, a learned or conventional bash prompt at the idle tick, session reset, or the `Mod+Shift+S` resume shortcut. The gate only hides suggestion surfaces; keystrokes still reach the remote unchanged. See ADR-029.
 * **Remote tab-completion output**: When the remote device responds to Tab with completion options (multi-line output), the prompt detector treats this as command output. Shadow buffer resets on next detected prompt.
 * **Multi-line input**: Not supported in MVP — shadow buffer is single-line, reset on Enter
 * **Cisco** `**?**` **key**: Sends `?` to remote immediately (pass-through), remote displays help. Shadow buffer keeps the text before `?` so suggestions resume after help output.
@@ -124,7 +124,7 @@ Prompt detection powers both mode awareness and the shadow buffer reset. It oper
 3. **Regex matching** — the idle trailing text is matched against `prompt_patterns` from the active platform's `index.yaml`
 4. **Mode update** — if a pattern matches, the current mode is updated and the shadow buffer is reset (ready for new input)
 
-If no pattern matches after an idle gap, mode remains unchanged (assumed same context). If no prompt is detected for an extended period (e.g. during `vi` or `more`), raw pass-through mode is activated.
+If no pattern matches after an idle gap, mode remains unchanged (assumed same context). If no prompt is detected for an extended period (e.g. during `vi` or `more`), the 2 s passthrough fallback suppresses output highlighting and suggestions on a platform with prompt patterns. Immediate interactive detection does not depend on prompt patterns: xterm's alternate buffer covers full-screen programs on every platform, and rendered pager footers cover pagers on bash, which ships `prompt_patterns: {}`.
 
 ## KB Loading & Performance
 

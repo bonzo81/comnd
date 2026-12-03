@@ -379,3 +379,92 @@ describe("LineTracker — contentAfter / learnPrompt", () => {
     expect(onModeChange).toHaveBeenCalledWith("enable");
   });
 });
+describe("LineTracker — interactive suppression", () => {
+  it("a pager footer suppresses until a prompt, then clears", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    t.feed("Router#");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("alternate-buffer entry suppresses and leave clears through the prompt path", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+
+    t.setFullScreenActive(true);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+
+    t.setFullScreenActive(false);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+
+    // Repeated reports are not a transition and must not reset again.
+    t.setFullScreenActive(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("bash clears a pager at the learned prompt on the idle tick", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ pager");
+    t.learnPrompt("pager");
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    t.feed("\r\nPAGE 2\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("bash clears full-screen state at the learned prompt even without a leave edge", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ top");
+    t.learnPrompt("top");
+    t.setFullScreenActive(true);
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    t.feed("\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("the manual override clears suppression without resetting the line", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ half-typed");
+    t.notePagerFooter();
+    t.clearInteractiveSuppression();
+
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+    expect(t.currentLine).toBe("user@host:~$ half-typed");
+  });
+
+  it("the 2 s passthrough is part of the gate on pattern platforms only", () => {
+    const { t } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+    t.feed("top screen\nuptime line\n");
+    vi.advanceTimersByTime(2000);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    t.feed("Router#");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    const bash = makeTracker();
+    bash.t.loadPatterns({}, "shell");
+    bash.t.feed("output\nmore output\n");
+    vi.advanceTimersByTime(5000);
+    expect(bash.t.isSuggestionSuppressed).toBe(false);
+  });
+});

@@ -58,6 +58,8 @@ struct ConnState {
     line: Vec<u8>,
     /// Inside a `top` burst — only `q` is honored until it ends.
     in_top: bool,
+    /// Inside a `pager` burst — the next key advances to the last page.
+    in_pager: bool,
     /// Pending escape-sequence bytes; survives across `data()` calls so a
     /// sequence split over packets still parses.
     esc_buf: Vec<u8>,
@@ -111,7 +113,10 @@ impl MockHandler {
 
     /// Start a `top` burst: ~30 lines of fake output with NO trailing prompt.
     /// The missing prompt is what drives the LineTracker into passthrough.
+    /// The alternate-screen sequence mirrors a real full-screen program, so the
+    /// app's `buffer.onBufferChange` path is exercised rather than a stub.
     fn start_top(&mut self, out: &mut Vec<u8>) {
+        out.extend_from_slice(b"\x1b[?1049h");
         for i in 0..30u32 {
             out.extend_from_slice(
                 format!(
@@ -125,12 +130,23 @@ impl MockHandler {
         self.state.in_top = true;
     }
 
+    /// Start a two-page pager: the first page ends at a `--More--` footer
+    /// with no trailing prompt, exactly like a device pager waiting for a key.
+    fn start_pager(&mut self, out: &mut Vec<u8>) {
+        out.extend_from_slice(b"\r\nPAGE 1\r\n--More--");
+        self.state.in_pager = true;
+    }
+
     /// Handle a submitted command (Enter). Mutates the prompt on cisco
     /// `enable`/`disable`; everything else yields canned output containing an
     /// IP so the output highlighter has something to match.
     fn dispatch_command(&mut self, cmd: &str, out: &mut Vec<u8>) {
         if cmd == "top" {
             self.start_top(out);
+            return;
+        }
+        if cmd == "pager" {
+            self.start_pager(out);
             return;
         }
         if cmd == "burst" {
@@ -205,9 +221,20 @@ impl MockHandler {
         if self.state.in_top {
             if b == b'q' {
                 self.state.in_top = false;
+                out.extend_from_slice(b"\x1b[?1049l");
                 out.extend_from_slice(b"\r\n");
                 out.extend_from_slice(self.state.prompt.as_bytes());
             }
+            return;
+        }
+
+        // Pager footer: any key advances to the last page and re-prompts. The
+        // footer itself has no trailing prompt, so the app must suppress
+        // suggestions until the prompt below arrives.
+        if self.state.in_pager {
+            self.state.in_pager = false;
+            out.extend_from_slice(b"\r\nPAGE 2\r\n");
+            out.extend_from_slice(self.state.prompt.as_bytes());
             return;
         }
 
@@ -1086,6 +1113,8 @@ mod tests {
         h.handle_byte(0x0d, &mut out);
         assert!(h.state.in_top);
         let text = String::from_utf8_lossy(&out).into_owned();
+        // A real full-screen program enters the alternate buffer.
+        assert!(text.starts_with("\x1b[?1049h"));
         assert_eq!(text.matches("\r\n").count(), 30);
         assert!(!text.ends_with("user@host:~$ "));
 
@@ -1093,7 +1122,42 @@ mod tests {
         h.handle_byte(b'x', &mut out);
         assert!(out.is_empty());
         h.handle_byte(b'q', &mut out);
-        assert_eq!(out, b"\r\nuser@host:~$ ");
+        assert_eq!(out, b"\x1b[?1049l\r\nuser@host:~$ ");
         assert!(!h.state.in_top);
+    }
+
+    /// `pager` stops at a `--More--` footer; the next key advances and
+    /// re-prompts. Drives the rendered-footer suppression path.
+    #[test]
+    fn mock_shell_pager_advances() {
+        let mut h = MockHandler {
+            state: ConnState {
+                user: "root".into(),
+                prompt: "user@host:~$ ".into(),
+                ..Default::default()
+            },
+            kbd_int: KbdIntPersona::BrowserAuth,
+            received: None,
+            closed: None,
+            pty_sizes: None,
+            mute_output: false,
+        };
+
+        let mut out = Vec::new();
+        for b in b"pager" {
+            h.handle_byte(*b, &mut out);
+        }
+        out.clear();
+        h.handle_byte(0x0d, &mut out);
+        assert!(h.state.in_pager);
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert!(text.contains("PAGE 1"));
+        assert!(text.ends_with("--More--"));
+        assert!(!text.ends_with("user@host:~$ "));
+
+        out.clear();
+        h.handle_byte(b' ', &mut out);
+        assert_eq!(out, b"\r\nPAGE 2\r\nuser@host:~$ ");
+        assert!(!h.state.in_pager);
     }
 }

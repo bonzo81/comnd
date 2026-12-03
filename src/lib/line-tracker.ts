@@ -19,8 +19,15 @@ export class LineTracker {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private noMatchTimer: ReturnType<typeof setTimeout> | null = null;
   // Interactive-app passthrough: set when no prompt has matched for >2s while
-  // data keeps arriving (vi/more/top). Suppresses output highlighting.
+  // data keeps arriving (vi/more/top). Slow fallback for platforms with prompt
+  // patterns; suppresses output highlighting and suggestions.
   private passthrough = false;
+  // Immediate interactive-program state. `pagerActive` is armed by a rendered
+  // pager footer; `fullScreenActive` follows xterm's alternate buffer (see
+  // setFullScreenActive). Either suppresses suggestions until a prompt or the
+  // manual override clears them.
+  private pagerActive = false;
+  private fullScreenActive = false;
   private secretPromptActive = false;
   /** Text of the last matched prompt (trimmed) — used for echo re-sync. */
   private lastPromptText = "";
@@ -73,13 +80,8 @@ export class LineTracker {
     this.currentMode = this.patterns.size > 0 ? "" : defaultMode;
     this.secretPromptActive = false;
     this.lastPromptText = "";
-    // No patterns → can't detect prompts → passthrough is meaningless. Leave
-    // it off so highlighting is never suppressed by a stuck passthrough flag.
-    this.passthrough = false;
-    if (this.noMatchTimer) {
-      clearTimeout(this.noMatchTimer);
-      this.noMatchTimer = null;
-    }
+    // New session: no interactive program and no stale passthrough window.
+    this.clearInteractiveSuppression();
     // New session context — drop the previous session's line state, including
     // any escape sequence the old stream left half-delivered.
     this.reset();
@@ -98,6 +100,7 @@ export class LineTracker {
    */
   resetStream() {
     this.stripper.reset();
+    this.clearInteractiveSuppression();
   }
 
   /**
@@ -175,21 +178,28 @@ export class LineTracker {
       }
     }
 
-    // Bash has no reliable configured prompt pattern. While recovering from a
-    // secret prompt, prefer a previously learned/detected exact prefix; if it
-    // changed (e.g. sudo -i), accept a standalone conventional or bracketed
-    // shell prompt. This heuristic is scoped to secret recovery.
-    if (this.secretPromptActive && this.patterns.size === 0) {
-      const knownPrompts = [this.learnedPrompt.trim(), this.lastPromptText.trim()];
-      if (knownPrompts.some((prompt) => prompt && text === prompt)) {
-        this.detectNormalPrompt(text, this.currentMode);
-      } else if (
-        /^[\w.-]+(?:@[\w.-]+)?(?::[^\s#$]*)?[#$]$/.test(text)
-        || /^\[[^\]\r\n]+\][#$]$/.test(text)
-      ) {
-        this.detectNormalPrompt(text, this.currentMode);
-      }
+    // Bash has no reliable configured prompt pattern. Two cases use a
+    // conventional shell prompt here:
+    //  - recovering from a secret prompt (prefer the learned/detected prefix;
+    //    if it changed, e.g. sudo -i, accept the conventional shape);
+    //  - leaving a pager/full-screen program, which prints the shell prompt
+    //    again. This is the only recovery path on a platform with no
+    //    prompt_patterns (linux-bash ships {}).
+    if (
+      this.patterns.size === 0
+      && (this.secretPromptActive || this.pagerActive || this.fullScreenActive)
+      && this.looksLikeShellPrompt(text)
+    ) {
+      this.detectNormalPrompt(text, this.currentMode);
     }
+  }
+
+  /** A learned/detected prompt, or a conventional standalone shell prompt. */
+  private looksLikeShellPrompt(text: string): boolean {
+    const knownPrompts = [this.learnedPrompt.trim(), this.lastPromptText.trim()];
+    if (knownPrompts.some((prompt) => prompt && text === prompt)) return true;
+    return /^[\w.-]+(?:@[\w.-]+)?(?::[^\s#$]*)?[#$]$/.test(text)
+      || /^\[[^\]\r\n]+\][#$]$/.test(text);
   }
 
   private matchSecretPrompt(text: string): boolean {
@@ -212,14 +222,72 @@ export class LineTracker {
       this.currentMode = mode;
       this.onModeChange(mode);
     }
-    // Successful prompt match — clear passthrough (interactive app exited)
-    this.passthrough = false;
+    // Successful prompt match — clear every interactive-program state.
+    this.pagerActive = false;
+    this.fullScreenActive = false;
+    this.clearPassthrough();
     this.lastPromptText = text;
+    this.onPromptDetected();
+  }
+
+  private clearPassthrough(): void {
+    this.passthrough = false;
     if (this.noMatchTimer) {
       clearTimeout(this.noMatchTimer);
       this.noMatchTimer = null;
     }
+  }
+
+  /**
+   * Follow xterm's alternate buffer. The terminal view owns the source of truth
+   * (`buffer.active.type`) and pushes every transition here.
+   *
+   * Entering suppresses suggestions immediately. Leaving is also the
+   * "interactive program ended" edge on a platform with no prompt patterns
+   * (bash), so it resets the shadow buffer through the normal prompt path:
+   * keys typed into the program are not a command.
+   */
+  setFullScreenActive(active: boolean): void {
+    if (active === this.fullScreenActive) return;
+    this.fullScreenActive = active;
+    if (active) {
+      // The program is about to paint its own screen; the current line is no
+      // longer meaningful input.
+      this.line = "";
+      this.lastLineValue = "";
+      return;
+    }
+    this.pagerActive = false;
+    this.secretPromptActive = false;
+    this.clearPassthrough();
     this.onPromptDetected();
+  }
+
+  /** A rendered pager footer was seen — suppress until a prompt returns. */
+  notePagerFooter(): void {
+    this.pagerActive = true;
+  }
+
+  /**
+   * Manual override from the resume-suggestions shortcut: drop interactive
+   * suppression without resetting the line or shadow buffer, so a wrong
+   * detection does not discard what the user has typed.
+   */
+  clearInteractiveSuppression(): void {
+    this.pagerActive = false;
+    this.fullScreenActive = false;
+    this.clearPassthrough();
+  }
+
+  /**
+   * True while an interactive program owns the terminal: a pager footer is
+   * waiting for a key, xterm is on the alternate buffer, or the slow
+   * passthrough fallback has armed on a platform with prompt patterns.
+   */
+  get isSuggestionSuppressed(): boolean {
+    return this.pagerActive
+      || this.fullScreenActive
+      || (this.patterns.size > 0 && this.passthrough);
   }
 
   /**

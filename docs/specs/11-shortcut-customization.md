@@ -77,6 +77,7 @@ These are interaction semantics, not shortcuts. Remapping them would break the s
 | `Ctrl+Shift+W` | `⌘⇧W` | Close session tab | global |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | `⌘=` / `⌘-` / `⌘0` | Font zoom in / out / reset | global |
 | `Ctrl+Space` | `Ctrl+Space` | Toggle suggestion dropdown | terminal |
+| `Ctrl+Shift+S` | `⌘⇧S` | Resume suggestions after a wrong pager / full-screen detection | terminal |
 | `Ctrl+Shift+F` | `⌘⇧F` | Scrollback search | terminal |
 | `/` | `/` | Focus global search | global (bare key) |
 | `?` | `?` | Shortcuts modal | global (bare key) |
@@ -114,7 +115,7 @@ Core utilities:
 ### Handler conversion
 
 - `registerGlobalShortcuts()` (`main.ts:931`) becomes a loop over the registry — the stale dual-maintenance problem dies.
-- Terminal-scope: only `Ctrl+Space` and `Ctrl+Shift+F` consult the registry. Tab / Escape / arrows stay hardcoded (fixed semantics). `Ctrl+Shift+F` is matched in the attach handler (terminal-view.ts:299); `Ctrl+Space` is matched in `routeKeystroke` (suggestion-controller.ts:99) as the byte `\x00` — the registry must expose a combo→control-byte lookup so the byte branch can match the rebound combo.
+- Terminal-scope: `Ctrl+Space`, `Ctrl+Shift+F` and `Ctrl+Shift+S` consult the registry. Tab / Escape / arrows stay hardcoded (fixed semantics). `Ctrl+Shift+F` and `Ctrl+Shift+S` are matched in the attach handler (terminal-view.ts); `Ctrl+Space` is matched in `routeKeystroke` (suggestion-controller.ts:99) as the byte `\x00` — the registry must expose a combo→control-byte lookup so the byte branch can match the rebound combo.
 - Component-local widget navigation stays hardcoded — mapping it adds conflict surface for near-zero value.
 
 ### macOS handling
