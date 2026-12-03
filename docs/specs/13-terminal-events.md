@@ -20,6 +20,8 @@ survive app restarts; detected events do not.
 - Add/edit modal: name, literal contains/prefix values, case-sensitive toggle
   (off by default), visible color swatches, platform assignments and default
   visibility. User commands has only its visibility toggle.
+- Every other event can be deleted from the list. Deletion asks for
+  confirmation, then removes the rule and its marks from open terminals.
 - Session filters and text search update the event list and ruler together.
   Settings changes re-evaluate retained output without rewriting terminal text.
 - The panel can add a temporary literal text match with an automatic color.

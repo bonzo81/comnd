@@ -2029,6 +2029,17 @@ async function main() {
           "Events: valid multi-platform rule did not save");
         assert.equal(await browser.execute(() => !!document.querySelector('[data-event-edit="commands"]')), false,
           "Events: User commands must not have an editor");
+        assert.equal(await browser.execute(() => !!document.querySelector('[data-event-delete="commands"]')), false,
+          "Events: User commands must not have a delete control");
+        await actOn(browser, '[data-event-delete="warnings"]');
+        await waitForSelector(browser, ".delete-confirm", "Events: deleting an event did not ask for confirmation");
+        await actOn(browser, ".delete-confirm .confirm-ok");
+        await waitFor(browser, () => !document.querySelector('[data-event-delete="warnings"]'),
+          "Events: the deleted event is still listed");
+        await browser.waitUntil(async () => {
+          const configured = await invoke(browser, "get_app_config");
+          return !configured.terminal_events.rules.some((rule) => rule.id === "warnings");
+        }, { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: deleting an event did not persist" });
         await actOn(browser, "#events-enabled");
         await browser.waitUntil(async () => (await invoke(browser, "get_app_config")).terminal_events.enabled,
           { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: global enable did not persist" });
@@ -2036,6 +2047,9 @@ async function main() {
         // createAndConnect reloads the app: collection must come from saved settings.
         await createAndConnect(browser, dataDir);
         await waitForConnection(browser);
+        const reloaded = await invoke(browser, "get_app_config");
+        assert(!reloaded.terminal_events.rules.some((rule) => rule.id === "warnings"),
+          "Events: the deleted event returned after an app reload");
         await sendKeys(browser, "echo event-smoke");
         await sendKeys(browser, "\uE007");
         await panelShortcut(browser);

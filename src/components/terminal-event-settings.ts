@@ -1,3 +1,4 @@
+import { confirmDialog } from "../lib/confirm-dialog";
 import { escAttr, escHtml } from "../lib/format";
 import { icons } from "../lib/icons";
 import { openModal, type ModalHandle } from "../lib/modal";
@@ -44,9 +45,13 @@ export class TerminalEventSettings {
               <div class="event-platform-tags">${rule.platforms.map((id) => `<span class="event-platform-tag">${escHtml(id === "*" ? "All platforms" : getPlatformMeta(id).label)}</span>`).join("")}</div>
             </div>
             <input type="checkbox" class="settings-switch" data-event-default="${escAttr(rule.id)}" aria-label="Show ${escAttr(rule.name)} by default" ${rule.visible ? "checked" : ""}>
-            ${rule.type === "command" ? "<span></span>" : `<button type="button" class="btn-icon" data-event-edit="${escAttr(rule.id)}" aria-label="Edit ${escAttr(rule.name)}" title="Edit event">${icons.pencil}</button>`}
+            <div class="event-row-actions">
+              ${rule.type === "command" ? "" : `<button type="button" class="btn-icon" data-event-edit="${escAttr(rule.id)}" aria-label="Edit ${escAttr(rule.name)}" title="Edit event">${icons.pencil}</button>
+              <button type="button" class="btn-icon" data-event-delete="${escAttr(rule.id)}" aria-label="Delete ${escAttr(rule.name)}" title="Delete event">${icons.trash}</button>`}
+            </div>
           </div>`).join("")}
       </div>
+
       <p class="settings-row-desc">Default controls visibility in new sessions. Live filters never change these rules. Events expire with scrollback and are not saved to disk. Commands are recorded only while the explorer is enabled.</p>`;
     this.root.querySelector<HTMLInputElement>("#events-enabled")!.addEventListener("change", (event) => {
       const next = structuredClone(getTerminalEvents());
@@ -56,6 +61,9 @@ export class TerminalEventSettings {
     this.root.querySelector("#event-add")!.addEventListener("click", () => this.edit());
     this.root.querySelectorAll<HTMLButtonElement>("[data-event-edit]").forEach((button) => {
       button.addEventListener("click", () => this.edit(button.dataset.eventEdit));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>("[data-event-delete]").forEach((button) => {
+      button.addEventListener("click", () => this.remove(button.dataset.eventDelete));
     });
     this.root.querySelectorAll<HTMLInputElement>("[data-event-default]").forEach((input) => {
       input.addEventListener("change", () => {
@@ -157,6 +165,23 @@ export class TerminalEventSettings {
         modal.close(); this.modal = null;
         this.render(`[data-event-edit="${rule.id}"]`);
       });
+    });
+  }
+
+  /** Built-in User commands has no editor and no delete control. */
+  private remove(id: string | undefined): void {
+    const rule = getTerminalEvents().rules.find((item) => item.id === id);
+    if (!rule || rule.type === "command") return;
+    confirmDialog({
+      title: "Delete event",
+      message: `Delete <strong>${escHtml(rule.name)}</strong>? Matching marks disappear from open terminals. This cannot be undone.`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        const next = structuredClone(getTerminalEvents());
+        next.rules = next.rules.filter((item) => item.id !== rule.id);
+        void this.save(next).then(() => this.render("#event-add"));
+      },
     });
   }
 

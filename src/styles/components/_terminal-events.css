@@ -27,9 +27,15 @@
 .event-settings-head,
 .event-settings-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(var(--font-size-sm) * 5) var(--space-6);
+  grid-template-columns: minmax(0, 1fr) calc(var(--font-size-sm) * 5) max-content;
   gap: var(--space-3);
   align-items: center;
+}
+.event-row-actions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--space-1);
 }
 .event-settings-head {
   font-size: var(--font-size-xs);

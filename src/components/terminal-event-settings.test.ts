@@ -39,6 +39,26 @@ describe("event settings", () => {
     settings.dispose();
   });
 
+  it("deletes an event only after confirmation, and never offers User commands", async () => {
+    const { root, saved, settings } = mount();
+    expect(root.querySelector('[data-event-delete="commands"]')).toBeNull();
+    expect(root.querySelector('[data-event-edit="commands"]')).toBeNull();
+
+    root.querySelector<HTMLButtonElement>('[data-event-delete="warnings"]')!.click();
+    const dialog = document.querySelector<HTMLElement>(".delete-confirm")!;
+    expect(dialog.textContent).toContain("Warnings");
+    dialog.querySelector<HTMLButtonElement>(".confirm-cancel")!.click();
+    expect(getTerminalEvents().rules.some((rule) => rule.id === "warnings")).toBe(true);
+    expect(saved).not.toHaveBeenCalled();
+
+    root.querySelector<HTMLButtonElement>('[data-event-delete="warnings"]')!.click();
+    document.querySelector<HTMLButtonElement>(".delete-confirm .confirm-ok")!.click();
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(getTerminalEvents().rules.some((rule) => rule.id === "warnings")).toBe(false);
+    expect(root.querySelector('[data-event-delete="warnings"]')).toBeNull();
+    settings.dispose();
+  });
+
   it("cancels drafts, rejects missing platforms, and keeps previous rules after failed saves", async () => {
     const { h, root, saved, settings, edit } = mount();
     edit();

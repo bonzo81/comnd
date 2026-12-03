@@ -46,6 +46,10 @@ Assign one event to several platforms, or select **All platforms**. The
 **Show by default in new sessions** option sets its initial visibility.
 **User commands** has a visibility switch, but no editor.
 
+Each other event has edit and delete buttons. **Delete event** asks for
+confirmation, then removes the rule and its marks from open terminals.
+**User commands** cannot be deleted.
+
 Saved changes apply to retained output in open terminals. Rules survive app
 restarts, but detected events do not. Use the
 [Events tab](05-side-panel.md#event-explorer) to filter a session without changing
