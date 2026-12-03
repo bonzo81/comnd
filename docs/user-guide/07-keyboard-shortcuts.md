@@ -10,7 +10,7 @@ These shortcuts work while you are connected to a device with an active SSH sess
 | `Ctrl+Space` | Toggle suggestion dropdown (auto-show the list while typing) |
 | `Escape` | See [Escape Cascade](#escape-cascade) |
 | `↑` / `↓` | Navigate dropdown items if the dropdown is open. Navigate remote command history if it is closed |
-| `Enter` | Send the typed command to the device (always). Closes the dropdown if it is open |
+| `Enter` | Accept the highlighted dropdown row if the dropdown is open (no submit). Otherwise send the typed command to the device |
 | `Ctrl+Shift+F` | Search terminal scrollback |
 | `Ctrl+Shift+W` | Close active tab (after a confirmation dialog) |
 | `Ctrl+Shift+Q` | Disconnect active session (after a confirmation dialog) |

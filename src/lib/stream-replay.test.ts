@@ -14,7 +14,10 @@
  * still shift the phase of the 2 s passthrough window, which suppresses the
  * echo re-sync while it holds — the issue allows that, so the interleaved run
  * is compared on final state only, while the byte-only schedules have to agree
- * at every step and at every settled checkpoint.
+ * at every step and at every settled checkpoint. The same clock shift lets a
+ * suggestion query land before an Enter that the byte-only schedules send with
+ * the dropdown still closed; Enter accepts a highlighted row, so the sent bytes
+ * are compared only between the schedules that share one timeline.
  * The replay uses the real path (`StreamingTextDecoder.decode` →
  * `SuggestionController.onOutput` → `LineTracker.feed`) with the real
  * `GhostText` and `Dropdown`; there is no second parser, stripper or prompt
@@ -829,9 +832,14 @@ describe("stream replay — chunking schedules are equivalent", () => {
             );
           }
         }
-        // The keystroke path is schedule-independent by construction; asserting
-        // it keeps a stray interception (Tab, Ctrl+W) from hiding in a fixture.
-        expect(run.sent.join("|"), `${run.label} sent bytes`).toBe(baseline.sent.join("|"));
+        // Byte-only schedules share one timeline, so their keystroke path is
+        // schedule-independent; asserting that keeps a stray interception
+        // (Tab, Ctrl+W) from hiding in a fixture. A gap schedule changes timer
+        // phase: its query can open the dropdown before an Enter the others
+        // send closed, and Enter accepts a highlighted row by design.
+        if (run.gap === 0) {
+          expect(run.sent.join("|"), `${run.label} sent bytes`).toBe(baseline.sent.join("|"));
+        }
       }
 
       for (const run of runs) {

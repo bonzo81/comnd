@@ -46,7 +46,7 @@ The dropdown is off by default. Turn it on to see every match while you type.
 - **Press `Ctrl+Space`** or choose **Command suggestions** from the controls menu to toggle it (the setting persists between sessions). This switch does not change inline ghost text.
 - When enabled, the dropdown appears as soon as you type a recognized prefix. The list shows below your cursor, or above it if there is not enough room.
 - Navigate with `↑` and `↓`
-- Accept with `Tab` (`Enter` always submits the typed command to the device)
+- Accept with `Tab` or `Enter`; accepting places the completion without submitting, even when the command is already complete. `Enter` with no dropdown open submits the typed command, so a second `Enter` sends the accepted line
 - Dismiss with `Escape`
 
 The dropdown works independently of inline ghost text. With ghost text off it still opens, updates as you type, and accepts a row with `Tab`; you just do not see an inline completion beside it.

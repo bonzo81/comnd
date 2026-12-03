@@ -92,7 +92,11 @@ Both switches apply to every open session immediately and persist across a resta
 * The horizontal anchor is a preference (Settings → Terminal → **Suggestion box position**):
   follow the cursor column (default) or stay fixed at the terminal's left edge; the vertical
   placement is the same either way
-* Navigate with arrow keys, accept with `Tab` (`Enter` always submits to the remote)
+* Navigate with arrow keys, accept with `Tab` or `Enter`: both place the highlighted
+  row's completion on the terminal without submitting, even when nothing is left to
+  insert. `Enter` with no dropdown open submits to the remote, so a second `Enter`
+  sends the accepted line
+* Click a row to accept it; focus returns to the terminal for the next keystroke
 * Dismiss with `Escape`; switching the toggle off hides it immediately
 * The dropdown is independent of ghost text: it opens, navigates and accepts with ghost
   text off. `Tab` then accepts the highlighted row, or passes through when no row is shown

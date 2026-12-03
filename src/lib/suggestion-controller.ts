@@ -101,6 +101,11 @@ function routeKeystroke(
     return { action: { kind: "send", data }, shadowOps: [{ op: "reset" }] };
   }
 
+  // Enter accepts the highlighted row instead of submitting the partial
+  // command; with no dropdown open it falls through and submits as usual.
+  if (data === "\r" && view.dropdownVisible)
+    return { action: { kind: "acceptDropdown" }, shadowOps: [] };
+
   if (data === "\x1b") {
     if (view.dropdownVisible) return { action: { kind: "noop" }, shadowOps: [], hideDropdown: true };
     if (view.sidebarOpen) return { action: { kind: "noop" }, shadowOps: [], dismissSidebar: true };
@@ -266,10 +271,11 @@ export class SuggestionController {
         this.acceptDropdownSelection();
         break;
       case "acceptGhost": {
+        this.cancelPendingQuery();
         const rem = ghost?.getCurrentRemainder();
         if (rem) {
           this.deps.send(rem);
-          this.reset();
+          this.keepAcceptedLine(rem);
         }
         ghost?.hide();
         break;
@@ -322,7 +328,32 @@ export class SuggestionController {
     this.outputSinceCursorMove = false;
   }
 
-  /** Reset the shadow buffer and trust state (Enter/Ctrl+C/prompt/accept). */
+  /**
+   * Drop a scheduled query. Accepting closes the widgets, so a timer armed by
+   * the keystroke before the accept must not reopen them against the retained
+   * line before the user types again.
+   */
+  private cancelPendingQuery(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  /**
+   * The accepted completion is now on the remote line, so the shadow buffer
+   * keeps it. No query fires here: the suggestion widgets are closing, and the
+   * next keystroke re-queries against the whole line (so a token typed after an
+   * accept is still matched inside the accepted command).
+   */
+  private keepAcceptedLine(text: string): void {
+    this.shadowBuffer.setContentQuietly(this.shadowBuffer.content + text);
+    this.cursorMoved = false;
+    this.unEchoedInput = "";
+    this.outputSinceCursorMove = false;
+  }
+
+  /** Reset the shadow buffer and trust state (Enter/Ctrl+C/prompt). */
   private reset(): void {
     this.shadowBuffer.reset();
     this.cursorMoved = false;
@@ -658,12 +689,15 @@ export class SuggestionController {
    */
   acceptFromDropdown(cmd: Command, payload: GhostPayload | null): void {
     if (this.secretInputActive) return;
+    // Also cancelled when the row inserts nothing: the accept still closes the
+    // widgets, and no pending query may reopen them.
+    this.cancelPendingQuery();
     const text = payload
       ? ghostPayloadAcceptText(payload)
       : this.remainderFor(cmd.name, this.shadowBuffer.content);
     if (text) {
       this.deps.send(text);
-      this.reset();
+      this.keepAcceptedLine(text);
     }
     this.deps.ghost()?.hide();
   }
