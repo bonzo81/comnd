@@ -274,6 +274,32 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.input).toBe("tok");
   });
 
+  it("accepting cancels a pending query so the list cannot reopen", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "sh");
+    vi.advanceTimersByTime(50);
+    expect(ctx.dropdown.isVisible()).toBe(true);
+
+    // Re-type the prefix so a query is pending when the accept lands.
+    ctx.c.keyIn("\x7f");
+    ctx.c.keyIn("h");
+    ctx.c.keyIn("\t");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("ow interfaces");
+    expect(ctx.dropdown.isVisible()).toBe(false);
+
+    // The pending timer must not fire against the retained line and reopen it.
+    vi.advanceTimersByTime(100);
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    // The next Enter therefore submits instead of accepting again.
+    ctx.c.keyIn("\r");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("\r");
+  });
+
   it("keeps the accepted line so the next token is matched inside that command", () => {
     const ctx = makeController();
     const ip: Command = {

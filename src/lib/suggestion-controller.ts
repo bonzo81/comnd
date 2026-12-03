@@ -271,6 +271,7 @@ export class SuggestionController {
         this.acceptDropdownSelection();
         break;
       case "acceptGhost": {
+        this.cancelPendingQuery();
         const rem = ghost?.getCurrentRemainder();
         if (rem) {
           this.deps.send(rem);
@@ -325,6 +326,18 @@ export class SuggestionController {
   markCursorMoved(): void {
     this.cursorMoved = true;
     this.outputSinceCursorMove = false;
+  }
+
+  /**
+   * Drop a scheduled query. Accepting closes the widgets, so a timer armed by
+   * the keystroke before the accept must not reopen them against the retained
+   * line before the user types again.
+   */
+  private cancelPendingQuery(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
   }
 
   /**
@@ -676,6 +689,9 @@ export class SuggestionController {
    */
   acceptFromDropdown(cmd: Command, payload: GhostPayload | null): void {
     if (this.secretInputActive) return;
+    // Also cancelled when the row inserts nothing: the accept still closes the
+    // widgets, and no pending query may reopen them.
+    this.cancelPendingQuery();
     const text = payload
       ? ghostPayloadAcceptText(payload)
       : this.remainderFor(cmd.name, this.shadowBuffer.content);
