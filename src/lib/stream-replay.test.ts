@@ -231,8 +231,8 @@ const TMOS_INDEX = platform(
   "f5-tmos",
   // knowledge-base/f5-tmos/index.yaml
   {
-    tmsh: "^[\\w\\-]+(?:@\\([\\w\\-\\.]+\\))?\\(tmos(\\.[\\w]+)?\\)#\\s*$",
-    bash: "^\\[[\\w\\-\\.@:]+\\S*\\]\\s*(?:\\S+\\s+)?[\\s\\$#]*$",
+    tmsh: "^[\\w\\-]+(?:@(?:\\([^)]*\\))+)?\\(tmos(?:\\.[\\w]+)?\\)#\\s*$",
+    bash: "^\\[[^\\s\\]]+@[^\\]\\r\\n]*\\](?:\\s+[^\\s#$]+)?(?:\\s*[\\$#])?\\s*$",
   },
   "tmsh",
   [
@@ -494,9 +494,10 @@ const F5_TMOS: Fixture = {
   index: TMOS_INDEX,
   commands: [command("show sys version", { mode: "tmsh" }), command("list auth user", { mode: "tmsh" })],
   steps: [
-    // Banner ending in the bash prompt, with a working directory: the platform
+    // Banner ending in the reported bash prompt: the identity contains a space
+    // (`Active:In Sync`) and the working directory has no marker. The platform
     // starts unconfirmed, so this is mode change 1 (issue #284).
-    out("\x1b]0;lb1-lab\x07\x1b[1mBIG-IP TMOS 17.0.0 lab device\x1b[0m\r\nLast login: lab console\r\n[admin@lb1:Active:Standalone] ~ #"),
+    out("\x1b]0;lb1-lab\x07\x1b[1mBIG-IP TMOS 17.0.0 lab device\x1b[0m\r\nLast login: lab console\r\n[root@LAB-F5:Active:In Sync] config"),
     idle(300),
     // Line editing in bash: `lss` → `ls` → `ls-l`.
     type("lss"),
@@ -507,18 +508,18 @@ const F5_TMOS: Fixture = {
     out("-l"),
     key(...repeat("\x1b[D", 2)),
     type(" "),
-    out("\r\n[admin@lb1:Active:Standalone] ~ # ls -l"),
+    out("\r\n[root@LAB-F5:Active:In Sync] config ls -l"),
     idle(400),
     key("\r"),
-    out("\r\n[admin@lb1:Active:Standalone] ~ # ls -l\r\ntotal 8\r\ndrwxr-xr-x 2 admin admin 4096 Jan  1 00:00 config\r\n"),
+    out("\r\n[root@LAB-F5:Active:In Sync] config ls -l\r\ntotal 8\r\ndrwxr-xr-x 2 admin admin 4096 Jan  1 00:00 config\r\n"),
     idle(2100),
-    out("\r\n[admin@lb1:Active:Standalone] ~ # "),
+    out("\r\n[root@LAB-F5:Active:In Sync] config "),
     idle(300),
     // Back to tmsh — the mode change the fixture covers.
     type("tmsh"),
     out("tmsh"),
     key("\r"),
-    out("\r\nadmin(tmos)# "),
+    out("\r\nroot@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)# "),
     idle(300),
     // Mode change 2 (bash → tmsh).
     type("modify auth user admin password"),
@@ -536,7 +537,7 @@ const F5_TMOS: Fixture = {
     type("not-a-real-password"),
     key("\r"),
     // tmsh prompt: same mode, secret cleared, prompt count 4.
-    out("\r\nadmin(tmos)# "),
+    out("\r\nroot@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)# "),
     idle(300),
     type("show sys"),
     out("show sys"),
@@ -668,6 +669,7 @@ describe("f5-tmos — prompt forms", () => {
   }
 
   it.each([
+    ["the reported no-marker working directory", "[root@LAB-F5:Active:In Sync] config"],
     ["no working directory", "[admin@lb1:Active:Standalone] #"],
     ["a home working directory", "[admin@bigip1:Active:Standalone] ~ #"],
     ["an absolute working directory", "[admin@bigip1:Active:Standalone] /var/log #"],
@@ -675,8 +677,18 @@ describe("f5-tmos — prompt forms", () => {
     expect(detect(prompt)).toEqual({ mode: "bash", changes: ["bash"] });
   });
 
-  it("still detects the tmsh prompt", () => {
-    expect(detect("admin(tmos)# ")).toEqual({ mode: "tmsh", changes: ["tmsh"] });
+  it.each([
+    ["the short root prompt", "admin(tmos)# "],
+    [
+      "the full host and context chain",
+      "root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)#",
+    ],
+    [
+      "a context path",
+      "root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos.ltm)#",
+    ],
+  ])("detects tmsh for %s", (_label, prompt) => {
+    expect(detect(prompt)).toEqual({ mode: "tmsh", changes: ["tmsh"] });
   });
 
   it("does not treat a bash prompt plus typed input as a prompt", () => {

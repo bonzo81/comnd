@@ -36,13 +36,13 @@ The terminal monitors each line of output and parses the prompt to determine cur
 
 | Prompt pattern | Mode |
 |----------------|------|
-| `user@(hostname)(cfg-sync ...)(/partition)(tmos)#` | tmsh root |
+| `user@(hostname)(cfg-sync ...)(/partition)(tmos)#`, e.g. `root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)#` | tmsh root |
 | `user@(hostname)(cfg-sync ...)(tmos.ltm)#` | ltm context |
 | `user@(hostname)(cfg-sync ...)(tmos.net)#` | net context |
 | `user@(hostname)(cfg-sync ...)(tmos.sys)#` | sys context |
-| `hostname:~$`, `[user@hostname:Active:...] #`, or the same bracketed prompt with a working directory (`... ~ #`, `... /var/log #`) | bash shell |
+| `hostname:~$`, `[user@hostname:Active:...] #`, the same bracketed prompt with a working directory (`... ~ #`, `... /var/log #`, `[user@host:Active:In Sync] config`), or that working directory without a `#`/`$` marker | bash shell |
 
-F5 prompt parsing is more complex — the prompt contains cluster sync state, partition, and context path. MVP approach: match on the `(tmos` substring to detect tmsh vs bash, and extract the context path (e.g. `.ltm`, `.net`) for mode filtering. Exact regex defined in `index.yaml`. The bash pattern accepts an optional working directory between the bracketed identity and the `#`/`$` marker, so `[admin@bigip1:Active:Standalone] ~ #` and `... /var/log #` both confirm bash mode.
+F5 prompt parsing is more complex — the prompt contains cluster sync state, partition, and context path. MVP approach: match on the `(tmos` substring to detect tmsh vs bash, and extract the context path (e.g. `.ltm`, `.net`) for mode filtering. Exact regex defined in `index.yaml`. The bracketed bash identity may contain a space (`Active:In Sync`), the working directory may follow with or without a `#`/`$` marker, and the tmsh prompt may carry the full `(host)(cfg-sync ...)(partition)(context)(tmos)#` chain. Both patterns accept those forms, so the reported `[root@LAB-F5:Active:In Sync] config` and `root@(LAB-F5)(cfg-sync In Sync)(Active)(/Common)(tmos)#` prompts confirm their mode.
 
 **Linux bash:**
 

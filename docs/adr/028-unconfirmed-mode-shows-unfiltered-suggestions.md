@@ -20,7 +20,7 @@ The `detectedMode` getter in `terminal-view.ts` already documented `""` before t
 
 ## Decision
 
-When a platform defines `prompt_patterns` and none has matched, the mode is unknown and suggestions are unfiltered. `default_mode` applies only to platforms with no prompt patterns, where it is the platform's only mode rather than a guess. `default_mode` is not used as an initial hint on a platform that can detect prompts. The F5 bash pattern is widened to accept a working directory so bash prompts confirm the `bash` mode.
+When a platform defines `prompt_patterns` and none has matched, the mode is unknown and suggestions are unfiltered. `default_mode` applies only to platforms with no prompt patterns, where it is the platform's only mode rather than a guess. `default_mode` is not used as an initial hint on a platform that can detect prompts. The F5 bash and tmsh patterns are widened to the forms the device emits (a bracketed identity that may contain a space, an unmarked working directory; a multi-group `(tmos)#` chain), so both prompts confirm their mode.
 
 ## Consequences
 
