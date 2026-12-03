@@ -30,3 +30,17 @@ export function isPagerFooter(line: string): boolean {
   if (!text) return false;
   return PAGER_FOOTERS.some((pattern) => pattern.test(text));
 }
+
+/**
+ * Whether a pager still owns the cursor. `cursorLine` is the rendered line at
+ * the cursor; `nearestNonEmptyAbove` is the closest non-blank line above it,
+ * or null when there is none. A footer counts only when the cursor is on it,
+ * or when the cursor row is blank and the footer is the nearest non-blank row
+ * above. A footer above a non-blank cursor line (a returned prompt or the next
+ * page) is stale and must not re-arm suppression.
+ */
+export function isLivePagerFooter(cursorLine: string, nearestNonEmptyAbove: string | null): boolean {
+  if (isPagerFooter(cursorLine)) return true;
+  if (cursorLine.trim() !== "") return false;
+  return nearestNonEmptyAbove !== null && isPagerFooter(nearestNonEmptyAbove);
+}

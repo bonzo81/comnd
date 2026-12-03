@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPagerFooter } from "./interactive-detection";
+import { isLivePagerFooter, isPagerFooter } from "./interactive-detection";
 
 describe("isPagerFooter", () => {
   it("recognises the Cisco IOS-XE / NX-OS / F5 tmsh footer", () => {
@@ -30,5 +30,19 @@ describe("isPagerFooter", () => {
     expect(isPagerFooter("user@host:~$")).toBe(false);
     expect(isPagerFooter(": not a prompt")).toBe(false);
     expect(isPagerFooter("(END) of file")).toBe(false);
+  });
+
+  it("only treats a footer as live when the cursor is on it or its row is blank", () => {
+    // The pager owns the cursor, or leaves it on the blank row below.
+    expect(isLivePagerFooter("--More--", null)).toBe(true);
+    expect(isLivePagerFooter("", "--More--")).toBe(true);
+    expect(isLivePagerFooter("   ", "---(more)---")).toBe(true);
+
+    // A footer above a non-blank cursor line is stale: the prompt returned, or
+    // the next page has printed below it.
+    expect(isLivePagerFooter("user@host:~$", "--More--")).toBe(false);
+    expect(isLivePagerFooter("PAGE 2", "--More--")).toBe(false);
+    expect(isLivePagerFooter("", "PAGE 2")).toBe(false);
+    expect(isLivePagerFooter("", null)).toBe(false);
   });
 });

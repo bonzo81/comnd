@@ -33,7 +33,7 @@ import { escHtml } from "../lib/format";
 import { log, LogTag } from "../lib/logger";
 import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
-import { isPagerFooter } from "../lib/interactive-detection";
+import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
 import { SuggestionController } from "../lib/suggestion-controller";
 import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
@@ -536,19 +536,19 @@ export class TerminalView {
     const buffer = term.buffer.active;
     const cursorRow = buffer.baseY + buffer.cursorY;
     const lineAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? "";
-    let footer = isPagerFooter(lineAt(cursorRow));
-    if (!footer) {
-      // The footer can sit on the last non-empty row with the cursor on a
-      // blank row below it. Stop at the first non-empty row: a prompt or the
-      // next page below the footer means it is stale.
+    const cursorLine = lineAt(cursorRow);
+    let nearestAbove: string | null = null;
+    // Only look above a blank cursor row. A non-blank row is a prompt or the
+    // next page; a footer above it is stale and must not re-arm suppression.
+    if (!isPagerFooter(cursorLine) && !cursorLine.trim()) {
       for (let row = cursorRow - 1; row >= buffer.viewportY; row--) {
         const line = lineAt(row);
         if (!line.trim()) continue;
-        footer = isPagerFooter(line);
+        nearestAbove = line;
         break;
       }
     }
-    if (footer) this.tracker.notePagerFooter();
+    if (isLivePagerFooter(cursorLine, nearestAbove)) this.tracker.notePagerFooter();
   }
 
   /**
