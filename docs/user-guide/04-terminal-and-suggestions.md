@@ -79,7 +79,7 @@ Comnd watches what you type in order to offer suggestions, but the terminal rema
 
 While a pager waits for a key (`--More--`, `(END)`, Junos `---(more)---`, or the `less` colon) or a full-screen program owns the display (`top`, `nano`, `vim`), Comnd hides ghost text, the dropdown and the side panel detail. The panel shows its placeholder instead.
 
-Space and Enter still go to the pager; Comnd never holds a keystroke back to hide a suggestion. Suggestions return when the shell prompt comes back. If Comnd gets it wrong, press `Ctrl+Shift+S` (`⌘⇧S` on macOS) to resume suggestions for that session. The next pager or full-screen program suppresses them again.
+Space and Enter still go to the pager; Comnd never holds a keystroke back to hide a suggestion. Suggestions return when the program exits and the shell prompt comes back. If Comnd gets it wrong, press `Ctrl+Shift+S` (`⌘⇧S` on macOS) to resume suggestions for that session. The next pager or full-screen program suppresses them again.
 
 If suggestions do not appear or the detected mode is wrong, see [Troubleshooting](10-troubleshooting.md).
 

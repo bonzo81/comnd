@@ -1430,4 +1430,60 @@ describe("SuggestionController — interactive suppression", () => {
     vi.advanceTimersByTime(50);
     expect(ghostText(ctx.container)).toBe("faces");
   });
+
+  it("hides the surfaces when the 2 s passthrough arms without new output", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.tracker.loadPatterns({ enable: "Router#" }, "user");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+
+    ctx.c.onOutput("top screen\nuptime line\n");
+    // The 300 ms output window closes and re-queries, so the ghost returns.
+    vi.advanceTimersByTime(350);
+    expect(ghostText(ctx.container)).toBe("faces");
+
+    // The 2 s passthrough arms with no new chunk. The tracker's listener must
+    // hide the surfaces; without it they stay until the next output or key.
+    vi.advanceTimersByTime(1650);
+    expect(ghostText(ctx.container)).toBeNull();
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ctx.placeholder).toHaveBeenCalled();
+  });
+
+  it("a full-screen exit resets program input after resumeSuggestions", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+
+    ctx.tracker.setFullScreenActive(true);
+    type(ctx, "q");
+    ctx.c.resumeSuggestions();
+    expect(ctx.c.input).toBe("q");
+
+    ctx.tracker.setFullScreenActive(false);
+    expect(ctx.c.input).toBe("");
+
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("an alternate-buffer exit does not clear secret input", () => {
+    const ctx = makeController();
+    ctx.tracker.loadPatterns({}, "shell", ["[Pp]assword:\\s*"]);
+    ctx.tracker.setFullScreenActive(true);
+    ctx.c.onOutput("Password:");
+    expect(ctx.c.input).toBe("");
+
+    // The secret prompt was detected before the exit callback; it still owns
+    // the next keystrokes.
+    ctx.tracker.setFullScreenActive(false);
+    ctx.c.keyIn("s");
+    expect(ctx.sent).toEqual(["s"]);
+    expect(ctx.c.input).toBe("");
+  });
 });

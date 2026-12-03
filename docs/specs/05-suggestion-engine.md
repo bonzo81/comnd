@@ -111,7 +111,7 @@ Suggestions are hidden while an interactive program owns the terminal:
 * **Pager** — a rendered footer (`--More--`, Junos `---(more)---`, `(END)`, or the `less` colon) suppresses ghost text, the dropdown, and the side panel detail. The panel shows its placeholder instead.
 * **Full screen** — xterm's alternate buffer suppresses the same three surfaces for `top`, `nano`, `vim`, `less` and any other program that switches buffers.
 
-Keystrokes are never swallowed to hide a suggestion. Space and Enter still reach the pager exactly once, and Tab and Ctrl+W keep their context-sensitive and pass-through meanings. Suppression clears when a prompt returns; on bash it also clears at the learned or conventional prompt after a non-alt-screen pager. If detection is wrong, `Mod+Shift+S` (terminal-scope **Resume suggestions**, rebindable) drops the suppression for the current session without discarding the typed line. See ADR-029.
+Keystrokes are never swallowed to hide a suggestion. Space and Enter still reach the pager exactly once, and Tab and Ctrl+W keep their context-sensitive and pass-through meanings. A prompt clears pager suppression; full-screen suppression clears when xterm leaves the alternate buffer (a prompt-shaped line inside the program does not), and a non-alt-screen pager on bash clears at the learned or conventional prompt. If detection is wrong, `Mod+Shift+S` (terminal-scope **Resume suggestions**, rebindable) drops the suppression for the current context without discarding the typed line. See ADR-029.
 
 ## Suggestion Sources (MVP)
 

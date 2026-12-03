@@ -73,18 +73,24 @@ ghost text and the dropdown, and returns the KB panel to its placeholder. No
 keystroke routing changes, so Space, Enter, Tab and Ctrl+W still reach the
 remote exactly once.
 
-Suppression clears on a prompt match (all patterns), an alternate-buffer leave,
-a learned or conventional bash prompt at the idle tick, session load/reset, or
-the escape hatch. At the idle tick a platform with no prompt patterns clears
-only when the line is the learned prompt or a conventional standalone shell
-prompt, and the clear goes through `detectNormalPrompt` so the shadow buffer is
-reset rather than matched as a command.
+A prompt match clears pager and passthrough suppression. Full-screen
+suppression is cleared only by xterm's alternate-buffer leave (or the escape
+hatch): a prompt-shaped line printed inside the program must not end it, and no
+buffer-change event would restore it. At the idle tick a platform with no
+prompt patterns clears a pager when the line is the learned prompt or a
+conventional standalone shell prompt, and the clear goes through
+`detectNormalPrompt` so the shadow buffer is reset rather than matched as a
+command. Session load/reset clears every flag. A secret prompt that arrives
+before an alternate-buffer exit keeps ownership of the next keystrokes; the
+exit does not clear it.
 
 The escape hatch is a registry shortcut: terminal-scope **Resume suggestions**,
 default `Mod+Shift+S`, rebindable in Settings and listed in the help modal. It
-swallows only its own chord, clears the interactive flags without resetting the
-shadow buffer (a false positive must not discard the user's line), and is not
-sticky — the next footer or alternate-screen entry re-arms.
+swallows only its own chord and sets a manual override rather than discarding
+the native buffer state, so the program's exit still resets program input. It
+keeps the shadow buffer (a false positive must not discard the user's line) and
+is not sticky: the next pager or full-screen context clears the override and
+re-arms.
 
 ## Consequences
 

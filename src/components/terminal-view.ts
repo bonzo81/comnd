@@ -431,7 +431,6 @@ export class TerminalView {
       const term = this.terminal;
       if (!term) return;
       this.tracker.setFullScreenActive(term.buffer.active.type === "alternate");
-      this.controller.onSuppressionStateChanged();
     });
     this.writeParsedSubscription = this.terminal.onWriteParsed(() => this.schedulePagerCheck());
     const viewport = termContainer.querySelector(".xterm-viewport");
@@ -526,30 +525,30 @@ export class TerminalView {
   }
 
   /**
-   * Arm the pager state when a rendered line is a wait-for-key footer. The
-   * cursor row carries it; the last viewport rows cover a pager that stops
-   * mid-screen. The alternate buffer has no scrollback, so these indexes are
-   * viewport-relative there.
+   * Arm the pager state only while the pager still owns the cursor. A footer
+   * above a later non-empty line is stale: the pager has already printed the
+   * next page or returned to a prompt, and re-arming on it would suppress the
+   * user's typing.
    */
   private checkPagerFooter(): void {
     const term = this.terminal;
     if (!term) return;
     const buffer = term.buffer.active;
-    const rows = new Set<number>([buffer.baseY + buffer.cursorY]);
-    for (let offset = 0; offset < 3; offset++) {
-      rows.add(buffer.viewportY + term.rows - 1 - offset);
-    }
-    let footer = false;
-    for (const row of rows) {
-      if (row < 0) continue;
-      const line = buffer.getLine(row)?.translateToString(true) ?? "";
-      if (isPagerFooter(line)) {
-        footer = true;
+    const cursorRow = buffer.baseY + buffer.cursorY;
+    const lineAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? "";
+    let footer = isPagerFooter(lineAt(cursorRow));
+    if (!footer) {
+      // The footer can sit on the last non-empty row with the cursor on a
+      // blank row below it. Stop at the first non-empty row: a prompt or the
+      // next page below the footer means it is stale.
+      for (let row = cursorRow - 1; row >= buffer.viewportY; row--) {
+        const line = lineAt(row);
+        if (!line.trim()) continue;
+        footer = isPagerFooter(line);
         break;
       }
     }
     if (footer) this.tracker.notePagerFooter();
-    this.controller.onSuppressionStateChanged();
   }
 
   /**

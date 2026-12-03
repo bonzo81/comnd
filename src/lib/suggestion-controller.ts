@@ -196,6 +196,9 @@ export class SuggestionController {
     this.shadowBuffer = new ShadowBuffer((text) => this.debounceSuggestionQuery(text));
     // Echo re-sync waits for the tracker's idle tick — see onStreamSettled.
     deps.tracker.setSettledListener(() => this.onStreamSettled());
+    // A suppression transition can happen without an output chunk (the 2 s
+    // passthrough timer); hide the surfaces as soon as it does.
+    deps.tracker.setSuppressionListener(() => this.onSuppressionStateChanged());
   }
 
   // â”€â”€â”€ Configuration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -378,7 +381,6 @@ export class SuggestionController {
   onOutput(text: string): void {
     const tracker = this.deps.tracker;
     tracker.feed(text);
-    this.onSuppressionStateChanged();
     if (this.cursorMoved) this.outputSinceCursorMove = true;
 
     if (!this.receivingOutput && !tracker.isPassthrough && !tracker.isSuggestionSuppressed) {
@@ -753,5 +755,6 @@ export class SuggestionController {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (this.outputTimer) clearTimeout(this.outputTimer);
     this.deps.tracker.setSettledListener(null);
+    this.deps.tracker.setSuppressionListener(null);
   }
 }

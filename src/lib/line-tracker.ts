@@ -28,6 +28,10 @@ export class LineTracker {
   // manual override clears them.
   private pagerActive = false;
   private fullScreenActive = false;
+  // Resume-suggestions escape hatch. The native buffer state stays tracked, so
+  // the program's exit still resets program input; the override only stops the
+  // current context from suppressing. A new pager/full-screen context clears it.
+  private manualOverride = false;
   private secretPromptActive = false;
   /** Text of the last matched prompt (trimmed) — used for echo re-sync. */
   private lastPromptText = "";
@@ -49,6 +53,9 @@ export class LineTracker {
   // Fired after each idle tick's prompt check — the "the remote went quiet"
   // edge that consumers use to re-sync state built from whole-chunk text.
   private onSettled: (() => void) | null = null;
+  // Fired when the interactive suppression state changes without an output
+  // chunk (the 2 s passthrough timer), so the controller can hide immediately.
+  private onSuppressionChange: (() => void) | null = null;
 
   private static readonly IDLE_MS = 200;
   private static readonly PASSTHROUGH_MS = 2000;
@@ -81,7 +88,7 @@ export class LineTracker {
     this.secretPromptActive = false;
     this.lastPromptText = "";
     // New session: no interactive program and no stale passthrough window.
-    this.clearInteractiveSuppression();
+    this.resetInteractiveState();
     // New session context — drop the previous session's line state, including
     // any escape sequence the old stream left half-delivered.
     this.reset();
@@ -100,7 +107,7 @@ export class LineTracker {
    */
   resetStream() {
     this.stripper.reset();
-    this.clearInteractiveSuppression();
+    this.resetInteractiveState();
   }
 
   /**
@@ -112,6 +119,19 @@ export class LineTracker {
    */
   setSettledListener(listener: (() => void) | null) {
     this.onSettled = listener;
+  }
+
+  /**
+   * Register a listener for interactive-suppression transitions that occur
+   * without a fresh output chunk (the 2 s passthrough timer). Consumers that
+   * gate on {@link isSuggestionSuppressed} use it to hide surfaces at once.
+   */
+  setSuppressionListener(listener: (() => void) | null) {
+    this.onSuppressionChange = listener;
+  }
+
+  private notifySuppressionChange(): void {
+    this.onSuppressionChange?.();
   }
 
   /** Feed SSH output data: one char walk drives both line and prompt state. */
@@ -150,7 +170,10 @@ export class LineTracker {
     if (this.patterns.size > 0 && clean.includes("\n")) {
       if (this.noMatchTimer) clearTimeout(this.noMatchTimer);
       this.noMatchTimer = setTimeout(() => {
-        this.passthrough = true;
+        if (!this.passthrough) {
+          this.passthrough = true;
+          this.notifySuppressionChange();
+        }
       }, LineTracker.PASSTHROUGH_MS);
     }
   }
@@ -182,12 +205,13 @@ export class LineTracker {
     // conventional shell prompt here:
     //  - recovering from a secret prompt (prefer the learned/detected prefix;
     //    if it changed, e.g. sudo -i, accept the conventional shape);
-    //  - leaving a pager/full-screen program, which prints the shell prompt
-    //    again. This is the only recovery path on a platform with no
-    //    prompt_patterns (linux-bash ships {}).
+    //  - leaving a pager, which prints the shell prompt again. This is the only
+    //    recovery path on a platform with no prompt_patterns (linux-bash ships
+    //    {}). A full-screen program is cleared by xterm's buffer event instead:
+    //    a prompt-shaped line printed inside the program must not end it.
     if (
       this.patterns.size === 0
-      && (this.secretPromptActive || this.pagerActive || this.fullScreenActive)
+      && (this.secretPromptActive || this.pagerActive)
       && this.looksLikeShellPrompt(text)
     ) {
       this.detectNormalPrompt(text, this.currentMode);
@@ -222,20 +246,41 @@ export class LineTracker {
       this.currentMode = mode;
       this.onModeChange(mode);
     }
-    // Successful prompt match — clear every interactive-program state.
+    // A text prompt proves a pager has ended. The alternate buffer is owned by
+    // xterm, so its flag is deliberately not cleared here: a prompt-shaped line
+    // can be printed inside a full-screen program, and no buffer-change event
+    // would restore suppression. Only the native leave clears it.
     this.pagerActive = false;
-    this.fullScreenActive = false;
+    if (!this.fullScreenActive) this.manualOverride = false;
     this.clearPassthrough();
     this.lastPromptText = text;
     this.onPromptDetected();
   }
 
   private clearPassthrough(): void {
+    const was = this.passthrough;
     this.passthrough = false;
     if (this.noMatchTimer) {
       clearTimeout(this.noMatchTimer);
       this.noMatchTimer = null;
     }
+    if (was) this.notifySuppressionChange();
+  }
+
+  /**
+   * Drop every interactive flag for a new session. Separate from
+   * {@link clearInteractiveSuppression}: that one is the user's manual
+   * override and may leave the native buffer state in place.
+   */
+  private resetInteractiveState(): void {
+    this.pagerActive = false;
+    this.fullScreenActive = false;
+    this.manualOverride = false;
+    if (this.noMatchTimer) {
+      clearTimeout(this.noMatchTimer);
+      this.noMatchTimer = null;
+    }
+    this.passthrough = false;
   }
 
   /**
@@ -252,30 +297,46 @@ export class LineTracker {
     this.fullScreenActive = active;
     if (active) {
       // The program is about to paint its own screen; the current line is no
-      // longer meaningful input.
+      // longer meaningful input. A new context also ends any manual override.
+      this.pagerActive = false;
+      this.manualOverride = false;
       this.line = "";
       this.lastLineValue = "";
+      this.clearPassthrough();
+      this.notifySuppressionChange();
       return;
     }
     this.pagerActive = false;
-    this.secretPromptActive = false;
+    this.manualOverride = false;
     this.clearPassthrough();
+    this.notifySuppressionChange();
+    // Output buffered before xterm reported the leave can contain a secret
+    // prompt. That prompt owns the next keystrokes, so do not clear it here; a
+    // later normal prompt runs the usual secret recovery.
+    if (this.secretPromptActive) return;
     this.onPromptDetected();
   }
 
   /** A rendered pager footer was seen — suppress until a prompt returns. */
   notePagerFooter(): void {
+    // A footer inside a full-screen program is part of that program; it must
+    // not undo a manual override. A fresh pager (no full-screen context) does.
+    if (!this.pagerActive && !this.fullScreenActive) this.manualOverride = false;
+    if (this.pagerActive) return;
     this.pagerActive = true;
+    this.notifySuppressionChange();
   }
 
   /**
-   * Manual override from the resume-suggestions shortcut: drop interactive
-   * suppression without resetting the line or shadow buffer, so a wrong
-   * detection does not discard what the user has typed.
+   * Manual override from the resume-suggestions shortcut: stop the current
+   * interactive context from suppressing, without resetting the line or shadow
+   * buffer. Native state is kept so the program's exit still resets its input.
    */
   clearInteractiveSuppression(): void {
-    this.pagerActive = false;
-    this.fullScreenActive = false;
+    if (!this.manualOverride) {
+      this.manualOverride = true;
+      this.notifySuppressionChange();
+    }
     this.clearPassthrough();
   }
 
@@ -285,6 +346,7 @@ export class LineTracker {
    * passthrough fallback has armed on a platform with prompt patterns.
    */
   get isSuggestionSuppressed(): boolean {
+    if (this.manualOverride) return false;
     return this.pagerActive
       || this.fullScreenActive
       || (this.patterns.size > 0 && this.passthrough);
