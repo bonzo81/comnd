@@ -117,6 +117,28 @@ describe("event panel", () => {
     expect(relaxed.placeholder).toBe("Add temporary event...");
   });
 
+  it("keeps keyboard focus inside the filters after a temporary event is removed", () => {
+    const root = createHarness().mount();
+    const handlers = { eventRemoveTemporary: vi.fn() };
+    const temporary = (index: number): EventsSnapshot["filters"][number] => ({
+      id: `temporary-${index}`, name: `sample ${index}`, color: "#f87171",
+      checked: true, count: 0, temporary: true,
+    });
+    const state = (filters: EventsSnapshot["filters"]): EventsSnapshot => ({
+      kind: "events", owner: "session-a", enabled: true, query: "",
+      filters, items: [], total: 0, selected: null,
+    });
+    renderEventPanel(root, state([temporary(1), temporary(2)]), handlers);
+    const remove = root.querySelector<HTMLButtonElement>('[data-event-remove="temporary-1"]')!;
+    remove.focus();
+    remove.click();
+    expect(handlers.eventRemoveTemporary).toHaveBeenCalledWith("session-a", "temporary-1");
+    renderEventPanel(root, state([temporary(2)]), handlers);
+    const focused = document.activeElement as HTMLElement;
+    expect(root.querySelector(".event-filters")!.contains(focused)).toBe(true);
+    expect(focused.dataset.eventRemove).toBe("temporary-2");
+  });
+
   it("preserves the live search field while output updates and escapes device text", () => {
     const root = createHarness().mount();
     const filter = vi.fn(); const navigate = vi.fn();

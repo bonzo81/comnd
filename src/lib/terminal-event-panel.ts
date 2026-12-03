@@ -64,9 +64,7 @@ export function renderEventPanel(
       if (remove) handlers.eventRemoveTemporary?.(snapshot.owner, remove.dataset.eventRemove!);
     });
     root.querySelector<HTMLInputElement>("#event-search")!.addEventListener("input", (event) => {
-      const input = event.target as HTMLInputElement;
-      input.dataset.pendingQuery = input.value;
-      handlers.eventFilter?.(snapshot.owner, input.value);
+      handlers.eventFilter?.(snapshot.owner, (event.target as HTMLInputElement).value);
     });
     root.querySelector(".event-filters")!.addEventListener("change", (event) => {
       const input = event.target;
@@ -81,13 +79,20 @@ export function renderEventPanel(
     });
   }
   const search = root.querySelector<HTMLInputElement>("#event-search")!;
-  // Undocked replies can lag behind typing; retain the draft until its acknowledgement.
-  if (search.dataset.pendingQuery === snapshot.query) delete search.dataset.pendingQuery;
-  if (search.dataset.pendingQuery === undefined && search.value !== snapshot.query) search.value = snapshot.query;
+  // While the field has focus it holds the user's draft. Undocked replies can
+  // arrive out of order, so a reply never replaces newer typing; the field
+  // catches up with the applied query once the user leaves it.
+  if (document.activeElement !== search && search.value !== snapshot.query) search.value = snapshot.query;
   const filters = root.querySelector<HTMLElement>(".event-filters")!;
   const key = JSON.stringify(snapshot.filters.map(({ id, name, color, temporary }) => [id, name, color, !!temporary]));
   if (filters.dataset.key !== key) {
     filters.dataset.key = key;
+    // The rebuild replaces every filter control, including the one a keyboard
+    // user just activated; remember it so focus stays in the filter area.
+    const active = document.activeElement;
+    const focusInFilters = active instanceof HTMLElement && filters.contains(active);
+    const focusedRemove = focusInFilters ? active.dataset.eventRemove : undefined;
+    const focusedValue = focusInFilters && active instanceof HTMLInputElement ? active.value : undefined;
     filters.innerHTML = '<legend class="visually-hidden">Event types</legend>' + snapshot.filters.map((filter) => {
       const item = `<input type="checkbox" value="${escAttr(filter.id)}">
         <span class="event-color" style="background-color:${escAttr(filter.color)}" aria-hidden="true"></span>
@@ -99,6 +104,15 @@ export function renderEventPanel(
           </span>`
         : `<label class="event-filter">${item}</label>`;
     }).join("");
+    if (focusInFilters) {
+      const removes = [...filters.querySelectorAll<HTMLElement>("[data-event-remove]")];
+      const target = focusedRemove !== undefined
+        ? removes.find((button) => button.dataset.eventRemove === focusedRemove) ?? removes[0]
+        : [...filters.querySelectorAll<HTMLInputElement>("input")]
+          .find((input) => input.value === focusedValue);
+      const firstControl = filters.querySelector<HTMLElement>("input");
+      (target ?? firstControl ?? root.querySelector<HTMLElement>("#event-temporary-input"))?.focus();
+    }
   }
   snapshot.filters.forEach((filter, index) => {
     const row = filters.querySelectorAll(".event-filter")[index];

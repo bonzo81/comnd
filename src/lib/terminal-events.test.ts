@@ -157,6 +157,21 @@ describe("session terminal events", () => {
     events.dispose();
   });
 
+  it("rescans from the first row when a temporary event arrives mid-pass", () => {
+    const { events } = setup(Array.from({ length: 700 }, (_, index) => `error: ${index}`));
+    // One pass covers 512 rows and leaves a continuation marker behind.
+    vi.advanceTimersByTime(40);
+    expect(events.snapshot().total).toBe(512);
+    const owner = events.snapshot().owner;
+    events.addTemporary(owner, "error: 0");
+    vi.runAllTimers();
+    // Row 0 sits before the interrupted pass's resume point, so only a restart
+    // from the first row can match it.
+    const temporary = events.snapshot().filters.find((filter) => filter.temporary)!;
+    expect(temporary.count).toBe(1);
+    events.dispose();
+  });
+
   it("drops events when native markers expire, including a terminal clear", () => {
     const { events, markers, fake } = setup(["error: first", "error: second"]);
     vi.runAllTimers();

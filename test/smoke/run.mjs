@@ -2144,7 +2144,15 @@ async function main() {
         await browser.waitUntil(async () => browser.execute((expected) =>
           [...document.querySelectorAll(".event-item-text")].some((item) => item.textContent === expected), wrapped),
         { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: wrapped output lost text at a row boundary" });
+        // The window reaching its new size is not the terminal reflowing: the
+        // view refits from a ResizeObserver, so wait for the column count to
+        // move before asking whether the event survived the rewrap.
+        const colsBefore = await browser.execute(() => window.__comndTerminal.cols);
         await resizeWindow(browser, 1040, 760);
+        await browser.waitUntil(
+          async () => (await browser.execute(() => window.__comndTerminal.cols)) !== colsBefore,
+          { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: the terminal did not reflow after the resize" },
+        );
         await browser.waitUntil(async () => browser.execute((expected) =>
           [...document.querySelectorAll(".event-item-text")].some((item) => item.textContent === expected), wrapped),
         { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: native buffer reflow lost the event" });

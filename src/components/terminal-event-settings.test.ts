@@ -39,6 +39,48 @@ describe("event settings", () => {
     settings.dispose();
   });
 
+  it("re-renders a mounted editor when another surface applies new rules", () => {
+    const { root, settings } = mount();
+    expect(root.textContent).not.toContain("Applied elsewhere");
+    const next = structuredClone(getTerminalEvents());
+    next.rules.push({
+      id: "applied", name: "Applied elsewhere", color: "#123456", type: "contains",
+      values: ["x"], platforms: ["*"], case_sensitive: false, visible: true,
+    });
+    applyTerminalEvents(next);
+    expect(root.textContent).toContain("Applied elsewhere");
+    settings.dispose();
+  });
+
+  it("serialises saves across editors so a pending enable is not reverted", async () => {
+    const h = createHarness();
+    h.ipc.mock("list_kb_platforms", []);
+    applyTerminalEvents(defaultTerminalEvents());
+    let release: (() => void) | null = null;
+    const payloads: { enabled: boolean; rules: { id: string; visible: boolean }[] }[] = [];
+    h.ipc.mockImpl("set_terminal_events", async (args) => {
+      const events = args.events as { enabled: boolean; rules: { id: string; visible: boolean }[] };
+      payloads.push(events);
+      if (payloads.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+      return undefined;
+    });
+    const firstRoot = h.mount();
+    const first = new TerminalEventSettings(firstRoot, () => {});
+    firstRoot.querySelector<HTMLInputElement>("#events-enabled")!.click();
+    const secondRoot = document.createElement("div");
+    document.body.appendChild(secondRoot);
+    const second = new TerminalEventSettings(secondRoot, () => {});
+    secondRoot.querySelector<HTMLInputElement>('[data-event-default="warnings"]')!.click();
+    await vi.waitFor(() => expect(payloads).toHaveLength(1));
+    release!();
+    await vi.waitFor(() => expect(payloads).toHaveLength(2));
+    expect(payloads[1].enabled).toBe(true);
+    expect(payloads[1].rules.find((rule) => rule.id === "warnings")!.visible).toBe(false);
+    first.dispose();
+    second.dispose();
+    secondRoot.remove();
+  });
+
   it("deletes an event only after confirmation, and never offers User commands", async () => {
     const { root, saved, settings } = mount();
     expect(root.querySelector('[data-event-delete="commands"]')).toBeNull();

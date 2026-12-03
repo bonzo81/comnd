@@ -77,7 +77,11 @@ export class TerminalEvents {
   ) {
     this.subscriptions = [
       terminal.onWriteParsed(() => this.schedule()),
-      terminal.onResize(() => { this.fullScan = true; this.dirty = true; this.schedule(); }),
+      terminal.onResize(() => {
+        this.invalidate();
+        this.dirty = true;
+        this.schedule();
+      }),
     ];
     window.addEventListener("comnd:terminal-events", this.settingsChanged);
   }
@@ -94,9 +98,7 @@ export class TerminalEvents {
     this.dirty = true;
     for (const decoration of this.decorations.values()) decoration.dispose();
     this.decorations.clear();
-    this.fullScan = true;
-    this.progress?.dispose();
-    this.progress = null;
+    this.invalidate();
     const width = getTerminalEvents().enabled ? 12 : 0;
     if ((this.terminal.options.overviewRuler?.width ?? 0) !== width) {
       this.terminal.options.overviewRuler = { width };
@@ -116,6 +118,14 @@ export class TerminalEvents {
     const marker = this.terminal.registerMarker(row - buffer.baseY - buffer.cursorY);
     this.commands.add(marker);
     marker.onDispose(() => this.commands.delete(marker));
+  }
+
+  /** Request a scan from row 0. A progress marker from an interrupted pass
+   *  would otherwise resume after the rows this change needs re-read. */
+  private invalidate(): void {
+    this.fullScan = true;
+    this.progress?.dispose();
+    this.progress = null;
   }
 
   private schedule(): void {
@@ -212,7 +222,7 @@ export class TerminalEvents {
     const color = TEMPORARY_COLORS.find((candidate) => !used.has(candidate))
       ?? TEMPORARY_COLORS[this.temporary.length % TEMPORARY_COLORS.length];
     this.temporary.push({ id: `temporary-${++nextTemporary}`, text: value, color, visible: true });
-    this.fullScan = true;
+    this.invalidate();
     this.dirty = true;
     this.schedule();
     this.changed();
@@ -226,7 +236,7 @@ export class TerminalEvents {
     if (index < 0) return;
     this.temporary.splice(index, 1);
     this.dropRule(id);
-    this.fullScan = true;
+    this.invalidate();
     this.dirty = true;
     this.refresh();
   }

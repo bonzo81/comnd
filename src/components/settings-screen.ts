@@ -306,6 +306,9 @@ export class SettingsScreen {
     const eventsRoot = this.container.querySelector<HTMLElement>("#terminal-event-settings");
     if (eventsRoot) this.eventSettings = new TerminalEventSettings(eventsRoot, (events) => {
       if (this.config) this.config.terminal_events = events;
+      // A config read that started before this save still holds the old rules;
+      // advancing the sequence makes its response lose to the saved value.
+      this.refreshSeq += 1;
     });
     this.bindNavEvents();
     if (this.pendingNavFocus) {

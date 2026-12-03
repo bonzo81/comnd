@@ -10,13 +10,28 @@ import {
   type TerminalEventConfig, type TerminalEventRule,
 } from "../lib/terminal-event-rules";
 
+/** Saves are serialised across editor instances. Settings re-renders replace
+ *  the editor while a save may still be in flight, so each payload is built
+ *  when its turn comes, from the latest applied config, never from a snapshot
+ *  that a pending save can still change. */
+let saveQueue: Promise<unknown> = Promise.resolve();
+
 export class TerminalEventSettings {
   private modal: ModalHandle | null = null;
   private saving = false;
   private disposed = false;
+  private rendered = "";
   private platforms = Object.keys(PLATFORM_META);
+  private readonly appliedChange = () => {
+    if (this.disposed || this.saving) return;
+    if (JSON.stringify(getTerminalEvents()) === this.rendered) return;
+    this.render();
+  };
 
   constructor(private readonly root: HTMLElement, private readonly saved: (config: TerminalEventConfig) => void) {
+    // Another surface can apply a rule change while this editor is mounted;
+    // a replacement editor built from the old config must still catch up.
+    window.addEventListener("comnd:terminal-events", this.appliedChange);
     this.render();
     void listKbPlatforms().then((ids) => {
       this.platforms = [...new Set([...this.platforms, ...ids])];
@@ -26,6 +41,7 @@ export class TerminalEventSettings {
   private render(focusSelector?: string): void {
     if (this.disposed) return;
     const config = getTerminalEvents();
+    this.rendered = JSON.stringify(config);
     this.root.innerHTML = `
       <div class="settings-group-label event-settings-group">Event explorer</div>
       <div class="settings-row">
@@ -54,9 +70,8 @@ export class TerminalEventSettings {
 
       <p class="settings-row-desc">Default controls visibility in new sessions. Live filters never change these rules. Events expire with scrollback and are not saved to disk. Commands are recorded only while the explorer is enabled.</p>`;
     this.root.querySelector<HTMLInputElement>("#events-enabled")!.addEventListener("change", (event) => {
-      const next = structuredClone(getTerminalEvents());
-      next.enabled = (event.target as HTMLInputElement).checked;
-      void this.save(next).then(() => this.render("#events-enabled"));
+      void this.save((next) => { next.enabled = (event.target as HTMLInputElement).checked; })
+        .then(() => this.render("#events-enabled"));
     });
     this.root.querySelector("#event-add")!.addEventListener("click", () => this.edit());
     this.root.querySelectorAll<HTMLButtonElement>("[data-event-edit]").forEach((button) => {
@@ -67,30 +82,39 @@ export class TerminalEventSettings {
     });
     this.root.querySelectorAll<HTMLInputElement>("[data-event-default]").forEach((input) => {
       input.addEventListener("change", () => {
-        const next = structuredClone(getTerminalEvents());
-        next.rules.find((rule) => rule.id === input.dataset.eventDefault)!.visible = input.checked;
-        void this.save(next).then(() => this.render(`[data-event-default="${input.dataset.eventDefault}"]`));
+        void this.save((next) => {
+          next.rules.find((rule) => rule.id === input.dataset.eventDefault)!.visible = input.checked;
+        }).then(() => this.render(`[data-event-default="${input.dataset.eventDefault}"]`));
       });
     });
     if (focusSelector) this.root.querySelector<HTMLElement>(focusSelector)?.focus();
   }
 
-  private async save(next: TerminalEventConfig): Promise<boolean> {
-    if (this.saving) return false;
+  private save(mutate: (config: TerminalEventConfig) => void): Promise<boolean> {
+    if (this.saving) return Promise.resolve(false);
     this.saving = true;
-    this.root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => { control.disabled = true; });
-    try {
+    this.setControlsDisabled(true);
+    const run = saveQueue.then(async () => {
+      const next = structuredClone(getTerminalEvents());
+      mutate(next);
       await setTerminalEvents(next);
       applyTerminalEvents(next);
       this.saved(next);
       return true;
-    } catch (error) {
+    }).catch((error: unknown) => {
       showToast(`Could not save terminal events: ${error}`, "error");
       return false;
-    } finally {
+    }).finally(() => {
       this.saving = false;
-      this.root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach((control) => { control.disabled = false; });
-    }
+      if (!this.disposed) this.setControlsDisabled(false);
+    });
+    saveQueue = run;
+    return run;
+  }
+
+  private setControlsDisabled(disabled: boolean): void {
+    this.root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")
+      .forEach((control) => { control.disabled = disabled; });
   }
 
   private edit(id?: string): void {
@@ -150,13 +174,13 @@ export class TerminalEventSettings {
       const error = validateEventRule(rule, getTerminalEvents().rules);
       $<HTMLElement>("#event-rule-error").textContent = error ?? "";
       if (error || this.saving) return;
-      const next = structuredClone(getTerminalEvents());
-      const index = next.rules.findIndex((item) => item.id === rule.id);
-      if (index >= 0) next.rules[index] = rule;
-      else next.rules.push(rule);
       const submit = $<HTMLButtonElement>('button[type="submit"]');
       submit.disabled = true;
-      void this.save(next).then((success) => {
+      void this.save((next) => {
+        const index = next.rules.findIndex((item) => item.id === rule.id);
+        if (index >= 0) next.rules[index] = rule;
+        else next.rules.push(rule);
+      }).then((success) => {
         submit.disabled = false;
         if (!success) {
           $<HTMLElement>("#event-rule-error").textContent = "Could not save. Your previous rules are unchanged. Try again.";
@@ -178,15 +202,16 @@ export class TerminalEventSettings {
       confirmLabel: "Delete",
       destructive: true,
       onConfirm: () => {
-        const next = structuredClone(getTerminalEvents());
-        next.rules = next.rules.filter((item) => item.id !== rule.id);
-        void this.save(next).then(() => this.render("#event-add"));
+        void this.save((next) => {
+          next.rules = next.rules.filter((item) => item.id !== rule.id);
+        }).then(() => this.render("#event-add"));
       },
     });
   }
 
   dispose(): void {
     this.disposed = true;
+    window.removeEventListener("comnd:terminal-events", this.appliedChange);
     this.modal?.close();
     this.modal = null;
   }
