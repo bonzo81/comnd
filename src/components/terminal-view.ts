@@ -1014,6 +1014,9 @@ export class TerminalView {
           this.ghostText = new GhostText(this.terminal, termContainer);
           this.dropdown = new Dropdown(termContainer, (cmd, payload) => {
             this.controller.acceptFromDropdown(cmd, payload);
+            // A real click blurs xterm's hidden textarea; put focus back so the
+            // next keystroke reaches the terminal (Tab and Enter never leave it).
+            this.terminal?.focus();
           }, {
             anchor: () => this.dropdownAnchor(),
             // The panel follows the highlighted row, exactly as ghost text does.

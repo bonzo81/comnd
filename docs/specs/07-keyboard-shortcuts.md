@@ -13,7 +13,7 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | `Ctrl+Space` | Toggle suggestion dropdown (auto-show the list while typing) | Terminal |
 | `Escape` | Dismiss dropdown / controls menu / side panel, returning focus to the terminal or the menu button | Dropdown, menu or panel open |
 | `↑` / `↓` | Navigate dropdown (if open) / pass through to remote (if closed) | Terminal |
-| `Enter`  | Send command to remote (always); closes dropdown if open | Terminal |
+| `Enter`  | Accept the highlighted dropdown row without submitting / else send command to remote | Terminal |
 | `Ctrl+Shift+F` | Search terminal scrollback (opens the controls menu with the search field focused) | Terminal |
 | `Ctrl+Shift+B` | Open side panel → undock it into its own window → dock it back | Terminal |
 | `Ctrl+Shift+W` | Close active tab (with confirm) | Terminal |

@@ -744,6 +744,49 @@ describe("SuggestionController — keyIn dropdown navigation and line editing", 
     expect(ghostText(ctx.container)).toBeNull();
   });
 
+  it("Enter accepts the highlighted dropdown row without submitting", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    expect(ctx.dropdown.isVisible()).toBe(true);
+    ctx.c.keyIn("\x1b[B");
+
+    ctx.c.keyIn("\r");
+
+    // The completion lands and no carriage return reaches the send seam.
+    expect(ctx.sent).not.toContain("\r");
+    expect(ctx.sent.join("")).toBe("show ip route");
+    expect(ctx.c.input).toBe("");
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    // The next Enter submits the accepted line normally.
+    ctx.c.keyIn("\r");
+    expect(ctx.sent.filter((seq) => seq === "\r")).toHaveLength(1);
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("\r");
+  });
+
+  it("Enter accepts the dropdown row with ghost text off", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+    ctx.c.setGhostTextEnabled(false);
+    type(ctx, "show ");
+    vi.advanceTimersByTime(50);
+    expect(ctx.dropdown.isVisible()).toBe(true);
+
+    ctx.c.keyIn("\r");
+
+    expect(ctx.sent).not.toContain("\r");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("interfaces");
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ctx.c.input).toBe("");
+  });
+
   it("Ctrl+C aborts the line and resets", () => {
     const ctx = makeController();
     ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
@@ -977,14 +1020,15 @@ describe("SuggestionController — panel follows the highlighted suggestion", ()
 });
 
 describe("SuggestionController — order-of-application pins", () => {
+  // Enter with no dropdown open is the submit path; with one open it accepts
+  // (covered above), so this pin drives the submit ordering without a list.
   it("Enter sends before shadow reset and hides widgets after reset", () => {
     const ctx = makeController();
     ctx.c.loadCommands([cmd("show interfaces"), cmd("show ip route")], "linux-bash", null);
     ctx.c.setMode("bash");
-    ctx.c.setSuggestionsEnabled(true);
-    type(ctx, "show ");
+    type(ctx, "show inter");
     vi.advanceTimersByTime(50);
-    expect(ctx.dropdown.isVisible()).toBe(true);
+    expect(ctx.dropdown.isVisible()).toBe(false);
     expect(ghostText(ctx.container)).not.toBeNull();
 
     const inputAtGhostHide: string[] = [];
@@ -1009,7 +1053,7 @@ describe("SuggestionController — order-of-application pins", () => {
 
     expect(ctx.sendSpy).toHaveBeenCalledTimes(1);
     expect(ctx.sendSpy).toHaveBeenCalledWith("\r");
-    expect(ctx.inputAtSend[ctx.inputAtSend.length - 1]).toBe("show ");
+    expect(ctx.inputAtSend[ctx.inputAtSend.length - 1]).toBe("show inter");
     expect(inputAtGhostHide.length).toBeGreaterThan(0);
     expect(inputAtGhostHide.every((v) => v === "")).toBe(true);
     expect(inputAtDropdownHide.length).toBeGreaterThan(0);

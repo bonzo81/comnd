@@ -101,6 +101,11 @@ function routeKeystroke(
     return { action: { kind: "send", data }, shadowOps: [{ op: "reset" }] };
   }
 
+  // Enter accepts the highlighted row instead of submitting the partial
+  // command; with no dropdown open it falls through and submits as usual.
+  if (data === "\r" && view.dropdownVisible)
+    return { action: { kind: "acceptDropdown" }, shadowOps: [] };
+
   if (data === "\x1b") {
     if (view.dropdownVisible) return { action: { kind: "noop" }, shadowOps: [], hideDropdown: true };
     if (view.sidebarOpen) return { action: { kind: "noop" }, shadowOps: [], dismissSidebar: true };
