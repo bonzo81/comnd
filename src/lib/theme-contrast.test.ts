@@ -411,3 +411,31 @@ describe("badge and note contrast (issue #114)", () => {
     ).toBeGreaterThanOrEqual(TEXT_MIN);
   });
 });
+
+describe("disconnect banner (issue #282)", () => {
+  // The fill is a static, fully opaque colour so terminal text behind the
+  // banner can never show through. --color-text-primary paints the message,
+  // --color-text-secondary the "Back to hosts" button, and the 1px bottom edge
+  // is the only separation from the terminal content.
+  it.each(ALL_THEMES)("%s banner fill is fully opaque", (theme) => {
+    expect(tokenColor(theme, "--color-surface-error").a).toBe(1);
+  });
+
+  it.each(ALL_THEMES)("%s banner text reaches 4.5:1 on the fill", (theme) => {
+    expect(
+      contrast(tokenColor(theme, "--color-text-primary"), tokenColor(theme, "--color-surface-error")),
+    ).toBeGreaterThanOrEqual(TEXT_MIN);
+  });
+
+  it.each(ALL_THEMES)("%s banner secondary label reaches 4.5:1 on the fill", (theme) => {
+    expect(
+      contrast(tokenColor(theme, "--color-text-secondary"), tokenColor(theme, "--color-surface-error")),
+    ).toBeGreaterThanOrEqual(TEXT_MIN);
+  });
+
+  it.each(ALL_THEMES)("%s banner border reaches 3:1 against the fill", (theme) => {
+    expect(
+      contrast(tokenColor(theme, "--color-border-error"), tokenColor(theme, "--color-surface-error")),
+    ).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+  });
+});

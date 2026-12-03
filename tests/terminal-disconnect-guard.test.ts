@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { TerminalView } from "../src/components/terminal-view";
-import { host as hostFixture } from "./harness";
+import { createTerminalFake, host as hostFixture } from "./harness";
 import {
   __configureSidePanel,
   __resetSidePanel,
@@ -55,6 +55,19 @@ async function emitTauri(event: string, payload: unknown) {
 
 function tick() {
   return new Promise((r) => setTimeout(r, 20));
+}
+
+/**
+ * Swap the mounted view's real xterm for the test fake, so a test can read what
+ * the session wrote. The gutter was built against the real terminal; this test
+ * only exercises the write path, so drop it rather than mix two buffers.
+ */
+function useTerminalFake(view: TerminalView) {
+  const fake = createTerminalFake({ rows: 24, cols: 80 });
+  const seam = view as unknown as { terminal: unknown; timestampGutter: unknown };
+  seam.terminal = fake.terminal;
+  seam.timestampGutter = null;
+  return fake;
 }
 
 describe("ssh-disconnected before ever connected", () => {
@@ -140,6 +153,56 @@ describe("dropped connection", () => {
     expect(calls).not.toContainEqual({ cb: "session-died" });
     expect(calls).not.toContainEqual({ cb: "disconnect" });
     expect(root.querySelector(".tv-banner")?.classList.contains("hidden")).toBe(false);
+
+    // The banner talks about hosts, as the rest of the app does (issue #282).
+    const message = root.querySelector(".tv-banner-msg")?.textContent ?? "";
+    expect(message).toContain("host");
+    expect(message).not.toContain("server");
+
+    ch.dispose();
+    teardown();
+  });
+
+  it("keeps the dropped session's output and separates the reconnected one", async () => {
+    const { view, root, teardown } = makeView();
+    const fake = useTerminalFake(view);
+    await view.connect(host);
+    const ch = channelOf(view);
+    const firstSession = ch.sessionId;
+
+    await emitTauri("ssh-connected", { reason: "ok", session_id: firstSession });
+    await tick();
+    // No newline: the remote dropping mid-line is the case the separator has
+    // to start on a fresh line for.
+    await emitTauri("ssh-output", { data: btoa("before-drop output"), session_id: firstSession });
+    await tick();
+    expect(fake.content).toContain("before-drop output");
+
+    await emitTauri("ssh-disconnected", { reason: "connection_lost", session_id: firstSession });
+    await tick();
+
+    root.querySelector<HTMLButtonElement>(".tv-banner-reconnect")!.click();
+    await vi.waitFor(() => expect(channelOf(view).sessionId).not.toBe(firstSession));
+    const nextSession = channelOf(view).sessionId;
+
+    // Clicking Reconnect must not wipe what explains the drop.
+    expect(fake.content).toContain("before-drop output");
+
+    await emitTauri("ssh-connected", { reason: "ok", session_id: nextSession });
+    await tick();
+    await emitTauri("ssh-output", { data: btoa("after-reconnect output"), session_id: nextSession });
+    await tick();
+
+    expect(fake.content).toContain("before-drop output");
+    const separator = "── reconnected ";
+    expect(fake.content).toMatch(/── reconnected \d{2}:\d{2}:\d{2} ──/);
+    expect(fake.content.indexOf(separator)).toBeLessThan(
+      fake.content.indexOf("after-reconnect output"),
+    );
+    // Dim (SGR 2) rather than a fixed colour, so it follows the terminal theme.
+    expect(
+      fake.written.some((chunk) => chunk.includes("\x1b[2m") && chunk.includes(separator)),
+    ).toBe(true);
 
     ch.dispose();
     teardown();

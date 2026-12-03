@@ -414,7 +414,6 @@ export function createHarness(): Harness {
 export const TERMINAL_MEMBERS = [
   "attachCustomKeyEventHandler",
   "buffer",
-  "clear",
   "clearSelection",
   "cols",
   "dispose",
@@ -476,6 +475,11 @@ export interface TerminalFake {
   options: ITerminalOptions;
   /** Everything written through the terminal, in order. */
   readonly written: string[];
+  /**
+   * The terminal's text as written, without ANSI handling. `clear()` empties
+   * it the way xterm wipes the scrollback; `written` stays the write log.
+   */
+  readonly content: string;
   /** Addons passed to `loadAddon`, in order. */
   readonly addons: readonly unknown[];
   emitData(data: string): void;
@@ -515,6 +519,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
   let options: ITerminalOptions = init.options ?? {};
 
   const written: string[] = [];
+  let content = "";
   const addons: unknown[] = [];
   const dataHandlers = new Set<DataHandler>();
   const renderHandlers = new Set<RenderHandler>();
@@ -593,6 +598,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
   const write = vi.fn((data: string | Uint8Array, callback?: () => void): void => {
     const text = typeof data === "string" ? data : new TextDecoder().decode(data);
     written.push(text);
+    content += text;
     advanceCursor(text);
     callback?.();
   });
@@ -609,6 +615,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
 
   const clear = (): void => {
     disposeDecorations();
+    content = "";
     selection = "";
   };
 
@@ -726,6 +733,9 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
       options = value;
     },
     written,
+    get content(): string {
+      return content;
+    },
     addons,
     emitData: (data: string): void => {
       for (const handler of [...dataHandlers]) handler(data);

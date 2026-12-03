@@ -181,4 +181,6 @@ inventory:
   Light and Solarized Light themes, plus a Dark regression floor. The table only
   covers the pairs it names, so it is not a full-page scan and does not prove
   WCAG conformance — run an automated pass (axe or Lighthouse in the dev build)
-  when the theme changes.
+  when the theme changes. The disconnect banner is guarded the same way: its
+  fill is fully opaque, the message and the secondary button label clear 4.5:1
+  on it, and its bottom edge clears 3:1, in all six themes.
