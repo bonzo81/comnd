@@ -2371,6 +2371,124 @@ async function main() {
       },
     },
     {
+      name: "interactive-suppression",
+      async run(browser, dataDir) {
+        await launchAndConnect(browser, dataDir);
+        await enableSuggestions(browser);
+        await actOn(browser, ".tv-panel-btn");
+        await waitFor(
+          browser,
+          () => document.querySelector(".tv-panel-btn")?.getAttribute("aria-expanded") === "true",
+          "Interactive suppression: the side panel did not open",
+        );
+
+        // A surface is "showing" only when it is a box the user can see; text
+        // and geometry survive a `visibility: hidden` or a collapsed box.
+        const visible = () => browser.execute(() => {
+          const shown = (el) => {
+            if (!el) return false;
+            const style = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            return style.display !== "none"
+              && style.visibility === "visible"
+              && el.getClientRects().length > 0
+              && rect.width > 0
+              && rect.height > 0;
+          };
+          return {
+            ghost: shown(document.querySelector(".ghost-text")),
+            dropdown: shown(document.querySelector(".suggestion-dropdown")),
+            entries: !!document.querySelector(".sb-content .cmd-name"),
+          };
+        });
+        const assertSuppressed = async (label) => {
+          const state = await visible();
+          assert(!state.ghost, `${label}: ghost text is still showing`);
+          assert(!state.dropdown, `${label}: the dropdown is still open`);
+          assert(!state.entries, `${label}: the side panel still lists a command`);
+          const panel = await browser.execute(() =>
+            document.querySelector(".sb-content")?.textContent ?? "");
+          assert.match(panel, /Start typing to see suggestions/,
+            `${label}: the side panel did not return to its placeholder`);
+        };
+        // Enter accepts a highlighted row, so dismiss the list before
+        // submitting a command that opened one. `pager` matches no command,
+        // so its Enter must not be preceded by an Escape (that would be sent
+        // to the remote and swallowed with the Enter).
+        const submit = async (text) => {
+          await sendKeys(browser, text);
+          await pause(120);
+          if ((await visible()).dropdown) await sendKeys(browser, "\uE00C");
+          await sendKeys(browser, "\uE007");
+        };
+
+        // Seed a visible suggestion so the panel holds a detail, not the
+        // placeholder the suppression assertion looks for.
+        await sendKeys(browser, "ip r");
+        await waitForGhost(browser, "oute", "Interactive suppression");
+        if ((await visible()).dropdown) await sendKeys(browser, "\uE00C");
+        await sendKeys(browser, "\uE007");
+        await waitForTerminal(browser, "10.0.0.1", "Interactive suppression: the seed command did not run");
+
+        // Pager: the footer has no prompt, so the rendered-line sampler must
+        // arm suppression before Space advances it.
+        await submit("pager");
+        await waitForTerminal(browser, "--More--", "Interactive suppression: the pager footer never rendered");
+        await waitFor(
+          browser,
+          () => (document.querySelector(".sb-content")?.textContent ?? "").includes("Start typing"),
+          "Interactive suppression: the side panel did not return to its placeholder at --More--",
+        );
+        await assertSuppressed("Interactive suppression at --More--");
+
+        const pagerBytes = [...Buffer.from("ip r\rpager\r"), 0x20];
+        await sendKeys(browser, " ");
+        assertBytes(
+          await waitForBytes(browser, pagerBytes.length, "Interactive suppression: pager Space"),
+          pagerBytes,
+          "Interactive suppression: Space reached the pager exactly once",
+        );
+        await waitForTerminal(browser, "PAGE 2", "Interactive suppression: the pager did not advance");
+        await assertSuppressed("Interactive suppression after the pager advanced");
+
+        // The prompt idle tick clears the pager 200 ms after the last byte.
+        await pause(300);
+        await sendKeys(browser, "ip r");
+        await waitForGhost(browser, "oute", "Interactive suppression: suggestions did not return after the pager");
+        if ((await visible()).dropdown) await sendKeys(browser, "\uE00C");
+        await sendKeys(browser, "\uE007");
+        await waitForTerminal(browser, "10.0.0.1", "Interactive suppression: the recovery command did not run");
+
+        // Full screen: the mock's `top` enters the alternate buffer, so the
+        // gate follows xterm's own buffer transition rather than a stub.
+        await submit("top");
+        await waitForTerminal(browser, "top - 0s", "Interactive suppression: top did not start");
+        await waitFor(
+          browser,
+          () => (document.querySelector(".sb-content")?.textContent ?? "").includes("Start typing"),
+          "Interactive suppression: the side panel did not return to its placeholder inside top",
+        );
+        await assertSuppressed("Interactive suppression inside top");
+
+        await sendKeys(browser, "abc");
+        await pause(200);
+        await assertSuppressed("Interactive suppression while typing inside top");
+
+        await sendKeys(browser, "q");
+        await waitForTerminal(browser, "user@host:~$", "Interactive suppression: top did not exit to a prompt");
+        await pause(300);
+        await sendKeys(browser, "ip r");
+        await waitForGhost(browser, "oute", "Interactive suppression: suggestions did not return after top");
+
+        const expected = [...Buffer.from("ip r\rpager\r ip r\rtop\rabcqip r")];
+        assertBytes(
+          await waitForBytes(browser, expected.length, "Interactive suppression: final bytes"),
+          expected,
+          "Interactive suppression: expected both commands, the pager key, and the full-screen keys",
+        );
+      },
+    },
+    {
       name: "duplicate-session",
       async run(browser, dataDir) {
         // Session logging is opt-in; turn it on so the two sessions each

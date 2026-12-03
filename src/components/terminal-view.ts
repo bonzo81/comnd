@@ -33,6 +33,7 @@ import { escHtml } from "../lib/format";
 import { log, LogTag } from "../lib/logger";
 import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
+import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
 import { SuggestionController } from "../lib/suggestion-controller";
 import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
@@ -266,6 +267,10 @@ export class TerminalView {
   private highlightRules: readonly HighlightRule[] = [];
   private retroColumns: number | null = null;
   private retroResizeTimer: number | null = null;
+  /** xterm buffer/write-parsed listeners that drive interactive suppression. */
+  private bufferChangeSubscription: { dispose: () => void } | null = null;
+  private writeParsedSubscription: { dispose: () => void } | null = null;
+  private pagerCheckTimer: number | null = null;
   /** Teardown for an open first-connect host-key (TOFU) confirm dialog. */
   private tofuDialogClose: (() => void) | null = null;
 
@@ -415,6 +420,19 @@ export class TerminalView {
     // moves the dropdown with it; render frames are where the cursor visibly
     // lands, and the list is only measured while it is open.
     this.terminal.onRender(() => this.dropdown?.reposition());
+
+    // Interactive-program state. xterm owns the alternate-buffer transition,
+    // so the terminal event is authoritative for full-screen programs
+    // (top/nano/vim/less) on every platform, including bash. Pager footers are
+    // read from rendered lines rather than the raw chunk: a device erases
+    // `--More--` with backspaces and repaints, and the buffer has already
+    // resolved those moves.
+    this.bufferChangeSubscription = this.terminal.buffer.onBufferChange(() => {
+      const term = this.terminal;
+      if (!term) return;
+      this.tracker.setFullScreenActive(term.buffer.active.type === "alternate");
+    });
+    this.writeParsedSubscription = this.terminal.onWriteParsed(() => this.schedulePagerCheck());
     const viewport = termContainer.querySelector(".xterm-viewport");
     viewport?.addEventListener("scroll", () => {
       this.ghostText?.reposition();
@@ -468,6 +486,15 @@ export class TerminalView {
         return false;
       }
 
+      // Resume suggestions after a wrong interactive detection (terminal
+      // scope, default Ctrl+Shift+S). The chord is swallowed so the remote
+      // never sees it; the shadow buffer is kept.
+      if (e.type === "keydown" && matches(e, "terminal") === "resume-suggestions") {
+        e.preventDefault();
+        this.controller.resumeSuggestions();
+        return false;
+      }
+
       // Side-panel toggle (terminal scope, default Ctrl+Shift+B) — the byte is
       // swallowed here and the action runs from the app's window listener, so
       // exactly one owner reacts and the remote never sees the keystroke. The
@@ -486,6 +513,42 @@ export class TerminalView {
       if (this.authInteractive) this.authKeyIn(data);
       else this.controller.keyIn(data);
     });
+  }
+
+  /** Coalesce rendered-line sampling across a burst's write callbacks. */
+  private schedulePagerCheck(): void {
+    if (this.pagerCheckTimer !== null) window.clearTimeout(this.pagerCheckTimer);
+    this.pagerCheckTimer = window.setTimeout(() => {
+      this.pagerCheckTimer = null;
+      this.checkPagerFooter();
+    }, 20);
+  }
+
+  /**
+   * Arm the pager state only while the pager still owns the cursor. A footer
+   * above a later non-empty line is stale: the pager has already printed the
+   * next page or returned to a prompt, and re-arming on it would suppress the
+   * user's typing.
+   */
+  private checkPagerFooter(): void {
+    const term = this.terminal;
+    if (!term) return;
+    const buffer = term.buffer.active;
+    const cursorRow = buffer.baseY + buffer.cursorY;
+    const lineAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? "";
+    const cursorLine = lineAt(cursorRow);
+    let nearestAbove: string | null = null;
+    // Only look above a blank cursor row. A non-blank row is a prompt or the
+    // next page; a footer above it is stale and must not re-arm suppression.
+    if (!isPagerFooter(cursorLine) && !cursorLine.trim()) {
+      for (let row = cursorRow - 1; row >= buffer.viewportY; row--) {
+        const line = lineAt(row);
+        if (!line.trim()) continue;
+        nearestAbove = line;
+        break;
+      }
+    }
+    if (isLivePagerFooter(cursorLine, nearestAbove)) this.tracker.notePagerFooter();
   }
 
   /**
@@ -868,6 +931,9 @@ export class TerminalView {
     // index load skips that call and would leave the stripper swallowing output.
     this.outputDecoder.reset();
     this.tracker.resetStream();
+    // A reconnect can leave the buffer on the alternate screen; seed the flag
+    // once because onBufferChange only reports later transitions.
+    this.tracker.setFullScreenActive(this.terminal?.buffer.active.type === "alternate");
 
     // Clear stale output from previous connection attempt
     this.clearOutputBuffer();
@@ -2081,6 +2147,14 @@ export class TerminalView {
     this.retroScheduler?.dispose();
     this.retroScheduler = null;
     this.highlightRules = [];
+    if (this.pagerCheckTimer !== null) {
+      window.clearTimeout(this.pagerCheckTimer);
+      this.pagerCheckTimer = null;
+    }
+    this.writeParsedSubscription?.dispose();
+    this.writeParsedSubscription = null;
+    this.bufferChangeSubscription?.dispose();
+    this.bufferChangeSubscription = null;
     this.controller.dispose();
     this.ghostText?.destroy();
     this.ghostText = null;

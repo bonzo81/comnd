@@ -1332,3 +1332,158 @@ describe("SuggestionController — inline ghost text preference", () => {
     expect(ctx.ghost.isShowing()).toBe(false);
   });
 });
+describe("SuggestionController — interactive suppression", () => {
+  it("hides ghost, dropdown and sidebar entries on the rising edge", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+    expect(ctx.dropdown.isVisible()).toBe(true);
+    expect(ctx.detail).toHaveBeenCalled();
+
+    ctx.tracker.notePagerFooter();
+    ctx.c.onSuppressionStateChanged();
+
+    expect(ghostText(ctx.container)).toBeNull();
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ctx.placeholder).toHaveBeenCalled();
+  });
+
+  it("Space still reaches the remote exactly once and opens nothing", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show inter");
+    ctx.tracker.notePagerFooter();
+    ctx.c.onSuppressionStateChanged();
+    const before = ctx.sent.length;
+
+    ctx.c.keyIn(" ");
+    vi.advanceTimersByTime(50);
+
+    expect(ctx.sent.slice(before)).toEqual([" "]);
+    expect(ghostText(ctx.container)).toBeNull();
+    expect(ctx.dropdown.isVisible()).toBe(false);
+  });
+
+  it("Enter still submits once when a hidden dropdown would otherwise accept", () => {
+    const ctx = makeController();
+    ctx.c.setSuggestionsEnabled(true);
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    ctx.tracker.notePagerFooter();
+    ctx.c.onSuppressionStateChanged();
+    const before = ctx.sent.length;
+
+    ctx.c.keyIn("\r");
+
+    expect(ctx.sent.slice(before)).toEqual(["\r"]);
+    expect(ctx.c.input).toBe("");
+  });
+
+  it("drops a query scheduled before the footer rendered", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    type(ctx, "show inter");
+    // The 40 ms debounce has not fired yet when the footer lands.
+    ctx.tracker.notePagerFooter();
+    ctx.c.onSuppressionStateChanged();
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBeNull();
+  });
+
+  it("resumeSuggestions clears the gate and re-queries the kept buffer", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    type(ctx, "show inter");
+    ctx.tracker.notePagerFooter();
+    ctx.c.onSuppressionStateChanged();
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    ctx.c.resumeSuggestions();
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("full-screen entry suppresses typing; leave resets and suggestions return", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+
+    ctx.tracker.setFullScreenActive(true);
+    ctx.c.onSuppressionStateChanged();
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBeNull();
+
+    // Leave resets the buffer through onPromptDetected; the next line suggests.
+    ctx.tracker.setFullScreenActive(false);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("hides the surfaces when the 2 s passthrough arms without new output", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.tracker.loadPatterns({ enable: "Router#" }, "user");
+    ctx.c.setSuggestionsEnabled(true);
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+
+    ctx.c.onOutput("top screen\nuptime line\n");
+    // The 300 ms output window closes and re-queries, so the ghost returns.
+    vi.advanceTimersByTime(350);
+    expect(ghostText(ctx.container)).toBe("faces");
+
+    // The 2 s passthrough arms with no new chunk. The tracker's listener must
+    // hide the surfaces; without it they stay until the next output or key.
+    vi.advanceTimersByTime(1650);
+    expect(ghostText(ctx.container)).toBeNull();
+    expect(ctx.dropdown.isVisible()).toBe(false);
+    expect(ctx.placeholder).toHaveBeenCalled();
+  });
+
+  it("a full-screen exit resets program input after resumeSuggestions", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+
+    ctx.tracker.setFullScreenActive(true);
+    type(ctx, "q");
+    ctx.c.resumeSuggestions();
+    expect(ctx.c.input).toBe("q");
+
+    ctx.tracker.setFullScreenActive(false);
+    expect(ctx.c.input).toBe("");
+
+    type(ctx, "show inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("an alternate-buffer exit does not clear secret input", () => {
+    const ctx = makeController();
+    ctx.tracker.loadPatterns({}, "shell", ["[Pp]assword:\\s*"]);
+    ctx.tracker.setFullScreenActive(true);
+    ctx.c.onOutput("Password:");
+    expect(ctx.c.input).toBe("");
+
+    // The secret prompt was detected before the exit callback; it still owns
+    // the next keystrokes.
+    ctx.tracker.setFullScreenActive(false);
+    ctx.c.keyIn("s");
+    expect(ctx.sent).toEqual(["s"]);
+    expect(ctx.c.input).toBe("");
+  });
+});

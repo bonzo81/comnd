@@ -11,6 +11,7 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | `Tab`    | Accept the highlighted dropdown row / else accept ghost text (if showing) / else pass through to remote | Terminal |
 | `Alt+→`  | Accept next word of ghost text suggestion (if showing) / pass through to remote | Terminal |
 | `Ctrl+Space` | Toggle suggestion dropdown (auto-show the list while typing) | Terminal |
+| `Ctrl+Shift+S` | Resume suggestions after a wrong pager / full-screen detection | Terminal |
 | `Escape` | Dismiss dropdown / controls menu / side panel, returning focus to the terminal or the menu button | Dropdown, menu or panel open |
 | `↑` / `↓` | Navigate dropdown (if open) / pass through to remote (if closed) | Terminal |
 | `Enter`  | Accept the highlighted dropdown row without submitting / else send command to remote | Terminal |
@@ -21,6 +22,8 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom terminal font in / out / reset | Terminal |
 
 **Note:** `Ctrl+W` is NOT used — it is "delete previous word" in most shells and must pass through to the remote device.
+
+`Ctrl+Shift+S` is the escape hatch for a wrong interactive detection. It resumes suggestions for the current session without discarding the typed line, and the next pager or full-screen program suppresses them again.
 
 ## Connection Manager Shortcuts
 

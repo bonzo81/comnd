@@ -379,3 +379,157 @@ describe("LineTracker — contentAfter / learnPrompt", () => {
     expect(onModeChange).toHaveBeenCalledWith("enable");
   });
 });
+describe("LineTracker — interactive suppression", () => {
+  it("a pager footer suppresses until a prompt, then clears", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    t.feed("Router#");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("alternate-buffer entry suppresses and leave clears through the prompt path", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+
+    t.setFullScreenActive(true);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+
+    t.setFullScreenActive(false);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+
+    // Repeated reports are not a transition and must not reset again.
+    t.setFullScreenActive(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("bash clears a pager at the learned prompt on the idle tick", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ pager");
+    t.learnPrompt("pager");
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    t.feed("\r\nPAGE 2\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("a text prompt does not clear native full-screen state; the native exit does", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ top");
+    t.learnPrompt("top");
+    t.setFullScreenActive(true);
+    expect(t.isSuggestionSuppressed).toBe(true);
+
+    // A prompt-shaped line printed inside the program must not end it: no
+    // buffer-change event would restore suppression.
+    t.feed("\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+
+    t.setFullScreenActive(false);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving full screen keeps a secret prompt that arrived before the exit", () => {
+    const { t, onPromptDetected, onSecretPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell", ["[Pp]assword:\\s*"]);
+    t.setFullScreenActive(true);
+
+    t.feed("Password:");
+    expect(onSecretPromptDetected).toHaveBeenCalledTimes(1);
+
+    // The exit must not clear a secret prompt the tracker saw before xterm
+    // reported the buffer leave; that prompt owns the next keystrokes.
+    t.setFullScreenActive(false);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+
+    t.feed("\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+  });
+
+  it("the manual override keeps the line and survives the current pager", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.feed("user@host:~$ half-typed");
+    t.notePagerFooter();
+    t.clearInteractiveSuppression();
+
+    expect(t.isSuggestionSuppressed).toBe(false);
+    expect(onPromptDetected).not.toHaveBeenCalled();
+    expect(t.currentLine).toBe("user@host:~$ half-typed");
+
+    // The next page of the same pager keeps the override...
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    // ...the prompt ends that context, and a new pager re-arms.
+    t.feed("\r\nuser@host:~$ ");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+    t.notePagerFooter();
+    expect(t.isSuggestionSuppressed).toBe(true);
+  });
+
+  it("the native exit resets program input even after a manual override", () => {
+    const { t, onPromptDetected } = makeTracker();
+    t.loadPatterns({}, "shell");
+    t.setFullScreenActive(true);
+    t.clearInteractiveSuppression();
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    // The override leaves the native state tracked, so the exit still resets
+    // the buffer that collected keys typed into the program.
+    t.setFullScreenActive(false);
+    expect(onPromptDetected).toHaveBeenCalledTimes(1);
+    expect(t.isSuggestionSuppressed).toBe(false);
+  });
+
+  it("notifies the suppression listener on transitions without output", () => {
+    const { t } = makeTracker();
+    const seen = vi.fn();
+    t.setSuppressionListener(seen);
+    t.loadPatterns({ enable: "Router#" }, "user");
+
+    t.notePagerFooter();
+    expect(seen).toHaveBeenCalled();
+    seen.mockClear();
+
+    t.feed("top screen\nuptime line\n");
+    vi.advanceTimersByTime(2000);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    expect(seen).toHaveBeenCalled();
+  });
+
+  it("the 2 s passthrough is part of the gate on pattern platforms only", () => {
+    const { t } = makeTracker();
+    t.loadPatterns({ enable: "Router#" }, "user");
+    t.feed("top screen\nuptime line\n");
+    vi.advanceTimersByTime(2000);
+    expect(t.isSuggestionSuppressed).toBe(true);
+    t.feed("Router#");
+    vi.advanceTimersByTime(200);
+    expect(t.isSuggestionSuppressed).toBe(false);
+
+    const bash = makeTracker();
+    bash.t.loadPatterns({}, "shell");
+    bash.t.feed("output\nmore output\n");
+    vi.advanceTimersByTime(5000);
+    expect(bash.t.isSuggestionSuppressed).toBe(false);
+  });
+});

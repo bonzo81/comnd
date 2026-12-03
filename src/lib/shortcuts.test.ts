@@ -161,6 +161,7 @@ describe("matches on defaults", () => {
   it("resolves terminal-scope defaults and filters by scope", () => {
     expect(matches(key("F", { ctrl: true, shift: true }), "terminal")).toBe("scrollback-search");
     expect(matches(key(" ", { ctrl: true }), "terminal")).toBe("toggle-suggestions");
+    expect(matches(key("S", { ctrl: true, shift: true }), "terminal")).toBe("resume-suggestions");
     // Terminal combos never fire from the global listener, and global
     // combos never fire from the terminal handler.
     expect(matches(key("F", { ctrl: true, shift: true }), "global")).toBeNull();
@@ -504,7 +505,7 @@ describe("initShortcuts", () => {
 
 describe("SHORTCUT_DEFS", () => {
   it("defaults match the spec table and are unique per id", () => {
-    expect(SHORTCUT_DEFS.length).toBe(13);
+    expect(SHORTCUT_DEFS.length).toBe(14);
     const ids = new Set(SHORTCUT_DEFS.map((d) => d.id));
     expect(ids.size).toBe(SHORTCUT_DEFS.length);
     for (const def of SHORTCUT_DEFS) {
