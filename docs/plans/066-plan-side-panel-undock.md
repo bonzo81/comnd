@@ -303,3 +303,118 @@ panel-relaunch scenario's "quit" was that same teardown, so the path had no cove
 That scenario ends with the app gone, which is why `runCase`/`runBoots` accept a per-test
 `teardown` and `shutdownApp` treats W3C's `invalid session id` as an already-closed session.
 
+## Follow-up after release: the panel is owned by the main window on Windows (issue #281)
+
+The undocked panel shipped as a plain top-level window with no relationship to the main
+window. On Windows it therefore behaved as a second, unrelated application window: raising
+the main window (title bar, taskbar, Alt+Tab) left the panel behind it, clicking the panel
+raised only the panel, and minimising main left the panel on screen. macOS and Linux were not
+reported and are still unchecked.
+
+### Mechanism
+
+`panel_open` now passes the main window to `WebviewWindowBuilder::owner` on Windows, under
+`#[cfg(windows)]`. Tauri 2.12 exposes both `parent` (all platforms; on Windows it is
+implemented as the owner link) and `owner` (Windows only). The call site uses `owner` for two
+reasons: it states the intended relationship, and it is the Windows-only method, so the
+macOS child-window and Linux transient-for semantics of `parent` cannot change by accident.
+If the main window cannot be resolved at open time the builder logs a warning and builds the
+panel unowned rather than failing the undock.
+
+Windows then enforces the relationship itself (`Window Features → Owned Windows`):
+
+- an owned window is always above its owner in z-order, so activating main brings the panel
+  with it and leaves keyboard focus on main;
+- activating the owned window activates its owner, so clicking the panel also raises main,
+  with focus left on the panel;
+- the owned window is hidden while its owner is minimised and shown again when the owner is
+  restored, at the same rectangle and with the frontend's panel state untouched (the window
+  is hidden, not destroyed or docked);
+- the system destroys the owned window when its owner is destroyed.
+
+No explicit raise on main-window focus was added. Tauri has no non-activating raise —
+`set_focus` would move keyboard focus to the panel, which is the wrong half of the pair — and
+an owner link already guarantees the z-order. A raw `SetWindowPos(HWND_TOP, SWP_NOACTIVATE)`
+was kept as a contingency only; it was not needed.
+
+### Alternatives rejected
+
+- `parent()` without a platform gate: same owner link on Windows, but it also makes the panel
+  a child window on macOS and transient-for on Linux. Neither platform was tested, and the
+  prompt is to fix Windows without guessing elsewhere.
+- `set_always_on_top(true)`: puts the panel above every application, not just above main, and
+  does not tie minimise or destroy to main.
+- A raw owner call at runtime (`SetWindowLongPtr(GWLP_HWNDPARENT)`): no Tauri API, a new
+  Windows dependency, and more to unwind when the window is rebuilt.
+
+### Consequences
+
+- The panel no longer gets its own taskbar button or Alt+Tab entry: tao creates an owned
+  window with `WS_POPUP` and drops the `ON_TASKBAR` flag, and Windows does not list an owned
+  window separately. That is the intended reading of "one app window" — Alt+Tab to Comnd
+  brings main and the panel together.
+- Because the system destroys the owned window before its owner, quitting with the panel open
+  no longer reaches `CloseRequested` or `close_panel_window` on Windows. The panel's own
+  `Destroyed` handler therefore flushes the last merged rectangle from the geometry tracker
+  when no app-initiated close claimed the window, so a move made inside the 300 ms debounce
+  is not lost. The dock, Escape and header-Close paths still save through
+  `close_panel_window` and skip the duplicate write.
+- The panel window itself is unchanged in content, chrome, drag region, geometry, reuse and
+  close behaviour; the docked sidebar, ADR-003 and the config schema are untouched.
+- Nothing changed on macOS or Linux. Their behaviour is **not yet verified — unknown**.
+
+### Verification
+
+Recorded on Windows 11 Pro 10.0.26300, WebView2 158.0.4370.45, DPR 1.5
+(2560×1440), on `2c83796` plus this change's working tree. The hand checks were
+driven with real injected mouse input (`SetCursorPos` + `mouse_event`) and real
+`ShowWindow(SW_MINIMIZE/SW_RESTORE)` against the debug build, with the state read
+back through Win32 (`GW_OWNER`, the `GetTopWindow`/`GW_HWNDNEXT` z-order,
+`GetForegroundWindow`, `IsWindowVisible`, `IsIconic`, `GetWindowRect`,
+`GetClientRect`); nobody sat at the keyboard, so this is a scripted pass in the
+same sense as the rows above, not a human review.
+
+| Gate | Result |
+|---|---|
+| `cargo fmt --all -- --check` (`src-tauri/`) | exit 0 |
+| `cargo check --all-targets` (`src-tauri/`) | exit 0 |
+| `cargo clippy --all-targets -- -D warnings` (`src-tauri/`) | exit 0 |
+| `cargo test` (`src-tauri/`) | 336 unit + 3 integration passed, 0 failed |
+
+Hand check, in order:
+
+1. Undocked the panel from a live mock session, then read the two top-level
+   windows: `GW_OWNER` of the `Comnd Panel` window is the `Comnd` window's
+   `HWND`; exactly one panel window exists.
+2. Brought a Windows Terminal window to the foreground, then clicked the main
+   window at a point clear of both Comnd windows. `GetForegroundWindow` was the
+   main window; the panel ranked above main in z-order and main ranked above the
+   terminal. **M-31 passes.**
+3. Brought the terminal forward again, then clicked the panel's body. The panel
+   took keyboard focus, it stayed above main, and main was raised above the
+   terminal. **M-32 passes.**
+4. Minimised main with `ShowWindow(SW_MINIMIZE)`: main was iconic, the panel's
+   `HWND` was unchanged and no longer visible. `SW_RESTORE` showed it again at
+   the same rectangle. **M-33 passes.**
+5. Existing behaviour, same session: one panel window; a second `panel_open`
+   reused the same `HWND`; `Ctrl+Shift+B` docked to one window and undocked to
+   two; the panel came back at the saved geometry (`x`, `y` exact, client size
+   within 2 px of `panel.window`); Escape destroyed the window while
+   `panel.undocked` stayed `true`; reopening restored the same geometry; the
+   title-bar close then the confirmation (`Close Comnd`) exited the process and
+   left no window for its PID. **M-34 passes** for the quit half; the relaunch
+   half stays with `panel-undock-relaunch`.
+6. The owned window is destroyed by the system before its owner, so the panel's
+   `Destroyed` flush is what would save a rectangle still inside the 300 ms
+   debounce. In this pass the move had already been persisted before the quit,
+   so that flush was not separately observable — the no-orphan and
+   restored-geometry outcomes were.
+
+The repository owner then repeated M-31 to M-33 by hand on the dev build
+(`npm run tauri dev`, `116b56c`): clicking either window brought both to the
+front, and minimising main took the panel with it. That pass is the second
+2026-12-03 row in `docs/testing/manual-matrix.md`; it did not separately report
+the keyboard-focus detail or M-34.
+
+macOS and Linux were not exercised; the owner link is compile-gated to Windows
+and no equivalent claim is made for them.

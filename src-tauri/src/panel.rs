@@ -10,6 +10,12 @@
 //! into this window over a Tauri event, and the panel window sends user actions
 //! back. Nothing here touches the keystroke or suggestion path.
 //!
+//! On Windows the window is created with the main window as its owner, so the
+//! pair is raised, minimised and destroyed together instead of behaving as two
+//! unrelated top-level windows (issue #281). Other platforms keep an unowned
+//! window: their equivalent behaviour was not designed or tested, so nothing
+//! changes there by guesswork.
+//!
 //! Two invariants the commands below enforce:
 //!  * At most one panel window exists — `panel_open` reuses and focuses the
 //!    existing one instead of building a second.
@@ -395,6 +401,14 @@ impl PanelGeometryWriter {
         self.closed.store(true, Ordering::SeqCst);
     }
 
+    /// Whether an app-initiated close has claimed the window. Used by
+    /// `Destroyed` to tell its own close path (which already saved the live
+    /// rectangle) from the Windows owner-destroy path that bypasses both
+    /// `CloseRequested` and `close_panel_window`.
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
     /// Stop the writer, waiting out a write already in flight. The saver is kept
     /// rather than taken, so a second close still waits on the same lock instead
     /// of writing beside a write that is still in progress.
@@ -543,7 +557,23 @@ fn attach_geometry_tracking(app: &AppHandle, window: &WebviewWindow, initial: Pa
                 log::warn!("Failed to report panel close to the main window: {}", e);
             }
         }
-        WindowEvent::Destroyed => destroy_app.state::<PanelGeometryWriter>().stop(),
+        WindowEvent::Destroyed => {
+            let writer = destroy_app.state::<PanelGeometryWriter>();
+            writer.stop();
+            // On Windows the system destroys an owned window *before* its
+            // owner, so quitting with the panel open never runs `CloseRequested`
+            // or `close_panel_window`: this is the last chance to save a
+            // rectangle the debounce worker has not written. An app-initiated
+            // close has already claimed the window and saved the live
+            // rectangle, so it skips the duplicate write.
+            if !writer.is_closed() {
+                if let Ok(value) = latest.lock() {
+                    if let Err(e) = persist_geometry(&destroy_app, *value) {
+                        log::warn!("Failed to save panel window geometry on quit: {}", e);
+                    }
+                }
+            }
+        }
         _ => {}
     });
 }
@@ -648,13 +678,33 @@ pub async fn panel_open(app: AppHandle) -> Result<PanelWindowGeometry, String> {
     // Frameless, like the main window: the header the panel already draws is
     // its drag region. Decorations stay off but `shadow` keeps its default, so
     // the DWM frame still supplies the resize borders and the drop shadow.
-    let window = WebviewWindowBuilder::new(&app, PANEL_LABEL, WebviewUrl::App("index.html".into()))
-        .title("Comnd Panel")
-        .inner_size(DEFAULT_WINDOW_WIDTH as f64, DEFAULT_WINDOW_HEIGHT as f64)
-        .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
-        .resizable(true)
-        .decorations(false)
-        .visible(false)
+    let builder =
+        WebviewWindowBuilder::new(&app, PANEL_LABEL, WebviewUrl::App("index.html".into()))
+            .title("Comnd Panel")
+            .inner_size(DEFAULT_WINDOW_WIDTH as f64, DEFAULT_WINDOW_HEIGHT as f64)
+            .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+            .resizable(true)
+            .decorations(false)
+            .visible(false);
+
+    // Windows: main owns the panel (issue #281). An owned window is always above
+    // its owner, raises the owner when it is activated, is hidden while the
+    // owner is minimised and is destroyed with it, so the pair behaves as one
+    // application window. `owner` rather than `parent`: it is the Windows-only
+    // builder method, leaving macOS's child-window and Linux's transient-for
+    // semantics untouched.
+    #[cfg(windows)]
+    let builder = match app.get_webview_window("main") {
+        Some(main) => builder
+            .owner(&main)
+            .map_err(|e| format!("Failed to attach the panel to the main window: {}", e))?,
+        None => {
+            log::warn!("Main window missing while opening the panel; building it unowned");
+            builder
+        }
+    };
+
+    let window = builder
         .build()
         .map_err(|e| format!("Failed to create the panel window: {}", e))?;
 
