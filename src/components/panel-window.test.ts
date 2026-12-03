@@ -156,6 +156,51 @@ afterEach(() => {
 });
 
 describe("undocked panel window", () => {
+  it("replaces event content on session switches and routes actions to the new owner", () => {
+    const { root, b } = mount();
+    const publish = (owner: string, text: string) => b.push(state({
+      mode: "events", eventsEnabled: true,
+      snapshot: {
+        kind: "events", owner, enabled: true, query: "", queryId: "", selected: null, total: 1,
+        filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 1 }],
+        items: [{ id: "1:errors", ruleId: "errors", name: "Errors", color: "#ff0000", text, line: 1 }],
+      },
+    }));
+    publish("terminal-a", "error: first device");
+    const search = root.querySelector<HTMLInputElement>("#event-search")!;
+    search.value = "first";
+    search.dispatchEvent(new Event("input"));
+    expect(b.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "event-filter", owner: "terminal-a", query: "first",
+    }));
+    publish("terminal-b", "error: second device");
+    expect(root.textContent).not.toContain("first device");
+    expect(root.textContent).toContain("second device");
+    expect(root.querySelector<HTMLInputElement>("#event-search")!.value).toBe("");
+    root.querySelector<HTMLButtonElement>(".event-item")!.click();
+    expect(b.send).toHaveBeenLastCalledWith({ type: "event-navigate", owner: "terminal-b", target: "1:errors" });
+  });
+
+  it("routes temporary event creation and removal to the owning terminal", () => {
+    const { root, b } = mount();
+    b.push(state({
+      mode: "events", eventsEnabled: true,
+      snapshot: {
+        kind: "events", owner: "terminal-a", enabled: true, query: "", queryId: "", selected: null, total: 0,
+        filters: [{ id: "temporary-1", name: "10.0.0.1", color: "#f87171", checked: true, count: 0, temporary: true }],
+        items: [],
+      },
+    }));
+    const form = root.querySelector<HTMLFormElement>("#event-temporary-form")!;
+    const input = root.querySelector<HTMLInputElement>("#event-temporary-input")!;
+    input.value = "bgp";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    expect(b.send).toHaveBeenLastCalledWith({ type: "event-add-temporary", owner: "terminal-a", text: "bgp" });
+    root.querySelector<HTMLButtonElement>('[data-event-remove="temporary-1"]')!.click();
+    expect(b.send).toHaveBeenLastCalledWith({ type: "event-remove-temporary", owner: "terminal-a", id: "temporary-1" });
+  });
+
   it("marks the document as the panel window and asks for state on mount", async () => {
     const { root, b } = mount();
     expect(document.documentElement.dataset.comndWindow).toBe("panel");
@@ -227,7 +272,7 @@ describe("undocked panel window", () => {
   it("renders icon-only tabs, each with an accessible name", () => {
     const { root } = mount();
     const tabs = [...root.querySelectorAll<HTMLButtonElement>(".sb-toggle-btn")];
-    expect(tabs.length).toBe(3);
+    expect(tabs.length).toBe(4);
     for (const tab of tabs) {
       expect(tab.textContent?.trim()).toBe("");
       expect(tab.querySelector("svg")).not.toBeNull();

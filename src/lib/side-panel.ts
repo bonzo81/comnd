@@ -36,8 +36,9 @@ import {
 } from "./tauri-api";
 import { linkNetboxSummary, netboxBaseUrl, type NetBoxLinkedSummary } from "./netbox-url";
 import { isNetboxHostId } from "./netbox-host";
+import type { EventsSnapshot } from "./terminal-events";
 
-export type SidePanelMode = "kb" | "replay" | "netbox";
+export type SidePanelMode = "kb" | "replay" | "netbox" | "events";
 
 /** What the panel is currently about. Raw command data, never markup, so both
  *  homes run the same renderer over the same value and cannot drift. The
@@ -47,6 +48,7 @@ export type SidePanelMode = "kb" | "replay" | "netbox";
 export type NetBoxResolvedSummary = NetBoxLinkedSummary;
 
 export type SidePanelSnapshot =
+  | EventsSnapshot
   | { kind: "detail"; command: Command; referenceUrl: string | null }
   | { kind: "placeholder"; text: string }
   | { kind: "replay"; items: ReplayCommand[]; platform: string }
@@ -62,6 +64,7 @@ export interface SidePanelState {
   undocked: boolean;
   dockedWidth: number;
   mode: SidePanelMode;
+  eventsEnabled?: boolean;
   /**
    * `netbox:<id>` of the active tab's host when that host came from NetBox,
    * else null. Both homes show the NetBox tab from this one field plus the
@@ -79,6 +82,10 @@ export interface SidePanelState {
  * than handled here.
  */
 export type SidePanelAction =
+  | { type: "event-filter"; owner: string; query: string; ruleId?: string; checked?: boolean; queryId?: string }
+  | { type: "event-navigate"; owner: string; target: string }
+  | { type: "event-add-temporary"; owner: string; text: string }
+  | { type: "event-remove-temporary"; owner: string; id: string }
   | { type: "dock" }
   | { type: "close" }
   | { type: "mode"; mode: SidePanelMode }
@@ -442,6 +449,10 @@ export function setSidePanelSnapshot(snapshot: SidePanelSnapshot): void {
   setState({ snapshot });
 }
 
+export function setSidePanelEventsEnabled(enabled: boolean): void {
+  setState({ eventsEnabled: enabled });
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -744,6 +755,10 @@ export function applySidePanelAction(action: SidePanelAction): void {
       refreshSidePanelNetbox();
       return;
     case "connect":
+    case "event-filter":
+    case "event-navigate":
+    case "event-add-temporary":
+    case "event-remove-temporary":
     case "switch":
     case "open-url":
     case "play":

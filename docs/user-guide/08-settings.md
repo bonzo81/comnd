@@ -31,6 +31,30 @@ Switch to the **Appearance** section to override:
 
 The change takes effect immediately. No restart needed.
 
+### Event explorer
+
+In **Terminal**, turn on **Enable event explorer** to add an Events tab and
+colored marks beside the terminal scrollbar. This feature is off by default.
+Turning it off clears collected events but keeps your rules.
+
+Click **Add event** or an event's edit button to open its editor. Give it a name,
+choose a color, and enter one literal match value per line. Choose whether output
+must contain a value or start with it. Matching ignores letter case unless you
+select **Case-sensitive matching**. Regular expressions are not supported.
+
+Assign one event to several platforms, or select **All platforms**. The
+**Show by default in new sessions** option sets its initial visibility.
+**User commands** has a visibility switch, but no editor.
+
+Each other event has edit and delete buttons. **Delete event** asks for
+confirmation, then removes the rule and its marks from open terminals.
+**User commands** cannot be deleted.
+
+Saved changes apply to retained output in open terminals. Rules survive app
+restarts, but detected events do not. Use the
+[Events tab](05-side-panel.md#event-explorer) to filter a session without changing
+the saved defaults.
+
 ### Reading Comfort
 
 Reading Comfort is a one-click preset for more readable typography. Turn it on from the **Reading Comfort** button in the status bar (bottom of the window) or from this settings pane.

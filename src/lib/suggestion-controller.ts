@@ -44,6 +44,7 @@ export interface ControllerDeps {
    *  byte; nothing toggles and the raw key passes through to the remote.
    *  Absent dep keeps the historical "\x00" (plan 058 phase 4). */
   suggestionsToggleByte?: () => string | null;
+  onCommandSubmitted?: () => void;
 }
 
 type ShadowOp =
@@ -276,6 +277,11 @@ export class SuggestionController {
         break;
       case "send":
         this.deps.send(r.action.data);
+        if (r.action.data === "\r"
+          && (this.shadowBuffer.content.trim()
+            || this.deps.tracker.contentAfter(this.deps.tracker.lastPrompt, "")?.trim())) {
+          this.noteCommandSubmitted();
+        }
         break;
       case "acceptDropdown":
         this.acceptDropdownSelection();
@@ -321,6 +327,12 @@ export class SuggestionController {
     if (r.hideDropdown) dropdown?.hide();
     if (r.dismissSidebar) this.deps.ui.dismissSidebar();
     if (r.toggleSuggestions) this.deps.ui.toggleSuggestions();
+  }
+
+  noteCommandSubmitted(): void {
+    if (this.connected && !this.secretInputActive && !this.deps.tracker.isSuggestionSuppressed) {
+      this.deps.onCommandSubmitted?.();
+    }
   }
 
   /** Clipboard paste: forward the text and mirror it into the shadow buffer. */

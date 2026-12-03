@@ -85,6 +85,8 @@ import { RetroHighlighter, RetroHighlightScheduler } from "../lib/retro-highligh
 import { getOutputHighlightEnabled, setOutputHighlightEnabled } from "../lib/output-highlight";
 import { initContextMenu } from "../lib/a11y";
 import { readStorage, writeStorage } from "../lib/storage";
+import { TerminalEvents } from "../lib/terminal-events";
+import { getTerminalEvents } from "../lib/terminal-event-rules";
 
 declare global {
   interface Window {
@@ -198,6 +200,7 @@ export class TerminalView {
   /** True only for the tab whose session owns the app-wide panel (ADR-013):
    *  every tab stays mounted, so exactly one may publish panel content. */
   private panelActive = false;
+  private events: TerminalEvents | null = null;
   private panelUnsubscribe: (() => void) | null = null;
   private panelHandlers: SidePanelHandlers | null = null;
   private panelSettleKey = "";
@@ -327,6 +330,7 @@ export class TerminalView {
       // another single-Ctrl combo changes the byte the routing layer
       // claims; a combo with no control byte makes the binding inert.
       suggestionsToggleByte: () => ctrlByteForCombo(resolvedCombo("toggle-suggestions")),
+      onCommandSubmitted: () => this.events?.noteCommand(),
     });
   }
 
@@ -357,6 +361,7 @@ export class TerminalView {
 
     const termContainer = this.$(".tv-terminal")!;
     this.terminal.open(termContainer);
+    this.events = new TerminalEvents(this.terminal, () => this.refreshEventsPanel());
     if (import.meta.env.MODE === "smoke") {
       window.__comndTerminal = this.terminal;
     }
@@ -781,6 +786,7 @@ export class TerminalView {
             <div class="sb-toggle" role="tablist" aria-label="Panel content">
               <button class="sb-toggle-btn sb-toggle-kb active" role="tab" aria-selected="true" aria-label="Knowledge Base" title="Knowledge Base">${icons.book}</button>
               <button class="sb-toggle-btn sb-toggle-replay" role="tab" aria-selected="false" aria-label="Command Replay" title="Command Replay">${icons.clock}</button>
+              <button class="sb-toggle-btn sb-toggle-events" role="tab" aria-selected="false" aria-label="Events" title="Events" hidden>${icons.events}</button>
               <button class="sb-toggle-btn sb-toggle-netbox" role="tab" aria-selected="false" aria-label="NetBox device details" title="NetBox device details" hidden>${icons.netbox}</button>
               <button
                 class="sb-undock-btn"
@@ -856,6 +862,11 @@ export class TerminalView {
     // paints its state into the docked home and, while it is the active tab,
     // keeps the subject in step with the prompt.
     this.panelHandlers = {
+      eventFilter: (owner, query, ruleId, checked, queryId) =>
+        this.events?.filter(owner, query, ruleId, checked, queryId),
+      eventNavigate: (owner, target) => this.events?.navigate(owner, target),
+      eventAddTemporary: (owner, text) => this.events?.addTemporary(owner, text),
+      eventRemoveTemporary: (owner, id) => this.events?.removeTemporary(owner, id),
       play: (command) => this.playReplay(command),
       add: () => this.openReplaySaveDialog(),
       runExample: (command) => this.runExampleCommand(command),
@@ -911,6 +922,7 @@ export class TerminalView {
     }
 
     this.host = host;
+    this.events?.configure(host.platform);
     // A connect (or Reconnect) is a new SSH session: nothing the previous one
     // fetched may be reused, including a summary fetched while this view was
     // disconnected. Publishing below then republishes the subject and fetches
@@ -1476,7 +1488,7 @@ export class TerminalView {
     this.$(".tv-resizer")?.classList.toggle("hidden", !docked);
     if (sidebar) sidebar.style.width = docked ? `${this.clampDockedWidth(state.dockedWidth)}px` : "";
 
-    for (const mode of ["kb", "replay", "netbox"] as const) {
+    for (const mode of ["kb", "replay", "netbox", "events"] as const) {
       const btn = this.$(`.sb-toggle-${mode}`);
       btn?.classList.toggle("active", state.mode === mode);
       btn?.setAttribute("aria-selected", String(state.mode === mode));
@@ -1485,6 +1497,8 @@ export class TerminalView {
     if (netboxTab) {
       netboxTab.hidden = state.netboxHostId === null && state.mode !== "netbox";
     }
+    const eventsTab = this.$<HTMLButtonElement>(".sb-toggle-events");
+    if (eventsTab) eventsTab.hidden = !getTerminalEvents().enabled && state.mode !== "events";
 
     if (!docked) {
       this.renderedPanelSnapshot = null;
@@ -1508,6 +1522,7 @@ export class TerminalView {
     this.panelWasOpen = state.open;
     if (justOpened && this.panelActive) {
       if (state.mode === "replay") void this.showReplayPanel();
+      else if (state.mode === "events") this.refreshEventsPanel();
       else this.updateSidebarPlaceholder();
     }
   }
@@ -1678,6 +1693,10 @@ export class TerminalView {
     // The NetBox fetch belongs to the shared panel state, so both homes reach
     // the same fresh two-GET load. Selecting the active tab again refetches.
     netboxBtn?.addEventListener("click", () => setSidePanelMode("netbox"));
+    this.$(".sb-toggle-events")?.addEventListener("click", () => {
+      setSidePanelMode("events");
+      this.refreshEventsPanel();
+    });
   }
 
   private setPanelMode(mode: "kb" | "replay") {
@@ -1728,6 +1747,7 @@ export class TerminalView {
   runExampleCommand(command: string): void {
     if (this.channel.state !== "connected") return;
     this.sendData(command + "\r");
+    if (command.trim()) this.controller.noteCommandSubmitted();
     this.terminal?.focus();
   }
 
@@ -1745,6 +1765,28 @@ export class TerminalView {
   /** Reload the replay list (App, after a tab takes over the panel). */
   refreshReplayPanel(): Promise<void> {
     return this.showReplayPanel();
+  }
+
+  refreshEventsPanel(): void {
+    if (!this.panelActive || getSidePanelState().mode !== "events" || !this.events) return;
+    setSidePanelSnapshot(this.events.snapshot());
+  }
+
+  filterEvents(owner: string, query: string, ruleId?: string, checked?: boolean, queryId?: string): void {
+    this.events?.filter(owner, query, ruleId, checked, queryId);
+  }
+
+  navigateEvent(owner: string, target: string): void {
+    this.events?.navigate(owner, target);
+  }
+
+  /** Session-only text match added from the panel; never saved to disk. */
+  addTemporaryEvent(owner: string, text: string): void {
+    this.events?.addTemporary(owner, text);
+  }
+
+  removeTemporaryEvent(owner: string, id: string): void {
+    this.events?.removeTemporary(owner, id);
   }
 
   /**
@@ -1768,6 +1810,7 @@ export class TerminalView {
     const state = getSidePanelState();
     if (!state.open) return;
     if (state.mode === "replay") void this.showReplayPanel();
+    else if (state.mode === "events") this.refreshEventsPanel();
     else this.updateSidebarPlaceholder();
   }
 
@@ -2072,6 +2115,11 @@ export class TerminalView {
   // ─── Cleanup ─────────────────────────────────────────────────────
 
   private cleanup() {
+    this.events?.dispose();
+    this.events = null;
+    if (this.panelActive && getSidePanelState().mode === "events") {
+      setSidePanelSnapshot({ kind: "placeholder", text: "No active session. Open a terminal to see events." });
+    }
     this.hideContextMenu();
     this.authInteractive = false;
     this.reconnectSeparatorPending = false;

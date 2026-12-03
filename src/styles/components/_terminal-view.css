@@ -687,6 +687,14 @@ body.tv-resizing * {
   user-select: none;
 }
 
+/* The event panel highlights the clicked event's source line. It is a
+  decoration rather than the terminal selection, so the user's own selection
+  and the clipboard stay untouched. */
+.xterm-decoration.terminal-event-highlight {
+  background: var(--color-surface-selected);
+  pointer-events: none;
+}
+
 /* â”€â”€â”€ Credential Badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .cred-badge {
   display: inline-flex;

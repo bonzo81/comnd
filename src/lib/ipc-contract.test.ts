@@ -156,6 +156,12 @@ const cases: WrapperCase[] = [
   },
   { name: "getSessionLogDir", cmd: "get_session_log_dir", run: () => api.getSessionLogDir() },
   {
+    name: "setTerminalEvents",
+    cmd: "set_terminal_events",
+    run: () => api.setTerminalEvents({ enabled: false, rules: [] }),
+    args: { events: { enabled: false, rules: [] } },
+  },
+  {
     name: "setSessionLogging",
     cmd: "set_session_logging",
     run: () => api.setSessionLogging(true),

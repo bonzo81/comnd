@@ -28,6 +28,8 @@ import { escAttr, escHtml } from "../lib/format";
 import { collectCredential, renderCredentialFieldset, updateCredentialVisibility } from "../lib/credential-fieldset";
 import { relativeTime } from "../lib/format";
 import { icons } from "../lib/icons";
+import { TerminalEventSettings } from "./terminal-event-settings";
+import { applyTerminalEvents, defaultTerminalEvents } from "../lib/terminal-event-rules";
 import { platformBadge, platformColorClass } from "../lib/platforms";
 import {
   getTimestampFormat,
@@ -116,6 +118,7 @@ function inlineStatusClass(kind: "ok" | "err" | "progress" | ""): string {
 }
 
 export class SettingsScreen {
+  private eventSettings: TerminalEventSettings | null = null;
   private container: HTMLElement | null = null;
   private itemId = "general";
   private config: AppConfig | null = null;
@@ -217,6 +220,7 @@ export class SettingsScreen {
       this.config = null;
     }
     this.appVersion = await version;
+    if (this.config) applyTerminalEvents(this.config.terminal_events ?? defaultTerminalEvents());
     this.render();
 
     // Re-render when the mode is toggled elsewhere (status bar) while open.
@@ -244,12 +248,16 @@ export class SettingsScreen {
   }
 
   unmount() {
+    this.eventSettings?.dispose();
+    this.eventSettings = null;
     this.container = null;
     this.clearCaptureState();
   }
 
   private render() {
     if (!this.container) return;
+    this.eventSettings?.dispose();
+    this.eventSettings = null;
     // Preserve live NetBox toggle state across re-renders: a pending
     // loadNetbox() completing after the user toggled would otherwise reset
     // the checkbox to the stale saved value, and the next autosave would
@@ -295,6 +303,13 @@ export class SettingsScreen {
     // Consumed by the rail markup above for this pass only.
     this.navChanged = false;
     this.bindEvents();
+    const eventsRoot = this.container.querySelector<HTMLElement>("#terminal-event-settings");
+    if (eventsRoot) this.eventSettings = new TerminalEventSettings(eventsRoot, (events) => {
+      if (this.config) this.config.terminal_events = events;
+      // A config read that started before this save still holds the old rules;
+      // advancing the sequence makes its response lose to the saved value.
+      this.refreshSeq += 1;
+    });
     this.bindNavEvents();
     if (this.pendingNavFocus) {
       this.pendingNavFocus = false;
@@ -626,6 +641,7 @@ export class SettingsScreen {
           <input type="range" class="form-input" id="terminal-scrollback" min="${TERMINAL_SCROLLBACK_MIN}" max="${TERMINAL_SCROLLBACK_MAX}" step="1000" value="${scrollback}" />`,
           "Lines kept above the visible screen. A larger history holds more device output but uses more memory. Open terminals update immediately.",
           "terminal-scrollback", `${scrollback} lines`)}
+        <div id="terminal-event-settings"></div>
       </div>
     `;
   }
@@ -2069,7 +2085,10 @@ export class SettingsScreen {
     const seq = ++this.refreshSeq;
     try {
       const config = await getAppConfig();
-      if (seq === this.refreshSeq) this.config = config;
+      if (seq === this.refreshSeq) {
+        this.config = config;
+        applyTerminalEvents(config.terminal_events ?? defaultTerminalEvents());
+      }
     } catch {
       // keep existing config
     }

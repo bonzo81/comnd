@@ -73,6 +73,100 @@ pub struct AppConfig {
     /// panel is open — the panel always starts closed.
     #[serde(default)]
     pub panel: PanelConfig,
+    #[serde(default, deserialize_with = "deserialize_terminal_events")]
+    pub terminal_events: TerminalEventConfig,
+}
+
+fn deserialize_terminal_events<'de, D>(deserializer: D) -> Result<TerminalEventConfig, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let events = TerminalEventConfig::deserialize(deserializer)?;
+    events.validate().map_err(serde::de::Error::custom)?;
+    Ok(events)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TerminalEventConfig {
+    pub enabled: bool,
+    pub rules: Vec<TerminalEventRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TerminalEventRule {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub values: Vec<String>,
+    pub platforms: Vec<String>,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    pub visible: bool,
+}
+
+impl Default for TerminalEventConfig {
+    fn default() -> Self {
+        serde_json::from_str(include_str!("../../src/lib/terminal-event-defaults.json"))
+            .expect("bundled terminal event defaults must be valid")
+    }
+}
+
+impl TerminalEventConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.rules.len() > 64 {
+            return Err("At most 64 terminal events are allowed".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut names = std::collections::HashSet::new();
+        for rule in &self.rules {
+            if rule.id.is_empty()
+                || rule.id.len() > 80
+                || !rule
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-')
+                || !ids.insert(&rule.id)
+                || rule.name.trim().is_empty()
+                || rule.name.chars().count() > 40
+                || !names.insert(rule.name.trim().to_lowercase())
+            {
+                return Err("Event names and IDs must be valid and unique".into());
+            }
+            if rule.color.len() != 7
+                || !rule.color.starts_with('#')
+                || !rule.color[1..].bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                return Err("Choose a valid event color".into());
+            }
+            if rule.platforms.is_empty()
+                || rule.platforms.len() > 64
+                || rule
+                    .platforms
+                    .iter()
+                    .any(|p| p.trim().is_empty() || p.len() > 128)
+                || (rule.platforms.iter().any(|p| p == "*") && rule.platforms.len() != 1)
+            {
+                return Err("Choose at least one platform, or All platforms".into());
+            }
+            if !matches!(rule.kind.as_str(), "command" | "contains" | "prefix")
+                || (rule.kind == "command") != (rule.id == "commands")
+                || rule.values.len() > 64
+                || rule
+                    .values
+                    .iter()
+                    .any(|v| v.trim().is_empty() || v.chars().count() > 256)
+                || (rule.kind != "command" && rule.values.is_empty())
+            {
+                return Err("Each output event needs valid literal match values".into());
+            }
+        }
+        if !ids.contains(&"commands".to_string()) {
+            return Err("The built-in User commands event must be kept".into());
+        }
+        Ok(())
+    }
 }
 
 /// Side panel persisted state. See `crate::panel` for the window that uses it.
@@ -134,6 +228,7 @@ impl Default for AppConfig {
             host_sources: Default::default(),
             shortcuts: Default::default(),
             panel: PanelConfig::default(),
+            terminal_events: TerminalEventConfig::default(),
         }
     }
 }
@@ -383,6 +478,11 @@ impl ConfigStore {
         overrides: std::collections::HashMap<String, String>,
     ) -> Result<(), String> {
         self.apply_and_persist(|config| config.shortcuts = overrides)
+    }
+
+    pub fn save_terminal_events(&mut self, events: TerminalEventConfig) -> Result<(), String> {
+        events.validate()?;
+        self.apply_and_persist(|config| config.terminal_events = events)
     }
 
     /// Persist only the panel's window rectangle (docs/plans/066). Field-level
@@ -693,6 +793,15 @@ pub async fn get_session_log_dir() -> Result<String, String> {
 }
 
 #[tauri::command]
+pub async fn set_terminal_events(
+    events: TerminalEventConfig,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    config.save_terminal_events(events)
+}
+
+#[tauri::command]
 pub async fn set_session_logging(
     enabled: bool,
     state: tauri::State<'_, AppState>,
@@ -770,6 +879,39 @@ mod tests {
     use super::*;
 
     use crate::fixtures::TempDir;
+
+    #[test]
+    fn terminal_events_round_trip_and_reject_invalid_updates() {
+        let legacy: AppConfig = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.terminal_events.enabled);
+        let dir = TempDir::new("terminal-events");
+        let path = dir.join("config.json");
+        let mut store = ConfigStore::new_with_path(path.clone()).unwrap();
+        let mut events = TerminalEventConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        events.rules[1].case_sensitive = true;
+        store.save_terminal_events(events.clone()).unwrap();
+        assert_eq!(
+            ConfigStore::new_with_path(path)
+                .unwrap()
+                .get()
+                .terminal_events,
+            events
+        );
+        let mut invalid = events.clone();
+        invalid.rules[1].platforms.clear();
+        assert!(store.save_terminal_events(invalid).is_err());
+        assert_eq!(store.get().terminal_events, events);
+        let mut invalid = events.clone();
+        invalid.rules[1].color = "not-a-color".into();
+        assert!(store.save_terminal_events(invalid).is_err());
+        let mut invalid = events.clone();
+        invalid.rules[1].kind = "command".into();
+        assert!(store.save_terminal_events(invalid).is_err());
+        assert_eq!(store.get().terminal_events, events);
+    }
 
     #[test]
     fn test_default_config() {
