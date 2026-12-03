@@ -161,6 +161,15 @@ export class LineTracker {
 
     for (const [mode, regex] of this.patterns) {
       if (regex.test(text)) {
+        // A markerless prompt (the F5 bash prompt with a working directory)
+        // has no delimiter before typed input: `[...] config` plus `ls` is
+        // `[...] configls`, which the pattern alone cannot tell from a longer
+        // directory name. A line that extends the prompt already detected is
+        // echoed input or a repaint, not a new prompt — detecting it would
+        // reset the shadow buffer and wipe the suggestion mid-type.
+        if (this.lastPromptText && text !== this.lastPromptText && text.startsWith(this.lastPromptText)) {
+          return;
+        }
         this.detectNormalPrompt(text, mode);
         return;
       }

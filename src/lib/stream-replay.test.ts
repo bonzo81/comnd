@@ -695,6 +695,35 @@ describe("f5-tmos — prompt forms", () => {
     const { changes } = detect("[admin@bigip1:Active:Standalone] ~ # ls -l");
     expect(changes).toEqual([]);
   });
+
+  it("ignores a markerless prompt extended by echoed input on repaint", () => {
+    let prompts = 0;
+    let tracker!: LineTracker;
+    tracker = new LineTracker(
+      () => {},
+      () => {
+        prompts++;
+        tracker.reset();
+      },
+      () => {},
+    );
+    tracker.loadPatterns(TMOS_INDEX.prompt_patterns, TMOS_INDEX.default_mode, []);
+
+    tracker.feed("[root@LAB-F5:Active:In Sync] config");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(1);
+
+    // A repaint writes the prompt and the typed buffer with no separator:
+    // `config` + `ls` reads as a longer directory name to the pattern alone.
+    tracker.feed("\r\n[root@LAB-F5:Active:In Sync] configls");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(1);
+
+    // A genuinely different prompt still detects.
+    tracker.feed("\r\n[root@LAB-F5:Active:In Sync] /var/log");
+    vi.advanceTimersByTime(200);
+    expect(prompts).toBe(2);
+  });
 });
 
 // ─── Replay ─────────────────────────────────────────────────────────────────
