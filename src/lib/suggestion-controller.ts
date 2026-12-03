@@ -274,7 +274,7 @@ export class SuggestionController {
         const rem = ghost?.getCurrentRemainder();
         if (rem) {
           this.deps.send(rem);
-          this.reset();
+          this.keepAcceptedLine(rem);
         }
         ghost?.hide();
         break;
@@ -327,7 +327,20 @@ export class SuggestionController {
     this.outputSinceCursorMove = false;
   }
 
-  /** Reset the shadow buffer and trust state (Enter/Ctrl+C/prompt/accept). */
+  /**
+   * The accepted completion is now on the remote line, so the shadow buffer
+   * keeps it. No query fires here: the suggestion widgets are closing, and the
+   * next keystroke re-queries against the whole line (so a token typed after an
+   * accept is still matched inside the accepted command).
+   */
+  private keepAcceptedLine(text: string): void {
+    this.shadowBuffer.setContentQuietly(this.shadowBuffer.content + text);
+    this.cursorMoved = false;
+    this.unEchoedInput = "";
+    this.outputSinceCursorMove = false;
+  }
+
+  /** Reset the shadow buffer and trust state (Enter/Ctrl+C/prompt). */
   private reset(): void {
     this.shadowBuffer.reset();
     this.cursorMoved = false;
@@ -668,7 +681,7 @@ export class SuggestionController {
       : this.remainderFor(cmd.name, this.shadowBuffer.content);
     if (text) {
       this.deps.send(text);
-      this.reset();
+      this.keepAcceptedLine(text);
     }
     this.deps.ghost()?.hide();
   }

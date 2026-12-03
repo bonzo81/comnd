@@ -34,6 +34,15 @@ export class ShadowBuffer {
     this.onUpdate(this.buffer);
   }
 
+  /**
+   * Replace content without firing the update callback. An accept leaves the
+   * line on the remote; the widgets are closing, so the next keystroke must be
+   * what re-queries for that line.
+   */
+  setContentQuietly(text: string) {
+    this.buffer = text;
+  }
+
   /** Set buffer from external source (echo re-sync); fires only on change */
   setContent(text: string) {
     if (this.buffer === text) return;

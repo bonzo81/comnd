@@ -257,21 +257,46 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.remainderFor("show interfaces", "xyz")).toBeNull();
   });
 
-  it("acceptFromDropdown sends remainder and resets buffer", () => {
+  it("acceptFromDropdown sends the remainder and keeps the accepted line", () => {
     const ctx = makeController();
     ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
     ctx.c.setMode("bash");
     ctx.c.buffer.appendAll("show inter");
     ctx.c.acceptFromDropdown(cmd("show interfaces"), null);
     expect(ctx.sent).toEqual(["faces"]);
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show interfaces");
   });
 
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });
     expect(ctx.sent).toEqual(["tok"]);
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("tok");
+  });
+
+  it("keeps the accepted line so the next token is matched inside that command", () => {
+    const ctx = makeController();
+    const ip: Command = {
+      ...cmd("ip"),
+      tokens: [{ lit: "ip" }, { choice: ["addr", "route", "link"] }] as CommandToken[],
+    };
+    ctx.c.loadCommands([ip], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(true);
+
+    type(ctx, "i");
+    vi.advanceTimersByTime(50);
+    ctx.c.keyIn("\r");
+    // The completion is on the remote line and in the shadow buffer.
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("p");
+    expect(ctx.c.input).toBe("ip");
+
+    type(ctx, " r");
+    vi.advanceTimersByTime(50);
+    expect(ctx.c.input).toBe("ip r");
+    // Inside `ip`, so the token preview is `route` rather than a fresh
+    // command-name search over the whole KB.
+    expect(ghostText(ctx.container)).toBe("oute");
   });
 });
 
@@ -511,7 +536,7 @@ describe("SuggestionController — keyIn routing", () => {
     expect(ctx.c.input).toBe("");
   });
 
-  it("Tab accepts ghost remainder and resets buffer", () => {
+  it("Tab accepts ghost remainder and keeps the accepted line", () => {
     const ctx = makeController();
     ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
     ctx.c.setMode("bash");
@@ -520,7 +545,7 @@ describe("SuggestionController — keyIn routing", () => {
     expect(ghostText(ctx.container)).toBe("faces");
     ctx.c.keyIn("\t");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("faces");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show interfaces");
     expect(ghostText(ctx.container)).toBeNull();
   });
 
@@ -534,7 +559,7 @@ describe("SuggestionController — keyIn routing", () => {
     expect(ctx.dropdown.isVisible()).toBe(true);
     ctx.c.keyIn("\t");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("interfaces");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show interfaces");
     expect(ctx.dropdown.isVisible()).toBe(false);
     expect(ghostText(ctx.container)).toBeNull();
   });
@@ -549,7 +574,7 @@ describe("SuggestionController — keyIn routing", () => {
     );
     ctx.c.keyIn("\t");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("ip route");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show ip route");
     expect(ctx.dropdown.isVisible()).toBe(false);
     expect(ghostText(ctx.container)).toBeNull();
   });
@@ -679,7 +704,7 @@ describe("SuggestionController — keyIn dropdown navigation and line editing", 
     ctx.c.keyIn("\x1b[B");
     ctx.c.keyIn("\t");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("ip route");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show ip route");
     expect(ctx.dropdown.isVisible()).toBe(false);
   });
 
@@ -759,7 +784,7 @@ describe("SuggestionController — keyIn dropdown navigation and line editing", 
     // The completion lands and no carriage return reaches the send seam.
     expect(ctx.sent).not.toContain("\r");
     expect(ctx.sent.join("")).toBe("show ip route");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show ip route");
     expect(ctx.dropdown.isVisible()).toBe(false);
     expect(ghostText(ctx.container)).toBeNull();
 
@@ -767,6 +792,7 @@ describe("SuggestionController — keyIn dropdown navigation and line editing", 
     ctx.c.keyIn("\r");
     expect(ctx.sent.filter((seq) => seq === "\r")).toHaveLength(1);
     expect(ctx.sent[ctx.sent.length - 1]).toBe("\r");
+    expect(ctx.c.input).toBe("");
   });
 
   it("Enter accepts the dropdown row with ghost text off", () => {
@@ -784,7 +810,7 @@ describe("SuggestionController — keyIn dropdown navigation and line editing", 
     expect(ctx.sent).not.toContain("\r");
     expect(ctx.sent[ctx.sent.length - 1]).toBe("interfaces");
     expect(ctx.dropdown.isVisible()).toBe(false);
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show interfaces");
   });
 
   it("Ctrl+C aborts the line and resets", () => {
@@ -1130,7 +1156,7 @@ describe("SuggestionController — prefix commands", () => {
     ctx.c.keyIn("\t");
 
     expect(ctx.sent[ctx.sent.length - 1]).toBe("ctl");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("sudo systemctl");
   });
 });
 
@@ -1175,7 +1201,7 @@ describe("SuggestionController — inline ghost text preference", () => {
     ctx.c.keyIn("\t");
 
     expect(ctx.sent[ctx.sent.length - 1]).toBe("ip route");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("show ip route");
     expect(ctx.dropdown.isVisible()).toBe(false);
   });
 
