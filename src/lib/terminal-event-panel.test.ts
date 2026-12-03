@@ -144,6 +144,32 @@ describe("event panel", () => {
     expect(relaxed.placeholder).toBe("Add temporary event...");
   });
 
+  it("seeds a recreated panel from the engine so a stale reply cannot win", () => {
+    const handlers = { eventFilter: vi.fn() };
+    const state: EventsSnapshot = {
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 5,
+      filters: [], items: [], total: 0, selected: null,
+    };
+    const firstRoot = createHarness().mount();
+    renderEventPanel(firstRoot, state, handlers);
+
+    // The docked panel is replaced; the engine keeps its sequence.
+    const secondRoot = document.createElement("div");
+    document.body.appendChild(secondRoot);
+    renderEventPanel(secondRoot, state, handlers);
+    const search = secondRoot.querySelector<HTMLInputElement>("#event-search")!;
+    search.value = "bgp";
+    search.dispatchEvent(new Event("input"));
+    expect(handlers.eventFilter).toHaveBeenLastCalledWith("session-a", "bgp", undefined, undefined, 6);
+
+    // A reply for the pre-recreation edit must not replace the new draft.
+    renderEventPanel(secondRoot, { ...state, query: "disk", querySeq: 5 }, handlers);
+    expect(search.value).toBe("bgp");
+    renderEventPanel(secondRoot, { ...state, query: "bgp", querySeq: 6 }, handlers);
+    expect(search.value).toBe("bgp");
+    secondRoot.remove();
+  });
+
   it("keeps keyboard focus inside the filters after a temporary event is removed", () => {
     const root = createHarness().mount();
     const handlers = { eventRemoveTemporary: vi.fn() };

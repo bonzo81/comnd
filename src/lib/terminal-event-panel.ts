@@ -88,8 +88,10 @@ export function renderEventPanel(
   const search = root.querySelector<HTMLInputElement>("#event-search")!;
   // Replies can arrive out of order (an undocked round trip). A reply may only
   // write the field when it belongs to the newest edit this panel sent;
-  // anything older would replace the user's newer draft.
-  const sentSeq = Number(search.dataset.sentSeq ?? 0);
+  // anything older would replace the user's newer draft. A recreated panel
+  // seeds its counter from the engine, whose sequence outlives the DOM.
+  if (search.dataset.sentSeq === undefined) search.dataset.sentSeq = String(snapshot.querySeq);
+  const sentSeq = Number(search.dataset.sentSeq);
   if (snapshot.querySeq >= sentSeq && search.value !== snapshot.query) search.value = snapshot.query;
   const filters = root.querySelector<HTMLElement>(".event-filters")!;
   const key = JSON.stringify(snapshot.filters.map(({ id, name, color, temporary }) => [id, name, color, !!temporary]));
