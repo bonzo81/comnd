@@ -431,6 +431,8 @@ export const TERMINAL_MEMBERS = [
   "options",
   "registerDecoration",
   "registerMarker",
+  "scrollToBottom",
+  "scrollToLine",
   "rows",
   "write",
 ] as const;
@@ -704,6 +706,8 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     clear,
     registerMarker,
     registerDecoration,
+    scrollToBottom: () => {},
+    scrollToLine: (_line: number) => {},
     dispose,
   };
 

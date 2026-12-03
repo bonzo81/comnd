@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "rules": [
+    { "id": "commands", "name": "User commands", "color": "#38bdf8", "type": "command", "values": [], "platforms": ["*"], "case_sensitive": false, "visible": true },
+    { "id": "errors", "name": "Errors", "color": "#f87171", "type": "contains", "values": ["error", "failed", "denied"], "platforms": ["*"], "case_sensitive": false, "visible": true },
+    { "id": "warnings", "name": "Warnings", "color": "#fbbf24", "type": "contains", "values": ["warning", "degraded"], "platforms": ["*"], "case_sensitive": false, "visible": true },
+    { "id": "routing", "name": "Routing changes", "color": "#a78bfa", "type": "contains", "values": ["%BGP-5-ADJCHANGE", "%OSPF-5-ADJCHG", "RPD_BGP_NEIGHBOR_STATE_CHANGED"], "platforms": ["cisco-iosxe", "cisco-nxos", "juniper-junos"], "case_sensitive": false, "visible": true },
+    { "id": "interfaces", "name": "Interface changes", "color": "#4ade80", "type": "contains", "values": ["%LINK-3-UPDOWN", "%LINEPROTO-5-UPDOWN", "%ETHPORT-5-IF_DOWN", "%ETHPORT-5-IF_UP"], "platforms": ["cisco-iosxe", "cisco-nxos"], "case_sensitive": false, "visible": false },
+    { "id": "configuration", "name": "Configuration commits", "color": "#4ade80", "type": "contains", "values": ["commit complete", "UI_COMMIT_COMPLETED"], "platforms": ["juniper-junos"], "case_sensitive": false, "visible": true },
+    { "id": "pools", "name": "Pool health", "color": "#a78bfa", "type": "contains", "values": ["Pool member", "monitor status"], "platforms": ["f5-tmos"], "case_sensitive": false, "visible": true },
+    { "id": "services", "name": "Service changes", "color": "#38bdf8", "type": "contains", "values": ["Started ", "Stopped "], "platforms": ["linux-bash"], "case_sensitive": false, "visible": false }
+  ]
+}

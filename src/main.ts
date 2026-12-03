@@ -29,6 +29,8 @@ import {
 } from "./lib/duplicate-session";
 import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
 import { getAppConfig, openUrl, setDuplicateSessionPolicy } from "./lib/tauri-api";
+import { getTerminalEvents } from "./lib/terminal-event-rules";
+import { setSidePanelEventsEnabled } from "./lib/side-panel";
 import { getAppTheme, setAppTheme } from "./lib/theme";
 import {
   isReadingComfortEnabled, enable as rcEnable, disable as rcDisable,
@@ -1727,6 +1729,9 @@ class App {
    * actions it sends back to the active session.
    */
   private initSidePanelBridge(): void {
+    window.addEventListener("comnd:terminal-events", () => {
+      setSidePanelEventsEnabled(getTerminalEvents().enabled);
+    });
     void initSidePanel({
       publish: () => this.publishPanelState(),
       // The main window owns the host list; the undocked window renders only
@@ -1750,6 +1755,7 @@ class App {
       if (action.type === "switch" || action.type === "open-url") {
         this.onPanelAction(action);
       }
+      if (action.type === "event-filter" || action.type === "event-navigate") this.onPanelAction(action);
     });
 
     // The panel window's own close button (and Escape) end in Rust
@@ -1793,6 +1799,18 @@ class App {
    */
   private onPanelAction(action: SidePanelAction): void {
     switch (action.type) {
+      case "event-filter":
+        this.activeView()?.filterEvents(action.owner, action.query, action.ruleId, action.checked);
+        return;
+      case "event-navigate":
+        this.activeView()?.navigateEvent(action.owner, action.target);
+        return;
+      case "event-add-temporary":
+        this.activeView()?.addTemporaryEvent(action.owner, action.text);
+        return;
+      case "event-remove-temporary":
+        this.activeView()?.removeTemporaryEvent(action.owner, action.id);
+        return;
       case "connect":
         this.connectHostById(action.hostId);
         return;
@@ -1820,6 +1838,7 @@ class App {
         if (action.type === "mode" && action.mode === "replay") {
           void this.activeView()?.refreshReplayPanel();
         }
+        if (action.type === "mode" && action.mode === "events") this.activeView()?.refreshEventsPanel();
     }
   }
 

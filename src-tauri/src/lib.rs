@@ -637,6 +637,7 @@ pub fn run() {
                 config::set_max_sessions,
                 config::set_duplicate_session_policy,
                 config::set_shortcuts,
+                config::set_terminal_events,
                 config::get_session_log_dir,
                 config::set_session_log_dir,
                 config::set_session_logging,

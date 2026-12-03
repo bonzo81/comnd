@@ -187,6 +187,8 @@ describe("terminal fake", () => {
       "registerDecoration",
       "registerMarker",
       "rows",
+      "scrollToBottom",
+      "scrollToLine",
       "write",
     ]);
   });

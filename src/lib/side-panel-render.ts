@@ -21,8 +21,15 @@ import type {
   NetBoxLinkedVlan,
 } from "./netbox-url";
 import type { NetBoxDeviceSummary, ReplayCommand } from "./tauri-api";
+import { renderEventPanel } from "./terminal-event-panel";
 
 export interface SidePanelHandlers {
+  eventFilter?: (owner: string, query: string, ruleId?: string, checked?: boolean) => void;
+  eventNavigate?: (owner: string, target: string) => void;
+  /** Add a session-only text match from the event panel. */
+  eventAddTemporary?: (owner: string, text: string) => void;
+  /** Remove one session-only match created from the event panel. */
+  eventRemoveTemporary?: (owner: string, id: string) => void;
   /** Insert a saved replay command into the live session. */
   play: (command: ReplayCommand) => void;
   /** Open the save dialog for a new replay command. */
@@ -53,6 +60,10 @@ export function renderSidePanel(
   snapshot: SidePanelSnapshot,
   handlers: SidePanelHandlers,
 ): void {
+  if (snapshot.kind === "events") {
+    renderEventPanel(root, snapshot, handlers);
+    return;
+  }
   if (snapshot.kind === "detail") {
     root.innerHTML = sidebarContent.render(snapshot.command, snapshot.referenceUrl);
     root.querySelectorAll<HTMLElement>(".example-item").forEach((el) => {

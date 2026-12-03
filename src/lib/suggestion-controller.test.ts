@@ -31,6 +31,7 @@ function makeController(opts: {
     { onSelectionChange: (command) => c.onDropdownSelectionChange(command) },
   );
   const detail = vi.fn();
+  const submitted = vi.fn();
   const placeholder = vi.fn();
   const ui = {
     isSidebarOpen: vi.fn(() => false),
@@ -52,6 +53,7 @@ function makeController(opts: {
     ghost: () => ghost,
     dropdown: () => dropdown,
     sidebar: { detail, placeholder },
+    onCommandSubmitted: submitted,
     ui,
     // Only pass the dep when a test provides it — an absent dep must keep
     // the historical "\x00" default (plan 058 phase 4).
@@ -64,7 +66,7 @@ function makeController(opts: {
     dropdown.destroy();
     container.remove();
   });
-  return { c, tracker, ghost, dropdown, sent, sendSpy, inputAtSend, detail, placeholder, ui, container };
+  return { c, tracker, ghost, dropdown, sent, sendSpy, inputAtSend, detail, submitted, placeholder, ui, container };
 }
 
 type Ctx = ReturnType<typeof makeController>;
@@ -84,6 +86,27 @@ function ghostText(container: HTMLElement): string | null {
 function type(ctx: Ctx, text: string) {
   for (const ch of text) ctx.c.keyIn(ch);
 }
+
+describe("command event observations", () => {
+  it("observes a genuine submission without changing bytes sent to SSH", () => {
+    const ctx = makeController();
+    type(ctx, "show version");
+    ctx.c.keyIn("\r");
+    expect(ctx.submitted).toHaveBeenCalledOnce();
+    expect(ctx.sent.join("")).toBe("show version\r");
+  });
+
+  it("does not observe blank input or secret responses", () => {
+    const ctx = makeController();
+    ctx.c.keyIn("\r");
+    expect(ctx.submitted).not.toHaveBeenCalled();
+    ctx.c.onSecretPromptDetected();
+    type(ctx, "hidden response");
+    ctx.c.keyIn("\r");
+    expect(ctx.submitted).not.toHaveBeenCalled();
+    expect(ctx.sent.join("")).toContain("hidden response\r");
+  });
+});
 
 /**
  * A terminal whose buffer reports the cursor row, so the ghost's echo check has
@@ -1385,6 +1408,7 @@ describe("SuggestionController — interactive suppression", () => {
 
     expect(ctx.sent.slice(before)).toEqual(["\r"]);
     expect(ctx.c.input).toBe("");
+    expect(ctx.submitted).not.toHaveBeenCalled();
   });
 
   it("drops a query scheduled before the footer rendered", () => {

@@ -1982,6 +1982,165 @@ async function main() {
       run: (browser, dataDir) => commandRoundTrip(browser, dataDir),
     },
     {
+      name: "terminal-events",
+      async run(browser, dataDir) {
+        const eventName = "DeviceAddressEventWithoutAnySpaces123456";
+        const assertEventLayout = async (label) => {
+          const layout = await browser.execute(() => {
+            const panel = document.querySelector(".event-panel");
+            const list = panel.querySelector(".event-list");
+            const filters = panel.querySelector(".event-filters");
+            return {
+              bottom: list.getBoundingClientRect().bottom,
+              viewportBottom: innerHeight,
+              listHeight: list.clientHeight,
+              filtersFit: filters.scrollWidth <= filters.clientWidth + 1,
+              headingsFit: [...panel.querySelectorAll(".event-item-heading")]
+                .every((heading) => heading.scrollWidth <= heading.clientWidth + 1),
+            };
+          });
+          assert(layout.bottom <= layout.viewportBottom + 1 && layout.listHeight >= 40,
+            `${label}: event list must scroll inside the panel, not below the window`);
+          assert(layout.filtersFit && layout.headingsFit,
+            `${label}: event labels must wrap without horizontal clipping`);
+        };
+        await openSettings(browser);
+        await openSettingsItem(browser, "terminal");
+        await actOn(browser, "#event-add");
+        await waitForSelector(browser, ".event-rule-modal", "Events: editor did not open");
+        assert.equal(await browser.execute(() => document.querySelector("#event-color")?.type), "color",
+          "Events: marker color must use a visible color picker");
+        assert.equal(await browser.execute(() => document.querySelector("#event-case-sensitive")?.checked), false,
+          "Events: case-sensitive matching must default off");
+        await browser.execute(() => document.documentElement.style.setProperty("--text-scale", "1.5"));
+        const fieldsAlign = await browser.execute(() => {
+          const name = document.querySelector("#event-name").getBoundingClientRect();
+          const color = document.querySelector("#event-color").getBoundingClientRect();
+          return Math.abs(name.top - color.top) <= 1 && Math.abs(name.height - color.height) <= 1;
+        });
+        assert(fieldsAlign, "Events: color picker must align with the name field at enlarged text size");
+        await browser.execute(() => document.documentElement.style.removeProperty("--text-scale"));
+        await setInput(browser, "#event-name", eventName);
+        await setInput(browser, "#event-values", "10.0.0.1");
+        await actOn(browser, '[name="event-platform"][value="linux-bash"]');
+        await actOn(browser, '[name="event-platform"][value="cisco-iosxe"]');
+        await actOn(browser, '#event-rule-form button[type="submit"]');
+        await waitFor(browser, () => !document.querySelector(".event-rule-modal"),
+          "Events: valid multi-platform rule did not save");
+        assert.equal(await browser.execute(() => !!document.querySelector('[data-event-edit="commands"]')), false,
+          "Events: User commands must not have an editor");
+        await actOn(browser, "#events-enabled");
+        await browser.waitUntil(async () => (await invoke(browser, "get_app_config")).terminal_events.enabled,
+          { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: global enable did not persist" });
+
+        // createAndConnect reloads the app: collection must come from saved settings.
+        await createAndConnect(browser, dataDir);
+        await waitForConnection(browser);
+        await sendKeys(browser, "echo event-smoke");
+        await sendKeys(browser, "\uE007");
+        await panelShortcut(browser);
+        await actOn(browser, "#tv-sidebar .sb-toggle-events");
+        await waitFor(browser, () => [...document.querySelectorAll(".event-item-text")]
+          .some((item) => item.textContent.includes("echo event-smoke")),
+        "Events: submitted command was not collected");
+        await browser.waitUntil(async () => browser.execute((name) =>
+          [...document.querySelectorAll(".event-item-heading")].some((item) => item.textContent.includes(name)), eventName),
+        { timeout: WAIT_MS, interval: 100, timeoutMsg:
+          "Events: platform-tagged rule did not match remote output" });
+        await waitFor(browser, () => {
+          const canvas = document.querySelector(".xterm-decoration-overview-ruler");
+          const pixels = canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (!pixels) return false;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] === 167 && pixels[i + 1] === 139 && pixels[i + 2] === 250 && pixels[i + 3] > 0) return true;
+          }
+          return false;
+        }, "Events: native xterm overview ruler did not paint the event color");
+        await actOn(browser, '.event-filter input[value="commands"]');
+        await waitFor(browser, () => ![...document.querySelectorAll(".event-item-heading")]
+          .some((item) => item.textContent.includes("User commands")),
+        "Events: live type filter did not remove commands");
+        await actOn(browser, ".event-item");
+        await waitForSelector(browser, ".event-item.selected", "Events: source navigation did not select the event");
+        await waitForSelector(browser, ".xterm-decoration.terminal-event-highlight",
+          "Events: clicking an event did not highlight its line");
+        const highlight = await browser.execute(() => {
+          const marks = [...document.querySelectorAll(".xterm-decoration.terminal-event-highlight")];
+          const screen = document.querySelector(".xterm-screen");
+          return {
+            count: marks.length,
+            width: marks[0]?.getBoundingClientRect().width ?? 0,
+            screen: screen?.getBoundingClientRect().width ?? 0,
+          };
+        });
+        assert.equal(highlight.count, 1, "Events: exactly one source line must be highlighted");
+        assert(highlight.width >= highlight.screen - 2,
+          `Events: the highlighted line did not span the terminal (${highlight.width}px of ${highlight.screen}px)`);
+        await assertEventLayout("Events docked");
+
+        // A temporary event is session-only: added from the panel with an
+        // automatic colour, it matches retained output, paints its own ruler
+        // mark, and disappears when removed.
+        await setInput(browser, "#event-temporary-input", "mock Linux");
+        await actOn(browser, '.event-temporary-form button[type="submit"]');
+        await waitForSelector(browser, ".event-filter-temporary", "Events: temporary event chip did not appear");
+        await waitFor(browser, () => [...document.querySelectorAll(".event-item-heading")]
+          .some((item) => item.textContent.includes("mock Linux")),
+        "Events: temporary event did not match retained output");
+        await waitFor(browser, () => {
+          const chip = document.querySelector(".event-filter-temporary .event-color");
+          const canvas = document.querySelector(".xterm-decoration-overview-ruler");
+          const pixels = canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (!chip || !pixels) return false;
+          const [r, g, b] = getComputedStyle(chip).backgroundColor.match(/\d+/g).map(Number);
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b && pixels[i + 3] > 0) return true;
+          }
+          return false;
+        }, "Events: temporary event did not paint its automatic colour on the ruler");
+        await actOn(browser, ".event-filter-remove");
+        await waitFor(browser, () => !document.querySelector(".event-filter-temporary"),
+          "Events: removing the temporary event left its chip behind");
+        await waitFor(browser, () => ![...document.querySelectorAll(".event-item-heading")]
+          .some((item) => item.textContent.includes("mock Linux")),
+        "Events: removing the temporary event left its matches behind");
+
+        await panelShortcut(browser);
+        await waitForWindowCount(browser, 2, "Events: undocking did not open the panel window");
+        const panel = await switchToWindow(browser, "panel", "Events: could not enter undocked panel");
+        await waitForSelector(browser, "#event-search", "Events: undocked event view did not arrive");
+        await resizeWindow(browser, 360, 600);
+        await browser.execute(() => {
+          document.documentElement.style.setProperty("--text-scale", "1.5");
+          document.documentElement.dataset.theme = "light";
+        });
+        await assertEventLayout("Events undocked, narrow and enlarged");
+        await setInput(browser, "#event-search", "no-matching-event");
+        await waitFor(browser, () => document.querySelector(".event-summary")?.textContent === "0 matching events",
+          "Events: undocked search did not round-trip to the active terminal");
+        await actOn(browser, "#panel-dock");
+        await browser.switchToWindow(panel.previous);
+        await waitForNoWindow(browser, "panel", "Events: docking left the panel window open");
+        await setInput(browser, "#event-search", "");
+        await waitForSelector(browser, ".event-item", "Events: redocked search did not restore events");
+        const wrapped = `error: ${"link down ".repeat(60)}end`;
+        await browser.execute((text) => new Promise((resolve) => {
+          window.__comndTerminal.write(`\r\n${text}\r\n`, resolve);
+        }), wrapped);
+        await browser.waitUntil(async () => browser.execute((expected) =>
+          [...document.querySelectorAll(".event-item-text")].some((item) => item.textContent === expected), wrapped),
+        { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: wrapped output lost text at a row boundary" });
+        await resizeWindow(browser, 1040, 760);
+        await browser.waitUntil(async () => browser.execute((expected) =>
+          [...document.querySelectorAll(".event-item-text")].some((item) => item.textContent === expected), wrapped),
+        { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: native buffer reflow lost the event" });
+        await assertEventLayout("Events docked with wrapped output");
+        await browser.execute(() => window.__comndTerminal.clear());
+        await waitFor(browser, () => document.querySelector(".event-summary")?.textContent === "0 matching events",
+          "Events: native terminal clear did not expire source markers");
+      },
+    },
+    {
       name: "suggestion-accept",
       async run(browser, dataDir) {
         await launchAndConnect(browser, dataDir);

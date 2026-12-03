@@ -359,6 +359,11 @@ export interface AppConfig {
   shortcuts?: Record<string, string>;
   /** Side panel home and geometry (docs/plans/066). */
   panel?: PanelConfig;
+  terminal_events?: import("./terminal-event-rules").TerminalEventConfig;
+}
+
+export async function setTerminalEvents(events: import("./terminal-event-rules").TerminalEventConfig): Promise<void> {
+  return invoke<void>("set_terminal_events", { events });
 }
 
 export async function getAppConfig(): Promise<AppConfig> {

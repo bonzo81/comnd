@@ -65,6 +65,40 @@ A link labeled **Official docs →** at the bottom of the panel. Clicking it ope
 
 ## Real-Time Updates
 
+### Event explorer
+
+Enable **Settings > Terminal > Event explorer**, then select the **Events** tab.
+The list shows submitted commands and output that matches your event rules.
+The colored marks beside the terminal scrollbar use xterm's overview ruler;
+they do not change syntax highlighting.
+
+Select event types or enter text in **Filter event text** to update both the
+list and ruler immediately. The search box sits below the event types, directly
+above the matching-event count and list. Click an event to scroll to its source
+and highlight that line in the terminal. The highlight moves when you choose
+another event and never replaces text you selected yourself. The list displays
+up to 200 events at a time.
+
+Enter text in **Add temporary event** to track any literal string without
+editing your saved event rules. Comnd assigns a color automatically and adds the
+match beside the event types, with its own visibility toggle and remove control.
+A session allows up to 16 temporary events, and the panel says when that limit
+is reached. Temporary events apply to the open terminal only and are never
+saved to disk.
+
+Each terminal has its own events and live filters. The panel follows the active
+terminal, whether docked or in its own window. Events disappear when their source
+leaves scrollback or the terminal closes. They are not saved to disk.
+Commands are collected only while the explorer is enabled; authentication
+responses are excluded. Full-screen alternate-screen output is not retained.
+Command events track Enter and clickable command examples, not multi-line pastes
+that execute without a separate Enter.
+
+Rules, colors, platform assignments and default visibility are saved in
+[Settings](08-settings.md#event-explorer). Live filters do not change those defaults.
+
+### Command details
+
 You do not need to close and reopen the panel to see different commands. The panel updates automatically as you type and navigate suggestions. Whichever suggestion is currently highlighted (ghost text or dropdown row) is the one whose details the panel displays.
 
 For example, you start typing `show ip int`. The ghost text completes to `show ip interface brief` and the panel shows its details. You press **Tab** to cycle to the next match, or **Ctrl+Space** to open the dropdown. The panel switches instantly to the newly highlighted command.

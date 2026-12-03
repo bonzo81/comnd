@@ -17,6 +17,7 @@
 @import './components/_replay.css';
 @import './components/_netbox-device.css';
 @import './components/_panel-window.css';
+@import './components/_terminal-events.css';
 
 /* ─── Custom title bar (frameless window) ─── */
 .title-bar {
