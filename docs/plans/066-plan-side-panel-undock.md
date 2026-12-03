@@ -410,5 +410,11 @@ Hand check, in order:
    so that flush was not separately observable — the no-orphan and
    restored-geometry outcomes were.
 
+The repository owner then repeated M-31 to M-33 by hand on the dev build
+(`npm run tauri dev`, `116b56c`): clicking either window brought both to the
+front, and minimising main took the panel with it. That pass is the second
+2026-12-03 row in `docs/testing/manual-matrix.md`; it did not separately report
+the keyboard-focus detail or M-34.
+
 macOS and Linux were not exercised; the owner link is compile-gated to Windows
 and no equivalent claim is made for them.
