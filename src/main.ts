@@ -1801,7 +1801,7 @@ class App {
     switch (action.type) {
       case "event-filter":
         this.activeView()?.filterEvents(
-          action.owner, action.query, action.ruleId, action.checked, action.querySeq,
+          action.owner, action.query, action.ruleId, action.checked, action.queryId,
         );
         return;
       case "event-navigate":

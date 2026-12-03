@@ -87,10 +87,9 @@ describe("session terminal events", () => {
     expect(decorations.map((decoration) => decoration.overviewRulerOptions?.color)).toEqual(["#f87171", "#fbbf24"]);
     events.filter(snapshot.owner, "", "errors", false);
     expect(events.snapshot().items.map((item) => item.ruleId)).toEqual(["warnings"]);
-    expect(events.snapshot().querySeq).toBe(1);
-    events.filter(snapshot.owner, "disk", "errors", true, 7);
+    events.filter(snapshot.owner, "disk", "errors", true, "edit-7");
     expect(events.snapshot().total).toBe(1);
-    expect(events.snapshot().querySeq).toBe(7);
+    expect(events.snapshot().queryId).toBe("edit-7");
     const navigate = vi.spyOn(fake.terminal, "scrollToLine");
     events.navigate(snapshot.owner, "next");
     expect(navigate).toHaveBeenCalledWith(0);

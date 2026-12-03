@@ -161,7 +161,7 @@ describe("undocked panel window", () => {
     const publish = (owner: string, text: string) => b.push(state({
       mode: "events", eventsEnabled: true,
       snapshot: {
-        kind: "events", owner, enabled: true, query: "", querySeq: 0, selected: null, total: 1,
+        kind: "events", owner, enabled: true, query: "", queryId: "", selected: null, total: 1,
         filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 1 }],
         items: [{ id: "1:errors", ruleId: "errors", name: "Errors", color: "#ff0000", text, line: 1 }],
       },
@@ -186,7 +186,7 @@ describe("undocked panel window", () => {
     b.push(state({
       mode: "events", eventsEnabled: true,
       snapshot: {
-        kind: "events", owner: "terminal-a", enabled: true, query: "", querySeq: 0, selected: null, total: 0,
+        kind: "events", owner: "terminal-a", enabled: true, query: "", queryId: "", selected: null, total: 0,
         filters: [{ id: "temporary-1", name: "10.0.0.1", color: "#f87171", checked: true, count: 0, temporary: true }],
         items: [],
       },

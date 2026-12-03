@@ -3,6 +3,14 @@ import { icons } from "./icons";
 import type { SidePanelHandlers } from "./side-panel-render";
 import { TEMPORARY_LIMIT, type EventsSnapshot } from "./terminal-events";
 
+let nextQueryId = 0;
+
+/** Unique per edit, so a recreated panel cannot reuse an identity that an
+ *  edit from before the recreation still has in flight. */
+function newQueryId(): string {
+  return `${Date.now().toString(36)}-${(++nextQueryId).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** The add form is only usable when the value is new and the session has room. */
 function syncTemporaryForm(root: HTMLElement): void {
   const input = root.querySelector<HTMLInputElement>("#event-temporary-input");
@@ -65,17 +73,16 @@ export function renderEventPanel(
     });
     root.querySelector<HTMLInputElement>("#event-search")!.addEventListener("input", (event) => {
       const input = event.target as HTMLInputElement;
-      const seq = Number(input.dataset.sentSeq ?? 0) + 1;
-      input.dataset.sentSeq = String(seq);
-      handlers.eventFilter?.(snapshot.owner, input.value, undefined, undefined, seq);
+      const id = newQueryId();
+      input.dataset.sentId = id;
+      handlers.eventFilter?.(snapshot.owner, input.value, undefined, undefined, id);
     });
     root.querySelector(".event-filters")!.addEventListener("change", (event) => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement)) return;
       const search = root.querySelector<HTMLInputElement>("#event-search")!;
       handlers.eventFilter?.(
-        snapshot.owner, search.value, input.value, input.checked,
-        Number(search.dataset.sentSeq ?? 0),
+        snapshot.owner, search.value, input.value, input.checked, search.dataset.sentId ?? "",
       );
     });
     root.querySelector(".event-panel")!.addEventListener("click", (event) => {
@@ -86,13 +93,14 @@ export function renderEventPanel(
     });
   }
   const search = root.querySelector<HTMLInputElement>("#event-search")!;
-  // Replies can arrive out of order (an undocked round trip). A reply may only
-  // write the field when it belongs to the newest edit this panel sent;
-  // anything older would replace the user's newer draft. A recreated panel
-  // seeds its counter from the engine, whose sequence outlives the DOM.
-  if (search.dataset.sentSeq === undefined) search.dataset.sentSeq = String(snapshot.querySeq);
-  const sentSeq = Number(search.dataset.sentSeq);
-  if (snapshot.querySeq >= sentSeq && search.value !== snapshot.query) search.value = snapshot.query;
+  // Replies can arrive out of order (an undocked round trip), and a panel can
+  // be rebuilt while an edit is still in flight. A reply may only write the
+  // field when it carries the identity of the newest edit this panel sent;
+  // a panel that has sent nothing adopts whatever the engine applied.
+  const sentId = search.dataset.sentId;
+  if ((!sentId || snapshot.queryId === sentId) && search.value !== snapshot.query) {
+    search.value = snapshot.query;
+  }
   const filters = root.querySelector<HTMLElement>(".event-filters")!;
   const key = JSON.stringify(snapshot.filters.map(({ id, name, color, temporary }) => [id, name, color, !!temporary]));
   if (filters.dataset.key !== key) {

@@ -3,13 +3,18 @@ import { createHarness } from "../../tests/harness";
 import { renderEventPanel } from "./terminal-event-panel";
 import type { EventsSnapshot } from "./terminal-events";
 
+function lastQueryId(mock: { mock: { calls: unknown[][] } }): string {
+  const calls = mock.mock.calls;
+  return calls[calls.length - 1][4] as string;
+}
+
 describe("event panel", () => {
   it("keeps newer typing and clearing intact when earlier search snapshots arrive", () => {
     const root = createHarness().mount();
     const filter = vi.fn();
     const handlers = { eventFilter: filter };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters: [], items: [], total: 0, selected: null,
     };
     renderEventPanel(root, state, handlers);
@@ -24,30 +29,39 @@ describe("event panel", () => {
       search.dispatchEvent(new Event("input"));
     };
     type("d");
+    const firstId = lastQueryId(filter);
     type("disk");
+    const secondId = lastQueryId(filter);
+    expect(firstId).not.toBe(secondId);
     search.setSelectionRange(2, 2);
     // A reply for the earlier "d" must not replace the newer draft.
-    renderEventPanel(root, { ...state, query: "d", querySeq: 1 }, handlers);
+    renderEventPanel(root, { ...state, query: "d", queryId: firstId }, handlers);
     expect(root.querySelector("#event-search")).toBe(search);
     expect(document.activeElement).toBe(search);
     expect(search.value).toBe("disk");
     expect(search.selectionStart).toBe(2);
-    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", undefined, undefined, 2);
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", undefined, undefined, secondId);
 
     type("");
-    renderEventPanel(root, { ...state, query: "disk", querySeq: 2 }, handlers);
+    const clearedId = lastQueryId(filter);
+    renderEventPanel(root, { ...state, query: "disk", queryId: secondId }, handlers);
     expect(search.value).toBe("");
-    renderEventPanel(root, { ...state, query: "", querySeq: 3 }, handlers);
+    renderEventPanel(root, { ...state, query: "", queryId: clearedId }, handlers);
     expect(search.value).toBe("");
-    renderEventPanel(root, { ...state, query: "restored", querySeq: 9 }, handlers);
-    expect(search.value).toBe("restored");
+
+    // A rebuilt panel adopts whatever the engine applied.
+    const rebuiltRoot = document.createElement("div");
+    document.body.appendChild(rebuiltRoot);
+    renderEventPanel(rebuiltRoot, { ...state, query: "restored", queryId: "engine" }, handlers);
+    expect(rebuiltRoot.querySelector<HTMLInputElement>("#event-search")!.value).toBe("restored");
+    rebuiltRoot.remove();
   });
 
   it("ignores a delayed reply for an earlier query after the field loses focus", () => {
     const root = createHarness().mount();
     const filter = vi.fn();
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 0 }],
       items: [], total: 0, selected: null,
     };
@@ -57,23 +71,24 @@ describe("event panel", () => {
     search.value = "disk";
     search.dispatchEvent(new Event("input"));
     search.blur();
+    const sentId = lastQueryId(filter);
 
     // The reply for a query typed before "disk" arrives late.
-    renderEventPanel(root, { ...state, query: "d", querySeq: 0 }, { eventFilter: filter });
+    renderEventPanel(root, { ...state, query: "d", queryId: "earlier" }, { eventFilter: filter });
     expect(search.value).toBe("disk");
-    renderEventPanel(root, { ...state, query: "disk", querySeq: 1 }, { eventFilter: filter });
+    renderEventPanel(root, { ...state, query: "disk", queryId: sentId }, { eventFilter: filter });
     expect(search.value).toBe("disk");
 
     // A filter change carries the draft, so the engine cannot fall back to "d".
     root.querySelector<HTMLInputElement>(".event-filter input")!.click();
-    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, 1);
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, sentId);
   });
 
   it("adds a temporary event from the panel and removes it from its filter chip", () => {
     const root = createHarness().mount();
     const handlers = { eventAddTemporary: vi.fn(), eventRemoveTemporary: vi.fn() };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters: [{ id: "temporary-1", name: "10.0.0.1", color: "#f87171", checked: true, count: 2, temporary: true }],
       items: [], total: 0, selected: null,
     };
@@ -105,7 +120,7 @@ describe("event panel", () => {
     const root = createHarness().mount();
     const handlers = { eventAddTemporary: vi.fn() };
     const make = (filters: EventsSnapshot["filters"]): EventsSnapshot => ({
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters, items: [], total: 0, selected: null,
     });
     const temporary = (index: number): EventsSnapshot["filters"][number] => ({
@@ -147,25 +162,29 @@ describe("event panel", () => {
   it("seeds a recreated panel from the engine so a stale reply cannot win", () => {
     const handlers = { eventFilter: vi.fn() };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 5,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "engine-5",
       filters: [], items: [], total: 0, selected: null,
     };
     const firstRoot = createHarness().mount();
     renderEventPanel(firstRoot, state, handlers);
+    firstRoot.querySelector<HTMLInputElement>("#event-search")!.dataset.sentId = "in-flight";
 
-    // The docked panel is replaced; the engine keeps its sequence.
+    // The docked panel is replaced while that edit's reply is still in flight.
     const secondRoot = document.createElement("div");
     document.body.appendChild(secondRoot);
     renderEventPanel(secondRoot, state, handlers);
     const search = secondRoot.querySelector<HTMLInputElement>("#event-search")!;
     search.value = "bgp";
     search.dispatchEvent(new Event("input"));
-    expect(handlers.eventFilter).toHaveBeenLastCalledWith("session-a", "bgp", undefined, undefined, 6);
+    const sentId = lastQueryId(handlers.eventFilter);
+    expect(sentId).not.toBe("in-flight");
 
-    // A reply for the pre-recreation edit must not replace the new draft.
-    renderEventPanel(secondRoot, { ...state, query: "disk", querySeq: 5 }, handlers);
+    // Neither the pre-recreation reply nor the engine's older id may replace it.
+    renderEventPanel(secondRoot, { ...state, query: "disk", queryId: "in-flight" }, handlers);
     expect(search.value).toBe("bgp");
-    renderEventPanel(secondRoot, { ...state, query: "bgp", querySeq: 6 }, handlers);
+    renderEventPanel(secondRoot, { ...state, query: "", queryId: "engine-5" }, handlers);
+    expect(search.value).toBe("bgp");
+    renderEventPanel(secondRoot, { ...state, query: "bgp", queryId: sentId }, handlers);
     expect(search.value).toBe("bgp");
     secondRoot.remove();
   });
@@ -178,7 +197,7 @@ describe("event panel", () => {
       checked: true, count: 0, temporary: true,
     });
     const state = (filters: EventsSnapshot["filters"]): EventsSnapshot => ({
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters, items: [], total: 0, selected: null,
     });
     renderEventPanel(root, state([temporary(1), temporary(2)]), handlers);
@@ -197,7 +216,7 @@ describe("event panel", () => {
     const filter = vi.fn(); const navigate = vi.fn();
     const handlers = { eventFilter: filter, eventNavigate: navigate };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      kind: "events", owner: "session-a", enabled: true, query: "", queryId: "",
       filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 1 }],
       items: [{ id: "1:errors", ruleId: "errors", name: "Errors", color: "#ff0000", text: "<img src=x onerror=alert(1)>", line: 42 }],
       total: 1, selected: null,
@@ -206,16 +225,16 @@ describe("event panel", () => {
     const search = root.querySelector<HTMLInputElement>("#event-search")!;
     search.focus(); search.value = "disk";
     search.dispatchEvent(new Event("input"));
-    expect(filter).toHaveBeenCalledWith("session-a", "disk", undefined, undefined, 1);
-    renderEventPanel(root, { ...state, query: "disk", querySeq: 1 }, handlers);
+    const sentId = lastQueryId(filter);
+    renderEventPanel(root, { ...state, query: "disk", queryId: sentId }, handlers);
     expect(document.activeElement).toBe(search);
     expect(root.querySelector("img")).toBeNull();
     root.querySelector<HTMLButtonElement>('[data-event-nav="1:errors"]')!.click();
     expect(navigate).toHaveBeenCalledWith("session-a", "1:errors");
     root.querySelector<HTMLButtonElement>('[data-event-nav="1:errors"]')!.focus();
-    renderEventPanel(root, { ...state, query: "disk", querySeq: 1, selected: "1:errors" }, handlers);
+    renderEventPanel(root, { ...state, query: "disk", queryId: sentId, selected: "1:errors" }, handlers);
     expect((document.activeElement as HTMLElement).dataset.eventNav).toBe("1:errors");
     root.querySelector<HTMLInputElement>(".event-filter input")!.click();
-    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, 1);
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, sentId);
   });
 });

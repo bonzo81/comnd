@@ -17,7 +17,7 @@ export interface EventsSnapshot {
   query: string;
   /** Identity of the newest query edit applied, echoed so a panel can ignore
    *  a reply that belongs to an earlier edit. */
-  querySeq: number;
+  queryId: string;
   filters: {
     id: string; name: string; color: string; checked: boolean; count: number;
     /** Created in this session from the event panel; never persisted. */
@@ -61,7 +61,7 @@ export class TerminalEvents {
   private readonly temporary: TemporaryEvent[] = [];
   private readonly subscriptions: IDisposable[];
   private query = "";
-  private querySeq = 0;
+  private queryId = "";
   private selected: string | null = null;
   private tail: IMarker | null = null;
   private progress: IMarker | null = null;
@@ -336,7 +336,7 @@ export class TerminalEvents {
     const start = selectedIndex < 0 ? Math.max(0, items.length - 200) : Math.max(0, selectedIndex - 100);
     return {
       kind: "events", owner: this.owner, enabled: getTerminalEvents().enabled, query: this.query,
-      querySeq: this.querySeq,
+      queryId: this.queryId,
       filters: rules.map((rule) => ({
         id: rule.id, name: rule.name, color: rule.color, checked: this.visible(rule),
         count: counts.get(rule.id) ?? 0, temporary: temporaryIds.has(rule.id) ? true : undefined,
@@ -345,10 +345,10 @@ export class TerminalEvents {
     };
   }
 
-  filter(owner: string, query: string, ruleId?: string, checked?: boolean, querySeq?: number): void {
+  filter(owner: string, query: string, ruleId?: string, checked?: boolean, queryId?: string): void {
     if (owner !== this.owner) return;
     this.query = query.slice(0, 256);
-    this.querySeq = typeof querySeq === "number" ? Math.max(this.querySeq, querySeq) : this.querySeq + 1;
+    if (queryId !== undefined) this.queryId = queryId;
     if (ruleId && typeof checked === "boolean") {
       const temporary = this.temporary.find((entry) => entry.id === ruleId);
       if (temporary) temporary.visible = checked;

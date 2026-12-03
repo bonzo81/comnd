@@ -65,7 +65,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
   const dock = root.querySelector<HTMLButtonElement>(".pw-dock")!;
 
   const handlers = {
-    eventFilter: (owner: string, query: string, ruleId?: string, checked?: boolean, querySeq?: number) => bridge.send({ type: "event-filter", owner, query, ruleId, checked, querySeq }),
+    eventFilter: (owner: string, query: string, ruleId?: string, checked?: boolean, queryId?: string) => bridge.send({ type: "event-filter", owner, query, ruleId, checked, queryId }),
     eventNavigate: (owner: string, target: string) => bridge.send({ type: "event-navigate", owner, target }),
     eventAddTemporary: (owner: string, text: string) => bridge.send({ type: "event-add-temporary", owner, text }),
     eventRemoveTemporary: (owner: string, id: string) => bridge.send({ type: "event-remove-temporary", owner, id }),
