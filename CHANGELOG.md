@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.9.0](https://github.com/bonzo81/comnd/compare/v0.8.0...v0.9.0) (2026-12-02)
+
+
+### Features
+
+* **kb-panel:** follow the highlighted suggestion ([#279](https://github.com/bonzo81/comnd/issues/279)) ([5e1b49f](https://github.com/bonzo81/comnd/commit/5e1b49fd662814a60983f7562849ae18b94e9a1b))
+* **settings:** mark LLM import and auth integrations as beta ([fd3cc1b](https://github.com/bonzo81/comnd/commit/fd3cc1bbdd9c2c1c8f3976831d0ae728938266fc))
+* **side-panel:** keep the selected page and cache NetBox summaries ([#269](https://github.com/bonzo81/comnd/issues/269)) ([e705c7e](https://github.com/bonzo81/comnd/commit/e705c7ea6b2906ba1aa325bb8f49d4f865dbcfd2))
+* **ssh:** per-host opt-in for legacy SSH algorithms ([#267](https://github.com/bonzo81/comnd/issues/267)) ([edde48d](https://github.com/bonzo81/comnd/commit/edde48d81c94e1a814ebcf9fdcf357c77abf674c))
+* **status-bar:** open a live session list from the session count ([79e69ed](https://github.com/bonzo81/comnd/commit/79e69edbeae9fe06ea611fe94dc282093c895b83)), closes [#233](https://github.com/bonzo81/comnd/issues/233)
+* **suggestions:** anchor the dropdown to the cursor ([#263](https://github.com/bonzo81/comnd/issues/263)) ([e848d5e](https://github.com/bonzo81/comnd/commit/e848d5e7d5eff3967592162d3ce8a5d76207e40a))
+* **terminal:** add independent inline ghost text toggle ([#270](https://github.com/bonzo81/comnd/issues/270)) ([e797bc5](https://github.com/bonzo81/comnd/commit/e797bc57b402b664e62d71cddc815ff32bb43a49))
+* **terminal:** highlight recent scrollback on enable ([#280](https://github.com/bonzo81/comnd/issues/280)) ([5642c35](https://github.com/bonzo81/comnd/commit/5642c355467a8d507f3926c6aaf1317be6d09ebc))
+* **terminal:** Settings-style control menu with search and icon toggles ([#262](https://github.com/bonzo81/comnd/issues/262)) ([585f9b5](https://github.com/bonzo81/comnd/commit/585f9b55a0ca3d02cd0234331df8baf9986efbb7))
+
+
+### Bug Fixes
+
+* **global-search:** name hosts, commands and Tab switch in placeholder ([#274](https://github.com/bonzo81/comnd/issues/274)) ([4e187d3](https://github.com/bonzo81/comnd/commit/4e187d31c69d1146c4f4ffa38144b58649514947))
+* **kb:** keep arrow navigation in rendered list order ([#266](https://github.com/bonzo81/comnd/issues/266)) ([9ddc0ac](https://github.com/bonzo81/comnd/commit/9ddc0acb3121412cd5ce3b6a2e82628e91ff0753))
+* **settings:** open settings on General instead of LLM pane ([#261](https://github.com/bonzo81/comnd/issues/261)) ([e2cc98a](https://github.com/bonzo81/comnd/commit/e2cc98a7416070d81e533246655f72bef6c0b5cc))
+* **terminal:** keep the controls menu open after a row click ([#272](https://github.com/bonzo81/comnd/issues/272)) ([5f40001](https://github.com/bonzo81/comnd/commit/5f400015594e0f49a938c634ef90b3e8067952e9))
+* **title-bar:** confirm before applying an update ([#278](https://github.com/bonzo81/comnd/issues/278)) ([12ec1a6](https://github.com/bonzo81/comnd/commit/12ec1a65cb3c2601c8cfe404b8243ec7ef9a4d2b))
+
+
+### Dependencies
+
+* **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 ([#268](https://github.com/bonzo81/comnd/issues/268)) ([c555644](https://github.com/bonzo81/comnd/commit/c555644ada2a3dd693606da046b9d28deb54ed04))
+* **deps:** bump cookie from 0.18.1 to 0.18.3 in /src-tauri ([#273](https://github.com/bonzo81/comnd/issues/273)) ([86c6007](https://github.com/bonzo81/comnd/commit/86c60074357dc2d4f73970ac26248c2a8d5ff2a7))
+
 ## [0.8.0](https://github.com/bonzo81/comnd/compare/v0.7.1...v0.8.0) (2026-11-30)
 
 
