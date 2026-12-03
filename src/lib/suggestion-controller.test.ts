@@ -1088,6 +1088,39 @@ describe("SuggestionController — prefix commands", () => {
     expect(ctx.sent[ctx.sent.length - 1]).toBe("ctl");
     expect(ctx.c.input).toBe("");
   });
+
+  it("Tab keeps the typed `tmsh ` prefix and sends only the inner remainder", () => {
+    const ctx = makeController();
+    const f5Index = {
+      id: "f5-tmos",
+      name: "F5 BIG-IP TMOS",
+      description: "",
+      reference_url: "",
+      versions: [],
+      prompt_patterns: { tmsh: "tmsh", bash: "bash" },
+      default_mode: "tmsh",
+      prefix_commands: { tmsh: { unlocks: ["tmsh"] } },
+    } as unknown as PlatformIndex;
+    const listVirtual: Command = command("list ltm virtual", {
+      description: "",
+      mode: "tmsh",
+      tokens: [{ lit: "list ltm virtual" }, { var: "name", type: "free", optional: true }],
+    });
+    ctx.c.setPlatformIndex(f5Index);
+    ctx.c.loadCommands([listVirtual], "f5-tmos", null);
+    ctx.c.setMode("bash");
+    ctx.c.setSuggestionsEnabled(false);
+
+    type(ctx, "tmsh list ltm vir");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("tual");
+
+    ctx.c.keyIn("\t");
+    // Only the completion is sent: `tmsh list ltm vir` is already on the
+    // remote line, so the typed prefix is retained (issue #284).
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("tual");
+    expect(ctx.c.input).toBe("");
+  });
 });
 
 describe("SuggestionController — inline ghost text preference", () => {

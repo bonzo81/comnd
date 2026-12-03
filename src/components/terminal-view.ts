@@ -879,10 +879,10 @@ export class TerminalView {
           this.platformIndex.default_mode,
           this.platformIndex.secret_prompt_patterns ?? [],
         );
-        this.currentMode = this.platformIndex.default_mode;
+        this.currentMode = this.tracker.mode;
         this.controller.setPlatformIndex(this.platformIndex);
         this.controller.setMode(this.currentMode);
-        log.info(LogTag.Terminal, `Platform index loaded: ${this.platformIndex.name}, default mode: ${this.platformIndex.default_mode}`);
+        log.info(LogTag.Terminal, `Platform index loaded: ${this.platformIndex.name}, initial mode: ${this.currentMode || "unknown"}`);
       } catch (e) {
         log.warn(LogTag.Terminal, `Failed to load platform index: ${e}`);
       }
@@ -1848,7 +1848,11 @@ export class TerminalView {
 
   // ─── Controls (the session tab bar's menu) ───────────────────────
 
-  /** Mode the prompt tracker last detected ("" before the first prompt). */
+  /**
+   * Mode the prompt tracker last detected. "" until the first prompt matches
+   * on a platform with prompt patterns; a platform with none reports its
+   * default_mode from connect, because that is its only mode.
+   */
   get detectedMode(): string {
     return this.currentMode;
   }

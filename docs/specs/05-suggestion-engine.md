@@ -40,9 +40,9 @@ The terminal monitors each line of output and parses the prompt to determine cur
 | `user@(hostname)(cfg-sync ...)(tmos.ltm)#` | ltm context |
 | `user@(hostname)(cfg-sync ...)(tmos.net)#` | net context |
 | `user@(hostname)(cfg-sync ...)(tmos.sys)#` | sys context |
-| `hostname:~$` or `[user@hostname:Active:...]` | bash shell |
+| `hostname:~$`, `[user@hostname:Active:...] #`, or the same bracketed prompt with a working directory (`... ~ #`, `... /var/log #`) | bash shell |
 
-F5 prompt parsing is more complex — the prompt contains cluster sync state, partition, and context path. MVP approach: match on the `(tmos` substring to detect tmsh vs bash, and extract the context path (e.g. `.ltm`, `.net`) for mode filtering. Exact regex defined in `index.yaml`.
+F5 prompt parsing is more complex — the prompt contains cluster sync state, partition, and context path. MVP approach: match on the `(tmos` substring to detect tmsh vs bash, and extract the context path (e.g. `.ltm`, `.net`) for mode filtering. Exact regex defined in `index.yaml`. The bash pattern accepts an optional working directory between the bracketed identity and the `#`/`$` marker, so `[admin@bigip1:Active:Standalone] ~ #` and `... /var/log #` both confirm bash mode.
 
 **Linux bash:**
 
@@ -52,7 +52,7 @@ Bash prompts are user-configurable (`PS1`) and cannot be reliably parsed for mod
 * No sub-mode detection (e.g. inside vim, python REPL, etc.)
 * If the app detects a non-prompt interactive context (rapid output, no recognisable prompt), suggestions are disabled (raw pass-through mode)
 
-Other platforms define their own prompt patterns in `index.yaml`. If mode cannot be determined, suggestions default to showing all commands for the platform (unfiltered).
+Other platforms define their own prompt patterns in `index.yaml`. A platform that defines prompt patterns starts with no confirmed mode until its first prompt matches, so suggestions are unfiltered (all commands for the platform) in the meantime. `default_mode` applies only to a platform that defines no prompt patterns (for example linux-bash ships `prompt_patterns: {}`), where it is the platform's only mode rather than a guess. See ADR-028.
 
 ## Suggestion UI
 

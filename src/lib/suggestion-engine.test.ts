@@ -481,6 +481,15 @@ describe("SuggestionEngine.query — integration", () => {
     expect(results[0].command.name).toBe("shutdown");
   });
 
+  it("mode unknown (\"\") leaves suggestions unfiltered", () => {
+    const e = new SuggestionEngine();
+    e.loadCommands([showIpIntBrief, shutdown], "cisco-iosxe", "no ");
+    // No setMode: a platform with prompt patterns stays unconfirmed until the
+    // first matched prompt (ADR-028), so both modes are eligible.
+    const names = e.query("").map((r) => r.command.name);
+    expect(names).toEqual(expect.arrayContaining([showIpIntBrief.name, shutdown.name]));
+  });
+
   it("token match knows the user is inside the interface-name slot", () => {
     const e = engine(showIpIntBrief);
     const results = e.query("show ip int Gi");
@@ -623,6 +632,11 @@ describe("SuggestionEngine.query — prefix commands", () => {
     mode: "bash",
     tokens: [{ lit: "tmsh" }],
   });
+  const f5Ls: Command = mkCmd({
+    name: "ls",
+    mode: "bash",
+    tokens: [{ lit: "ls" }],
+  });
 
   function linuxEngine(): SuggestionEngine {
     const e = new SuggestionEngine();
@@ -636,7 +650,7 @@ describe("SuggestionEngine.query — prefix commands", () => {
 
   function f5Engine(mode: string): SuggestionEngine {
     const e = new SuggestionEngine();
-    e.loadCommands([listVirtual, tmsh], "f5-tmos", null);
+    e.loadCommands([listVirtual, tmsh, f5Ls], "f5-tmos", null);
     e.setPrefixCommands({
       tmsh: { unlocks: ["tmsh"] },
     });
@@ -681,6 +695,10 @@ describe("SuggestionEngine.query — prefix commands", () => {
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].prefix).toBe("tmsh");
     expect(results[0].command.name).toBe("list ltm virtual");
+    // Without the typed prefix the bare partial stays in bash mode: the bash
+    // command matches and no tmsh command is offered (issue #284).
+    expect(e.query("list ltm vir")).toHaveLength(0);
+    expect(e.query("l").map((r) => r.command.name)).toEqual(["ls"]);
   });
 
   it("bare inner command matches at a tmsh prompt (regression)", () => {

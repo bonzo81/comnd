@@ -66,7 +66,11 @@ export class LineTracker {
       this.patterns.set(mode, new RegExp(`^(?:${pattern})$`));
     }
     this.secretPatterns = secretPromptPatterns.map((pattern) => new RegExp(`^(?:${pattern})$`));
-    this.currentMode = defaultMode;
+    // A platform that defines prompt patterns starts with no confirmed mode:
+    // suggestions stay unfiltered until the first prompt matches (ADR-028).
+    // default_mode is the platform's only mode, not a guess, so it seeds only
+    // a platform that cannot confirm a prompt (linux-bash ships {}).
+    this.currentMode = this.patterns.size > 0 ? "" : defaultMode;
     this.secretPromptActive = false;
     this.lastPromptText = "";
     // No patterns → can't detect prompts → passthrough is meaningless. Leave
@@ -207,6 +211,14 @@ export class LineTracker {
       this.noMatchTimer = null;
     }
     this.onPromptDetected();
+  }
+
+  /**
+   * Current mode: "" until the first prompt matches on a platform with prompt
+   * patterns, or the platform's default_mode when it defines none.
+   */
+  get mode(): string {
+    return this.currentMode;
   }
 
   /** True when no prompt matched for >2s while output kept arriving (vi/more/top). */
