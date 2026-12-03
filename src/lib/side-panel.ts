@@ -82,7 +82,7 @@ export interface SidePanelState {
  * than handled here.
  */
 export type SidePanelAction =
-  | { type: "event-filter"; owner: string; query: string; ruleId?: string; checked?: boolean }
+  | { type: "event-filter"; owner: string; query: string; ruleId?: string; checked?: boolean; querySeq?: number }
   | { type: "event-navigate"; owner: string; target: string }
   | { type: "event-add-temporary"; owner: string; text: string }
   | { type: "event-remove-temporary"; owner: string; id: string }

@@ -24,7 +24,7 @@ import type { NetBoxDeviceSummary, ReplayCommand } from "./tauri-api";
 import { renderEventPanel } from "./terminal-event-panel";
 
 export interface SidePanelHandlers {
-  eventFilter?: (owner: string, query: string, ruleId?: string, checked?: boolean) => void;
+  eventFilter?: (owner: string, query: string, ruleId?: string, checked?: boolean, querySeq?: number) => void;
   eventNavigate?: (owner: string, target: string) => void;
   /** Add a session-only text match from the event panel. */
   eventAddTemporary?: (owner: string, text: string) => void;

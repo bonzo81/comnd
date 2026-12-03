@@ -64,12 +64,19 @@ export function renderEventPanel(
       if (remove) handlers.eventRemoveTemporary?.(snapshot.owner, remove.dataset.eventRemove!);
     });
     root.querySelector<HTMLInputElement>("#event-search")!.addEventListener("input", (event) => {
-      handlers.eventFilter?.(snapshot.owner, (event.target as HTMLInputElement).value);
+      const input = event.target as HTMLInputElement;
+      const seq = Number(input.dataset.sentSeq ?? 0) + 1;
+      input.dataset.sentSeq = String(seq);
+      handlers.eventFilter?.(snapshot.owner, input.value, undefined, undefined, seq);
     });
     root.querySelector(".event-filters")!.addEventListener("change", (event) => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement)) return;
-      handlers.eventFilter?.(snapshot.owner, root.querySelector<HTMLInputElement>("#event-search")!.value, input.value, input.checked);
+      const search = root.querySelector<HTMLInputElement>("#event-search")!;
+      handlers.eventFilter?.(
+        snapshot.owner, search.value, input.value, input.checked,
+        Number(search.dataset.sentSeq ?? 0),
+      );
     });
     root.querySelector(".event-panel")!.addEventListener("click", (event) => {
       const target = event.target;
@@ -79,10 +86,11 @@ export function renderEventPanel(
     });
   }
   const search = root.querySelector<HTMLInputElement>("#event-search")!;
-  // While the field has focus it holds the user's draft. Undocked replies can
-  // arrive out of order, so a reply never replaces newer typing; the field
-  // catches up with the applied query once the user leaves it.
-  if (document.activeElement !== search && search.value !== snapshot.query) search.value = snapshot.query;
+  // Replies can arrive out of order (an undocked round trip). A reply may only
+  // write the field when it belongs to the newest edit this panel sent;
+  // anything older would replace the user's newer draft.
+  const sentSeq = Number(search.dataset.sentSeq ?? 0);
+  if (snapshot.querySeq >= sentSeq && search.value !== snapshot.query) search.value = snapshot.query;
   const filters = root.querySelector<HTMLElement>(".event-filters")!;
   const key = JSON.stringify(snapshot.filters.map(({ id, name, color, temporary }) => [id, name, color, !!temporary]));
   if (filters.dataset.key !== key) {

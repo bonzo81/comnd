@@ -1800,7 +1800,9 @@ class App {
   private onPanelAction(action: SidePanelAction): void {
     switch (action.type) {
       case "event-filter":
-        this.activeView()?.filterEvents(action.owner, action.query, action.ruleId, action.checked);
+        this.activeView()?.filterEvents(
+          action.owner, action.query, action.ruleId, action.checked, action.querySeq,
+        );
         return;
       case "event-navigate":
         this.activeView()?.navigateEvent(action.owner, action.target);

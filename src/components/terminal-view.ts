@@ -862,7 +862,8 @@ export class TerminalView {
     // paints its state into the docked home and, while it is the active tab,
     // keeps the subject in step with the prompt.
     this.panelHandlers = {
-      eventFilter: (owner, query, ruleId, checked) => this.events?.filter(owner, query, ruleId, checked),
+      eventFilter: (owner, query, ruleId, checked, querySeq) =>
+        this.events?.filter(owner, query, ruleId, checked, querySeq),
       eventNavigate: (owner, target) => this.events?.navigate(owner, target),
       eventAddTemporary: (owner, text) => this.events?.addTemporary(owner, text),
       eventRemoveTemporary: (owner, id) => this.events?.removeTemporary(owner, id),
@@ -1771,8 +1772,8 @@ export class TerminalView {
     setSidePanelSnapshot(this.events.snapshot());
   }
 
-  filterEvents(owner: string, query: string, ruleId?: string, checked?: boolean): void {
-    this.events?.filter(owner, query, ruleId, checked);
+  filterEvents(owner: string, query: string, ruleId?: string, checked?: boolean, querySeq?: number): void {
+    this.events?.filter(owner, query, ruleId, checked, querySeq);
   }
 
   navigateEvent(owner: string, target: string): void {

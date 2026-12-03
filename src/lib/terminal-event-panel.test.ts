@@ -9,7 +9,7 @@ describe("event panel", () => {
     const filter = vi.fn();
     const handlers = { eventFilter: filter };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "",
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
       filters: [], items: [], total: 0, selected: null,
     };
     renderEventPanel(root, state, handlers);
@@ -26,27 +26,54 @@ describe("event panel", () => {
     type("d");
     type("disk");
     search.setSelectionRange(2, 2);
-    renderEventPanel(root, { ...state, query: "d" }, handlers);
+    // A reply for the earlier "d" must not replace the newer draft.
+    renderEventPanel(root, { ...state, query: "d", querySeq: 1 }, handlers);
     expect(root.querySelector("#event-search")).toBe(search);
     expect(document.activeElement).toBe(search);
     expect(search.value).toBe("disk");
     expect(search.selectionStart).toBe(2);
-    expect(filter).toHaveBeenLastCalledWith("session-a", "disk");
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", undefined, undefined, 2);
 
     type("");
-    renderEventPanel(root, { ...state, query: "disk" }, handlers);
+    renderEventPanel(root, { ...state, query: "disk", querySeq: 2 }, handlers);
     expect(search.value).toBe("");
-    renderEventPanel(root, state, handlers);
-    search.blur();
-    renderEventPanel(root, { ...state, query: "restored" }, handlers);
+    renderEventPanel(root, { ...state, query: "", querySeq: 3 }, handlers);
+    expect(search.value).toBe("");
+    renderEventPanel(root, { ...state, query: "restored", querySeq: 9 }, handlers);
     expect(search.value).toBe("restored");
+  });
+
+  it("ignores a delayed reply for an earlier query after the field loses focus", () => {
+    const root = createHarness().mount();
+    const filter = vi.fn();
+    const state: EventsSnapshot = {
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
+      filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 0 }],
+      items: [], total: 0, selected: null,
+    };
+    renderEventPanel(root, state, { eventFilter: filter });
+    const search = root.querySelector<HTMLInputElement>("#event-search")!;
+    search.focus();
+    search.value = "disk";
+    search.dispatchEvent(new Event("input"));
+    search.blur();
+
+    // The reply for a query typed before "disk" arrives late.
+    renderEventPanel(root, { ...state, query: "d", querySeq: 0 }, { eventFilter: filter });
+    expect(search.value).toBe("disk");
+    renderEventPanel(root, { ...state, query: "disk", querySeq: 1 }, { eventFilter: filter });
+    expect(search.value).toBe("disk");
+
+    // A filter change carries the draft, so the engine cannot fall back to "d".
+    root.querySelector<HTMLInputElement>(".event-filter input")!.click();
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, 1);
   });
 
   it("adds a temporary event from the panel and removes it from its filter chip", () => {
     const root = createHarness().mount();
     const handlers = { eventAddTemporary: vi.fn(), eventRemoveTemporary: vi.fn() };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "",
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
       filters: [{ id: "temporary-1", name: "10.0.0.1", color: "#f87171", checked: true, count: 2, temporary: true }],
       items: [], total: 0, selected: null,
     };
@@ -78,7 +105,7 @@ describe("event panel", () => {
     const root = createHarness().mount();
     const handlers = { eventAddTemporary: vi.fn() };
     const make = (filters: EventsSnapshot["filters"]): EventsSnapshot => ({
-      kind: "events", owner: "session-a", enabled: true, query: "",
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
       filters, items: [], total: 0, selected: null,
     });
     const temporary = (index: number): EventsSnapshot["filters"][number] => ({
@@ -125,7 +152,7 @@ describe("event panel", () => {
       checked: true, count: 0, temporary: true,
     });
     const state = (filters: EventsSnapshot["filters"]): EventsSnapshot => ({
-      kind: "events", owner: "session-a", enabled: true, query: "",
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
       filters, items: [], total: 0, selected: null,
     });
     renderEventPanel(root, state([temporary(1), temporary(2)]), handlers);
@@ -144,7 +171,7 @@ describe("event panel", () => {
     const filter = vi.fn(); const navigate = vi.fn();
     const handlers = { eventFilter: filter, eventNavigate: navigate };
     const state: EventsSnapshot = {
-      kind: "events", owner: "session-a", enabled: true, query: "",
+      kind: "events", owner: "session-a", enabled: true, query: "", querySeq: 0,
       filters: [{ id: "errors", name: "Errors", color: "#ff0000", checked: true, count: 1 }],
       items: [{ id: "1:errors", ruleId: "errors", name: "Errors", color: "#ff0000", text: "<img src=x onerror=alert(1)>", line: 42 }],
       total: 1, selected: null,
@@ -153,16 +180,16 @@ describe("event panel", () => {
     const search = root.querySelector<HTMLInputElement>("#event-search")!;
     search.focus(); search.value = "disk";
     search.dispatchEvent(new Event("input"));
-    expect(filter).toHaveBeenCalledWith("session-a", "disk");
-    renderEventPanel(root, { ...state, query: "disk" }, handlers);
+    expect(filter).toHaveBeenCalledWith("session-a", "disk", undefined, undefined, 1);
+    renderEventPanel(root, { ...state, query: "disk", querySeq: 1 }, handlers);
     expect(document.activeElement).toBe(search);
     expect(root.querySelector("img")).toBeNull();
     root.querySelector<HTMLButtonElement>('[data-event-nav="1:errors"]')!.click();
     expect(navigate).toHaveBeenCalledWith("session-a", "1:errors");
     root.querySelector<HTMLButtonElement>('[data-event-nav="1:errors"]')!.focus();
-    renderEventPanel(root, { ...state, query: "disk", selected: "1:errors" }, handlers);
+    renderEventPanel(root, { ...state, query: "disk", querySeq: 1, selected: "1:errors" }, handlers);
     expect((document.activeElement as HTMLElement).dataset.eventNav).toBe("1:errors");
     root.querySelector<HTMLInputElement>(".event-filter input")!.click();
-    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false);
+    expect(filter).toHaveBeenLastCalledWith("session-a", "disk", "errors", false, 1);
   });
 });
