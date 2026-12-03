@@ -169,7 +169,6 @@ describe("terminal fake", () => {
     expect([...TERMINAL_MEMBERS].sort()).toEqual([
       "attachCustomKeyEventHandler",
       "buffer",
-      "clear",
       "clearSelection",
       "cols",
       "dispose",

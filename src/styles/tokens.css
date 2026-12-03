@@ -36,6 +36,13 @@
   /* Text on a --color-error fill. Ink clears 4.5:1 on #EF4444 (5.08), dracula
      (6.09), monokai (6.90) and nord (4.68); solarized-light overrides it. */
   --color-fg-on-danger: #0A0F1C;
+  /* Disconnect banner (issue #282): --color-error at 12% over
+     --color-surface-primary, written opaque so terminal text can never show
+     through. Text is --color-text-primary (15.37:1); the secondary button
+     label --color-text-secondary measures 6.27:1. */
+  --color-surface-error: #2A1C2D;
+  /* Banner divider on --color-surface-error: 4.27:1 (non-text 3:1). */
+  --color-border-error: #EF4444;
 
   /* Borders — Linear-style subtle */
   --color-border: rgba(255,255,255,0.20);
@@ -194,6 +201,13 @@
   --color-success: #15803D;
   --color-warning-fg: #B45309;        /* 4.80:1 on surface-primary — non-text 3:1 */
 
+  /* Disconnect banner: 12% --color-error over surface-primary (#F7E4E6).
+     Text 14.63:1, secondary label 6.21:1. */
+  --color-surface-error: #F7E4E6;
+  /* --color-error clears the fill by only 3.08:1, so the edge takes red-700:
+     5.30:1. */
+  --color-border-error: #B91C1C;
+
   --color-border: rgba(0, 0, 0, 0.45); /* 3.33:1 on surface-primary — non-text */
   --color-border-strong: rgba(0, 0, 0, 0.62);
 
@@ -242,6 +256,11 @@
   --color-warning-fg: #ffb86c;         /* 8.36:1 on surface-primary */
   --color-error: #ff5555;
 
+  /* Disconnect banner: 12% --color-error over surface-primary (#422F3A).
+     Text 11.59:1, secondary label 5.53:1, edge 3.93:1. */
+  --color-surface-error: #422F3A;
+  --color-border-error: #FF5555;
+
   --color-border: rgba(255,255,255,0.14);
   --color-border-strong: rgba(255,255,255,0.32);
 
@@ -285,6 +304,11 @@
   --color-warning: #e6db74;
   --color-warning-fg: #e6db74;         /* 10.44:1 on surface-primary */
   --color-error: #ff6c63;
+
+  /* Disconnect banner: 12% --color-error over surface-primary (#41302A).
+     Text 11.71:1, secondary label 4.56:1 (the tightest theme), edge 4.50:1. */
+  --color-surface-error: #41302A;
+  --color-border-error: #FF6C63;
 
   --color-border: rgba(255,255,255,0.14);
   --color-border-strong: rgba(255,255,255,0.32);
@@ -331,6 +355,10 @@
   --color-error: #dc322f;
   /* Ink is only 4.14:1 on solarized-light's red; white clears AA at 4.63:1. */
   --color-fg-on-danger: #FFFFFF;
+  /* Disconnect banner: 12% --color-error over surface-primary (#F9DECD).
+     Text 6.07:1, secondary label 5.18:1, edge 3.62:1. */
+  --color-surface-error: #F9DECD;
+  --color-border-error: #DC322F;
 
   --color-border: rgba(7, 54, 66, 0.6); /* 3.77:1 on surface-primary — non-text */
   --color-border-strong: rgba(7, 54, 66, 0.82);
@@ -378,6 +406,13 @@
   --color-warning: #ebcb8b;            /* nord12 yellow */
   --color-warning-fg: #ebcb8b;         /* 8.00:1 on surface-primary */
   --color-error: #bf616a;              /* nord10 red */
+
+  /* Disconnect banner: 12% --color-error over surface-primary (#3F3945).
+     Text 9.62:1, secondary label 8.21:1. */
+  --color-surface-error: #3F3945;
+  /* --color-error is only 2.71:1 on that fill, so the edge uses a raised red
+     of the same hue: 3.77:1 (non-text 3:1). */
+  --color-border-error: #D87C84;
 
   --color-border: rgba(216,222,233,0.14);
   --color-border-strong: rgba(216,222,233,0.32);

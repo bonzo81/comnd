@@ -1213,9 +1213,11 @@ describe("SuggestionController — prefix commands", () => {
 
     ctx.c.keyIn("\t");
     // Only the completion is sent: `tmsh list ltm vir` is already on the
-    // remote line, so the typed prefix is retained (issue #284).
+    // remote line, so the typed prefix is retained (issue #284). The accepted
+    // line stays in the shadow buffer so the next token still matches inside
+    // it (issue #289).
     expect(ctx.sent[ctx.sent.length - 1]).toBe("tual");
-    expect(ctx.c.input).toBe("");
+    expect(ctx.c.input).toBe("tmsh list ltm virtual");
   });
 });
 

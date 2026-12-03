@@ -74,6 +74,7 @@ import {
   getTimestampsEnabled,
   setTimestampsEnabled,
   getTimestampFormat,
+  formatTimestamp,
   TimestampGutter,
 } from "../lib/timestamps";
 import { getAutoCopyEnabled, setAutoCopyEnabled } from "../lib/auto-copy";
@@ -237,6 +238,12 @@ export class TerminalView {
   private outputBuffer: string[] = [];
   /** One decoder per session so split UTF-8 codepoints survive the chunk seam. */
   private outputDecoder = new StreamingTextDecoder();
+  /**
+   * Reconnect keeps the previous scrollback, so the new session's first output
+   * gets a separator between the two. Set by reconnect(), consumed by the
+   * first connected-phase output chunk (issue #282).
+   */
+  private reconnectSeparatorPending = false;
   private fontSize = getTerminalFontSize();
 
   private resizeObserver: ResizeObserver | null = null;
@@ -937,6 +944,10 @@ export class TerminalView {
         const text = decoded.text;
 
         if (e.phase === "connected") {
+          if (this.reconnectSeparatorPending) {
+            this.reconnectSeparatorPending = false;
+            this.writeReconnectSeparator();
+          }
           const buf = this.terminal!.buffer.active;
           const lineBefore = buf.baseY + buf.cursorY;
 
@@ -1268,7 +1279,7 @@ export class TerminalView {
     banner?.classList.remove("hidden");
     if (msgEl) {
       const reasonText = reason === "connection_lost"
-        ? "Connection lost — network dropped or server unreachable"
+        ? "Connection lost — network dropped or host unreachable"
         : reason === "channel_closed" ? "Session ended"
         : reason === "channel_eof" ? "Remote closed connection"
         : "Connection lost";
@@ -1350,13 +1361,33 @@ export class TerminalView {
     if (!this.host) return;
     this.hideOverlay();
     this.hideDisconnectBanner();
-    this.terminal?.clear();
+    // The dropped session's scrollback stays: it explains what happened, and
+    // the new session continues below a separator written with its first
+    // output. Only per-session observation state is reset, so nothing the old
+    // session buffered bleeds into the new one (issue #282).
     this.timestampGutter?.reset();
+    this.controller.onPromptDetected();
+    this.reconnectSeparatorPending = true;
     // Show "reconnecting" state in the status bar while the new connection
     // is being established. The ssh-connected listener will flip it back
     // to "connected" on success; ssh-error will show the error overlay.
     this.updateStatusBar("connecting");
     await this.connect(this.host);
+  }
+
+  /**
+   * Draw the boundary between the dropped session's scrollback and the first
+   * output of the reconnected one. Dim (SGR 2) instead of a colour, so it
+   * follows whatever terminal theme the user has chosen.
+   */
+  private writeReconnectSeparator(): void {
+    if (!this.terminal) return;
+    const time = formatTimestamp(new Date(), "24h");
+    // The remote usually drops mid-line, leaving the cursor after the prompt.
+    // Start on a fresh line, without adding a blank one when the previous
+    // output already ended with a newline.
+    const lead = this.terminal.buffer.active.cursorX === 0 ? "" : "\r\n";
+    this.terminal.write(`${lead}\x1b[2m── reconnected ${time} ──\x1b[22m\r\n`);
   }
 
   // ─── Side panel layout (ADR-003, plan 066) ────────────────────────
@@ -1977,6 +2008,7 @@ export class TerminalView {
   private cleanup() {
     this.hideContextMenu();
     this.authInteractive = false;
+    this.reconnectSeparatorPending = false;
     // Close a lingering TOFU dialog if the session was cancelled/torn down
     // while it was open (its backend wait fails safe on its own anyway).
     if (this.tofuDialogClose) {
