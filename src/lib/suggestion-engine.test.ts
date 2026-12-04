@@ -660,6 +660,33 @@ describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () =
     expect(m).not.toBeNull();
     expect(m!.currentTokenIndex).toBe(4); // directory
   });
+
+  const df: Command = mkCmd({
+    name: "df",
+    syntax: "df [-h] [-T] [<path>]",
+    mode: "shell",
+    tokens: [
+      { lit: "df" },
+      { choice: ["-h", "-T", "-i"], optional: true, repeatable: true },
+      { var: "path", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const systemctl: Command = mkCmd({
+    name: "systemctl",
+    syntax: "systemctl <command>",
+    mode: "shell",
+    tokens: [{ lit: "systemctl" }, { var: "command", type: "free" }],
+    order: "fixed",
+  });
+
+  it("does not let an optional var stand in for an unmatched command stem", () => {
+    const e = new SuggestionEngine();
+    e.loadCommands([df, systemctl], "linux-bash", null);
+    expect(e.query("s").map((r) => r.command.name)).not.toContain("df");
+    expect(e.topMatch("system")?.command.name).toBe("systemctl");
+  });
 });
 
 describe("matchTokens — negation", () => {

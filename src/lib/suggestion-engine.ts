@@ -888,7 +888,9 @@ function matchFlagsAnywhere(
       }
     }
 
-    // 2. The next required positional, in declaration order.
+    // 2. The next required positional, in declaration order. A required token
+    //    cannot be skipped, so a word that does not satisfy it is not a match;
+    //    optional units may not stand in for the missing stem or positional.
     if (reqIdx < required.length) {
       const rt = required[reqIdx];
       const tok = rt.tok;
@@ -915,6 +917,7 @@ function matchFlagsAnywhere(
         uti++;
         continue;
       }
+      return null;
     }
 
     // 3. A standalone optional var that no keyword claimed.
@@ -971,6 +974,9 @@ function matchFlagsAnywhere(
       if (currentMatchesToken(current, rt.tok, 0)) {
         return tokenMatchAt(rt.idx, current, tokens, consumed, 0, negated);
       }
+      // The next required positional is not optional: falling through to an
+      // optional var would let `df` match `s` through its path slot.
+      return null;
     }
     for (let u = 0; u < units.length; u++) {
       const unit = units[u];
