@@ -16,6 +16,8 @@
 | Plugin system | Third-party KB extensions |
 | Host import/export | Share device lists across machines and teams |
 | Connection groups | Collapsible groups by site, role, or custom tag |
+| Clustered short flags | Decompose a completed word against the `choice` options (`sed -ni` → `-n` `-i`, `ls -la` → `-l` `-a`) before falling back to var matching; `flags-anywhere` leaves clusters unsupported (#290) |
+| Flag/operand binding | Tie an operand to the flag that takes it (`ping -i 1` fills `interval`, `-c 5` fills `count`) instead of the next declaration-order var slot; the token schema has no flag→var link (#290 review) |
 
 ## Open Questions
 

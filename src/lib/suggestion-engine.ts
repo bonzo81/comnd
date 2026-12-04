@@ -633,7 +633,447 @@ function matchUnordered(
     litWordIndex: 0,
     negated,
   };
-}// ─── Public matcher ──────────────────────────────────────────────────
+}
+
+// ─── flags-anywhere matching ─────────────────────────────────────────
+
+/** True when a token may be omitted (free / flags-anywhere matching). */
+function isOptionalToken(t: CommandToken): boolean {
+  return (
+    (isLit(t) && !!t.optional) ||
+    (isChoice(t) && !!t.optional) ||
+    (isVar(t) && !!t.optional) ||
+    (isPipe(t) && !!t.optional)
+  );
+}
+
+type FloatingUnit =
+  | { kind: 'choice'; idx: number; repeatable: boolean }
+  | { kind: 'lit'; idx: number }
+  | { kind: 'var'; idx: number }
+  | { kind: 'pair'; litIdx: number; varIdx: number }
+  | { kind: 'pipe'; idx: number };
+
+/**
+ * Under flags-anywhere every optional token floats, wherever it sits in the
+ * declaration. Build the units from the whole list (not just the tokens after
+ * the last required one), so a flag `choice` before a required positional is
+ * still matchable. A `lit` pairs with a following *optional* `var`; pairing a
+ * required var would wrongly make it omittable.
+ */
+function buildFloatingUnits(tokens: CommandToken[]): FloatingUnit[] {
+  const units: FloatingUnit[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (!isOptionalToken(t)) {
+      i++;
+      continue;
+    }
+    if (isLit(t)) {
+      const next = tokens[i + 1];
+      if (next && isVar(next) && isOptionalToken(next)) {
+        units.push({ kind: 'pair', litIdx: i, varIdx: i + 1 });
+        i += 2;
+      } else {
+        units.push({ kind: 'lit', idx: i });
+        i += 1;
+      }
+    } else if (isChoice(t)) {
+      units.push({ kind: 'choice', idx: i, repeatable: !!t.repeatable });
+      i += 1;
+    } else if (isVar(t)) {
+      units.push({ kind: 'var', idx: i });
+      i += 1;
+    } else {
+      units.push({ kind: 'pipe', idx: i });
+      i += 1;
+    }
+  }
+  return units;
+}
+
+/** A unit is matchable unless it is one-shot and already used. */
+function unitAvailable(unit: FloatingUnit, used: Set<number>, u: number): boolean {
+  if (unit.kind === 'choice' && unit.repeatable) return true;
+  return !used.has(u);
+}
+
+/** A completed word equal (case-sensitively) to a flag's option or lit. */
+function flagMatchesExactly(word: string, tok: CommandToken): boolean {
+  if (isChoice(tok)) return tok.choice.some((c) => c === word);
+  if (isLit(tok)) return splitLit(tok.lit).some((w) => w === word);
+  return false;
+}
+
+/** First available keyword unit (choice, lit, pair, pipe) matching a word. */
+function findKeywordUnit(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  // Exact case first: CLI flags are case-sensitive, so `scp -P 22` must match
+  // the `-P` lit rather than the case-insensitive `-p` choice.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (flagMatchesExactly(word, tokens[unit.idx])) return u;
+    } else if (unit.kind === 'pair') {
+      if (flagMatchesExactly(word, tokens[unit.litIdx])) return u;
+    } else if (unit.kind === 'pipe' && word === '|') {
+      return u;
+    }
+  }
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    // A completed bare `-` is a path/operand, not a prefix of every flag.
+    if (word === '-') continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
+    } else if (unit.kind === 'pair') {
+      if (completedWordMatchesToken(word, tokens[unit.litIdx], false)) return u;
+    } else if (unit.kind === 'pipe') {
+      if (word.toLowerCase() === '|') return u;
+    }
+  }
+  return -1;
+}
+
+/** First available keyword unit matching the in-progress current word. */
+function findCurrentKeywordUnit(
+  current: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  // Exact case first (`scp -P` is the port flag, not the case-insensitive
+  // `-p` choice), then the prefix matching used for completion.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (flagMatchesExactly(current, tokens[unit.idx])) return u;
+    } else if (unit.kind === 'pair') {
+      if (flagMatchesExactly(current, tokens[unit.litIdx])) return u;
+    }
+  }
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (currentMatchesToken(current, tokens[unit.idx], 0)) return u;
+    } else if (unit.kind === 'pair') {
+      if (currentMatchesToken(current, tokens[unit.litIdx], 0)) return u;
+    }
+  }
+  return -1;
+}
+
+/** First available standalone optional `var` matching a word. */
+function findVarUnit(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'var' || used.has(u)) continue;
+    if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
+  }
+  return -1;
+}
+
+/**
+ * First available optional numeric `var` matching a numeric word. The KB
+ * models some flag values as standalone numeric vars (`ping -c 5`), so this
+ * runs before a required free var takes the word as its value. Only units
+ * declared before the pending required token qualify, so a required positional
+ * that precedes the numeric slot keeps its own value.
+ */
+function findNumericVarUnitBefore(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+  beforeIdx: number,
+): number {
+  if (!isNumeric(word)) return -1;
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'var' || used.has(u) || unit.idx >= beforeIdx) continue;
+    const tok = tokens[unit.idx];
+    if (isVar(tok) && tok.type === 'numeric') return u;
+  }
+  return -1;
+}
+
+function tokenMatchAt(
+  currentTokenIndex: number,
+  currentTokenInput: string,
+  tokens: CommandToken[],
+  consumedTokens: number[],
+  litWordIndex: number,
+  negated: boolean,
+): TokenMatch {
+  return {
+    currentTokenIndex,
+    currentTokenInput,
+    consumedTokens,
+    remainingTokens: tokens.slice(currentTokenIndex),
+    litWordIndex,
+    negated,
+  };
+}
+
+/**
+ * `flags-anywhere`: required positionals (`lit`, required `var`, required
+ * `choice`) keep their declaration order, while every optional token floats
+ * across the whole list. A `repeatable` choice matches any number of times and
+ * never exhausts, so it can sit before a required positional without trapping
+ * the rest of its flags in a fixed prefix (issue #290). A word matching that
+ * choice is a flag, never the value of a required free `var`.
+ */
+function matchFlagsAnywhere(
+  completed: string[],
+  current: string,
+  tokens: CommandToken[],
+  negated: boolean,
+): TokenMatch | null {
+  const required: { tok: CommandToken; idx: number }[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isOptionalToken(tokens[i])) required.push({ tok: tokens[i], idx: i });
+  }
+  const units = buildFloatingUnits(tokens);
+  const used = new Set<number>();
+  const consumed: number[] = [];
+
+  let reqIdx = 0;
+  let uti = 0;
+  let litWordIdx = 0;
+  // True when the previous completed word was a floating flag, so a numeric
+  // word immediately after it is that flag's operand (`ping -c 5`).
+  let previousWasFlag = false;
+
+  while (uti < completed.length) {
+    // A partially consumed multi-word required lit owns the next word.
+    if (litWordIdx > 0) {
+      const tok = required[reqIdx].tok;
+      if (!isLit(tok)) return null;
+      const words = splitLit(tok.lit);
+      if (words[litWordIdx].toLowerCase() !== completed[uti].toLowerCase()) return null;
+      uti++;
+      litWordIdx++;
+      previousWasFlag = false;
+      if (litWordIdx === words.length) {
+        consumed.push(required[reqIdx].idx);
+        reqIdx++;
+        litWordIdx = 0;
+      }
+      continue;
+    }
+
+    const word = completed[uti];
+
+    // The command stem must match before any floating flag: `sed -n` matches,
+    // `-n sed` does not.
+    const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+
+    // 1. A floating flag/keyword. A repeatable choice stays available, so
+    //    `sed -n -i` consumes two flags instead of feeding one to `script`.
+    if (!stemPending) {
+      const keyword = findKeywordUnit(word, units, used, tokens);
+      if (keyword >= 0) {
+        const unit = units[keyword];
+        if (unit.kind === 'pair') {
+          consumed.push(unit.litIdx);
+          uti++;
+          if (uti < completed.length) {
+            consumed.push(unit.varIdx);
+            used.add(keyword);
+            uti++;
+          }
+          previousWasFlag = false;
+        } else if (unit.kind === 'pipe') {
+          consumed.push(unit.idx);
+          used.add(keyword);
+          uti++;
+          if (uti < completed.length) uti++;
+          if (uti < completed.length) uti++;
+          previousWasFlag = false;
+        } else {
+          consumed.push(unit.idx);
+          if (unit.kind !== 'choice' || !unit.repeatable) used.add(keyword);
+          uti++;
+          previousWasFlag = true;
+        }
+        continue;
+      }
+    }
+
+    // 1b. A numeric flag value stays with its flag instead of being taken by
+    //     a required free var (`ping -c 5 10.0.0.1`). A bare number with no
+    //     preceding flag (`ping 7`) remains the positional operand.
+    if (previousWasFlag && reqIdx < required.length) {
+      const rt = required[reqIdx];
+      const tok = rt.tok;
+      if (isVar(tok) && tok.type !== 'numeric') {
+        const numeric = findNumericVarUnitBefore(word, units, used, tokens, rt.idx);
+        if (numeric >= 0) {
+          const unit = units[numeric];
+          if (unit.kind === 'var') {
+            consumed.push(unit.idx);
+            used.add(numeric);
+            uti++;
+            previousWasFlag = false;
+            continue;
+          }
+        }
+      }
+    }
+
+    // 2. The next required positional, in declaration order. A required token
+    //    cannot be skipped, so a word that does not satisfy it is not a match;
+    //    optional units may not stand in for the missing stem or positional.
+    if (reqIdx < required.length) {
+      const rt = required[reqIdx];
+      const tok = rt.tok;
+      if (isLit(tok)) {
+        const words = splitLit(tok.lit);
+        if (words.length === 0) {
+          consumed.push(rt.idx);
+          reqIdx++;
+          previousWasFlag = false;
+          continue;
+        }
+        const uw = word.toLowerCase();
+        const lw = words[0].toLowerCase();
+        // Only the command's first lit keeps alias-style word-prefix matching.
+        const ok = rt.idx === 0 ? lw.startsWith(uw) || uw.startsWith(lw) : lw === uw;
+        if (ok) {
+          if (words.length === 1) {
+            consumed.push(rt.idx);
+            reqIdx++;
+            uti++;
+          } else {
+            uti++;
+            litWordIdx = 1;
+          }
+          previousWasFlag = false;
+          continue;
+        }
+      } else if (completedWordMatchesToken(word, tok, false)) {
+        consumed.push(rt.idx);
+        reqIdx++;
+        uti++;
+        previousWasFlag = false;
+        continue;
+      }
+      return null;
+    }
+
+    // 3. A standalone optional var that no keyword claimed.
+    const varUnit = findVarUnit(word, units, used, tokens);
+    if (varUnit >= 0) {
+      const unit = units[varUnit];
+      if (unit.kind === 'var') {
+        consumed.push(unit.idx);
+        used.add(varUnit);
+        uti++;
+        previousWasFlag = false;
+        continue;
+      }
+    }
+
+    return null;
+  }
+
+  // A partially typed required lit may still complete on the current word.
+  if (litWordIdx > 0 && reqIdx < required.length && isLit(required[reqIdx].tok)) {
+    const rt = required[reqIdx];
+    const tok = rt.tok;
+    if (!isLit(tok) || !currentMatchesToken(current, tok, litWordIdx)) return null;
+    return tokenMatchAt(rt.idx, current, tokens, consumed, litWordIdx, negated);
+  }
+
+  // A pair lit was typed without its value: the value slot is next.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'pair' || used.has(u)) continue;
+    if (!consumed.includes(unit.litIdx) || consumed.includes(unit.varIdx)) continue;
+    if (current === '' || currentMatchesToken(current, tokens[unit.varIdx], 0)) {
+      return tokenMatchAt(unit.varIdx, current, tokens, consumed, 0, negated);
+    }
+  }
+
+  if (current !== '') {
+    const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+    if (!stemPending) {
+      // Floating keywords first: a word matching a flag is never the value of
+      // a required free var. Exact case wins (`scp -P` is the port flag, not
+      // the case-insensitive `-p` choice); prefix matching still completes.
+      const keyword = findCurrentKeywordUnit(current, units, used, tokens);
+      if (keyword >= 0) {
+        const unit = units[keyword];
+        const idx = unit.kind === 'pair' ? unit.litIdx : unit.idx;
+        return tokenMatchAt(idx, current, tokens, consumed, 0, negated);
+      }
+    }
+    if (reqIdx < required.length) {
+      const rt = required[reqIdx];
+      if (currentMatchesToken(current, rt.tok, 0)) {
+        return tokenMatchAt(rt.idx, current, tokens, consumed, 0, negated);
+      }
+      // The next required positional is not optional: falling through to an
+      // optional var would let `df` match `s` through its path slot.
+      return null;
+    }
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (unit.kind !== 'var' || used.has(u)) continue;
+      if (currentMatchesToken(current, tokens[unit.idx], 0)) {
+        return tokenMatchAt(unit.idx, current, tokens, consumed, 0, negated);
+      }
+    }
+    return null;
+  }
+
+  // Empty current: keep a repeatable choice on offer so its remaining flags
+  // stay suggested (`sed -n ` → `-i`/`-E`). A typed word can still fall
+  // through to the required positional above. The stem comes first.
+  const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+  if (!stemPending) {
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (unit.kind === 'choice' && unit.repeatable) {
+        return tokenMatchAt(unit.idx, '', tokens, consumed, 0, negated);
+      }
+    }
+  }
+  if (reqIdx < required.length) {
+    return tokenMatchAt(required[reqIdx].idx, '', tokens, consumed, 0, negated);
+  }
+  for (let u = 0; u < units.length; u++) {
+    if (used.has(u)) continue;
+    const unit = units[u];
+    const firstIdx = unit.kind === 'pair' ? unit.litIdx : unit.idx;
+    return tokenMatchAt(firstIdx, '', tokens, consumed, 0, negated);
+  }
+
+  return {
+    currentTokenIndex: Math.max(tokens.length - 1, 0),
+    currentTokenInput: '',
+    consumedTokens: consumed,
+    remainingTokens: [],
+    litWordIndex: 0,
+    negated,
+  };
+}
+
+// ─── Public matcher ──────────────────────────────────────────────────
 
 /**
  * Match user input against a command's tokens positionally.
@@ -669,7 +1109,11 @@ export function matchTokens(
   if (order === "fixed") {
     return matchFixed(completed, current, cmd.tokens, negated);
   }
-  return matchUnordered(completed, current, cmd.tokens, negated);
+  if (order === "free") {
+    // Free order keeps its historical matcher unchanged.
+    return matchUnordered(completed, current, cmd.tokens, negated);
+  }
+  return matchFlagsAnywhere(completed, current, cmd.tokens, negated);
 }
 
 // ─── Engine ──────────────────────────────────────────────────────────

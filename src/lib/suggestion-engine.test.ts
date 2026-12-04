@@ -418,6 +418,322 @@ describe("matchTokens — repeatable choice (Phase 4)", () => {
   });
 });
 
+describe("matchTokens — flags-anywhere with a required var after the flags (#290)", () => {
+  const sed: Command = mkCmd({
+    name: "sed",
+    syntax: "sed [-i] [-n] [-E] \"<script>\" [<file>]",
+    mode: "shell",
+    tokens: [
+      { lit: "sed" },
+      { choice: ["-i", "-n", "-E"], optional: true, repeatable: true },
+      { var: "script", type: "free" },
+      { var: "file", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const cp: Command = mkCmd({
+    name: "cp",
+    syntax: "cp [-r] [-i] <source> <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "cp" },
+      { choice: ["-r", "-i", "-a", "-u", "-v"], optional: true, repeatable: true },
+      { var: "source", type: "free" },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const grep: Command = mkCmd({
+    name: "grep",
+    syntax: "grep [-i] [-n] <pattern> [<path>]",
+    mode: "shell",
+    tokens: [
+      { lit: "grep" },
+      { choice: ["-i", "-v", "-r", "-n", "-E", "-c", "-l"], optional: true, repeatable: true },
+      { var: "pattern", type: "free" },
+      { var: "path", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const curl: Command = mkCmd({
+    name: "curl",
+    syntax: "curl [-O] [-L] [-o <file>] [-X <method>] <url>",
+    mode: "shell",
+    tokens: [
+      { lit: "curl" },
+      { choice: ["-O", "-L", "-f", "-s", "-S", "-I", "-k"], optional: true, repeatable: true },
+      { lit: "-o", optional: true },
+      { var: "output-file", type: "free", optional: true },
+      { lit: "-X", optional: true },
+      { var: "method", type: "choice", optional: true },
+      { var: "url", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  it("keeps offering the remaining flags after one flag", () => {
+    const m = matchTokens("sed -n ", sed);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(1); // the choice token
+    expect(m!.currentTokenInput).toBe("");
+    expect(sed.tokens![m!.currentTokenIndex]).toMatchObject({ choice: ["-i", "-n", "-E"] });
+  });
+
+  it("parses two flags before the required script, not flag + script", () => {
+    const m = matchTokens("sed -n -i ", sed);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2);
+    expect(m!.consumedTokens).not.toContain(2); // script is not the -i value
+  });
+
+  it("points at script once the script word is typed", () => {
+    const m = matchTokens("sed -n -i s/a/b/", sed);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // script
+    expect(m!.currentTokenInput).toBe("s/a/b/");
+  });
+
+  it("accepts a repeated flag before required positionals", () => {
+    const m = matchTokens("cp -r -i src dst", cp);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(3); // destination
+    expect(m!.currentTokenInput).toBe("dst");
+  });
+
+  it("accepts flags before the required pattern", () => {
+    const m = matchTokens("grep -i -n foo file", grep);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(3); // path
+    expect(m!.currentTokenInput).toBe("file");
+  });
+
+  it("accepts flags before the required url, past optional flag/value pairs", () => {
+    const m = matchTokens("curl -O -L url", curl);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(6); // url
+    expect(m!.currentTokenInput).toBe("url");
+  });
+
+  it("rejects a flag before the command stem", () => {
+    expect(matchTokens("-n sed s/a/b/", sed)).toBeNull();
+  });
+
+  it("does not read a completed bare '-' as a flag prefix", () => {
+    const m = matchTokens("grep -i foo - ", grep);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(1); // -i only
+    expect(m!.consumedTokens).toContain(3); // '-' is the path
+  });
+});
+
+describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () => {
+  const ping: Command = mkCmd({
+    name: "ping",
+    syntax: "ping [-c <count>] [-i <interval>] <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "ping" },
+      { choice: ["-c", "-i", "-s", "-W", "-w", "-n"], optional: true, repeatable: true },
+      { var: "count", type: "numeric", min: 1, optional: true },
+      { var: "interval", type: "numeric", min: 0, optional: true },
+      { var: "size", type: "numeric", min: 0, max: 65500, optional: true },
+      { var: "timeout", type: "numeric", min: 0, optional: true },
+      { var: "deadline", type: "numeric", min: 0, optional: true },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const scp: Command = mkCmd({
+    name: "scp",
+    syntax: "scp [-r] [-P <port>] [-i <key>] <source> <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "scp" },
+      { choice: ["-r", "-p", "-C", "-q", "-O", "-3"], optional: true, repeatable: true },
+      { lit: "-P", optional: true },
+      { var: "port", type: "numeric", min: 1, max: 65535, optional: true },
+      { lit: "-i", optional: true },
+      { var: "keyfile", type: "free", optional: true },
+      { var: "source", type: "free" },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const ssh: Command = mkCmd({
+    name: "ssh",
+    syntax: "ssh [-v] [-p <port>] [-i <key>] <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "ssh" },
+      { choice: ["-v", "-C", "-N", "-f", "-A", "-t"], optional: true, repeatable: true },
+      { lit: "-p", optional: true },
+      { var: "port", type: "numeric", min: 1, max: 65535, optional: true },
+      { lit: "-i", optional: true },
+      { var: "keyfile", type: "free", optional: true },
+      { lit: "-L", optional: true },
+      { var: "local-forward", type: "free", optional: true },
+      { lit: "-J", optional: true },
+      { var: "jumphost", type: "free", optional: true },
+      { var: "destination", type: "free" },
+      { var: "command", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const wget: Command = mkCmd({
+    name: "wget",
+    syntax: "wget [-q] [-c] [-O <file>] <url>",
+    mode: "shell",
+    tokens: [
+      { lit: "wget" },
+      { choice: ["-q", "-c", "-b", "-N", "-nv"], optional: true, repeatable: true },
+      { lit: "-O", optional: true },
+      { var: "output-file", type: "free", optional: true },
+      { lit: "-t", optional: true },
+      { var: "tries", type: "numeric", min: 0, optional: true },
+      { var: "url", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const xargs: Command = mkCmd({
+    name: "xargs",
+    syntax: "xargs [-0] [-n <args>] <command>",
+    mode: "shell",
+    tokens: [
+      { lit: "xargs" },
+      { choice: ["-0", "-r", "-t"], optional: true, repeatable: true },
+      { lit: "-n", optional: true },
+      { var: "max-args", type: "numeric", min: 1, optional: true },
+      { lit: "-I", optional: true },
+      { var: "replace-str", type: "free", optional: true },
+      { var: "command", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const mkdir: Command = mkCmd({
+    name: "mkdir",
+    syntax: "mkdir [-p] [-m <mode>] <directory>",
+    mode: "shell",
+    tokens: [
+      { lit: "mkdir" },
+      { choice: ["-p", "-v"], optional: true, repeatable: true },
+      { lit: "-m", optional: true },
+      { var: "mode", type: "free", optional: true },
+      { var: "directory", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  it("ping keeps numeric flag values with the flags before the destination", () => {
+    const one = matchTokens("ping -c 5 10.0.0.1", ping);
+    expect(one).not.toBeNull();
+    expect(one!.currentTokenIndex).toBe(7); // destination
+    expect(one!.consumedTokens).toContain(2); // count, not destination
+
+    const two = matchTokens("ping -c 5 -i 1 10.0.0.1", ping);
+    expect(two).not.toBeNull();
+    expect(two!.currentTokenIndex).toBe(7);
+    expect(two!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // two flags
+    expect(two!.consumedTokens).toEqual(expect.arrayContaining([2, 3])); // count + interval
+  });
+
+  it("ping accepts a flag after the destination", () => {
+    const m = matchTokens("ping 10.0.0.1 -c 5", ping);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // count value
+  });
+
+  it("ping keeps a bare number as the destination, not a numeric flag slot", () => {
+    const m = matchTokens("ping 7 ", ping);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens).toContain(7); // destination
+    expect(m!.consumedTokens).not.toContain(2); // count
+  });
+
+  it("scp matches the case-sensitive -P flag and its port", () => {
+    const m = matchTokens("scp -r -P 22 a b", scp);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(7); // destination
+    expect(m!.consumedTokens).toEqual(expect.arrayContaining([1, 2, 3, 6]));
+  });
+
+  it("scp prefers the exact-case -P flag while it is still being typed", () => {
+    const m = matchTokens("scp -P", scp);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // -P lit, not the -p choice
+  });
+
+  it("ssh consumes paired flag values before the destination", () => {
+    const m = matchTokens("ssh -v -p 2222 -i key host", ssh);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(10); // destination
+  });
+
+  it("wget consumes an option/value pair after repeatable flags", () => {
+    const m = matchTokens("wget -q -c -O out url", wget);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(6); // url
+  });
+
+  it("xargs consumes a numeric pair value before the required command", () => {
+    const m = matchTokens("xargs -0 -n 1 cmd", xargs);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(6); // command
+  });
+
+  it("mkdir consumes a mode pair before the required directory", () => {
+    const m = matchTokens("mkdir -p -m 755 dir", mkdir);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(4); // directory
+  });
+
+  const df: Command = mkCmd({
+    name: "df",
+    syntax: "df [-h] [-T] [<path>]",
+    mode: "shell",
+    tokens: [
+      { lit: "df" },
+      { choice: ["-h", "-T", "-i"], optional: true, repeatable: true },
+      { var: "path", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const systemctl: Command = mkCmd({
+    name: "systemctl",
+    syntax: "systemctl <command>",
+    mode: "shell",
+    tokens: [{ lit: "systemctl" }, { var: "command", type: "free" }],
+    order: "fixed",
+  });
+
+  it("does not let an optional var stand in for an unmatched command stem", () => {
+    const e = new SuggestionEngine();
+    e.loadCommands([df, systemctl], "linux-bash", null);
+    expect(e.query("s").map((r) => r.command.name)).not.toContain("df");
+    expect(e.topMatch("system")?.command.name).toBe("systemctl");
+  });
+
+  it("skips a blank required literal instead of throwing", () => {
+    const blank: Command = mkCmd({
+      name: "blank",
+      tokens: [{ lit: "   " }, { var: "value", type: "free" }],
+      order: "flags-anywhere",
+    });
+    expect(() => matchTokens("x y", blank)).not.toThrow();
+  });
+});
+
 describe("matchTokens — negation", () => {
   it("strips the negation prefix when the command is negatable", () => {
     const m = matchTokens("no shutdown", shutdown, "no ");
