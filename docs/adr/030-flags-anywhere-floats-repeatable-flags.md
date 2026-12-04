@@ -50,9 +50,9 @@ spec does not address clustering.
 - **Also decompose clustered short flags (`-ni` → `-n` `-i`) in this change.**
   Deferred: a different matching problem, not needed to fix #290, and it keeps
   the change reviewable. Recorded in `docs/specs/08-future-open-questions.md`.
-- **Widen `flags-anywhere`: a repeatable `choice` floats anywhere in the token
-  list, including before the last required token.** Chosen. It fixes all 15
-  entries at once without editing the KB.
+- **Widen `flags-anywhere`: an optional repeatable `choice` floats anywhere in
+  the token list, including before the last required token.** Chosen. It fixes
+  all 15 entries at once without editing the KB.
 
 ## Decision
 
@@ -71,8 +71,9 @@ When a typed word could be either a flag or the value of a required free `var`,
 the flag wins: `sed -n -i ` is two flags with `script` still the next required
 slot, never one flag plus a script named `-i`.
 
-While an empty current word can still be a flag, the repeatable choice stays
-the current token, so `sed -n ` and `sed -n -i ` keep offering `-i`/`-E`. A
+While an empty current word can still be a flag, the optional repeatable choice
+stays the current token, so `sed -n ` and `sed -n -i ` keep offering
+`-i`/`-E`. A
 typed word that prefixes no option falls through to the next required
 positional, so `sed -n -i s/a/b/` points at `script`.
 
