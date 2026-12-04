@@ -497,15 +497,38 @@ describe("matchTokens — flags-anywhere with a required var after the flags (#2
   });
 
   it("accepts a repeated flag before required positionals", () => {
-    expect(matchTokens("cp -r -i src dst", cp)).not.toBeNull();
+    const m = matchTokens("cp -r -i src dst", cp);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(3); // destination
+    expect(m!.currentTokenInput).toBe("dst");
   });
 
   it("accepts flags before the required pattern", () => {
-    expect(matchTokens("grep -i -n foo file", grep)).not.toBeNull();
+    const m = matchTokens("grep -i -n foo file", grep);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(3); // path
+    expect(m!.currentTokenInput).toBe("file");
   });
 
   it("accepts flags before the required url, past optional flag/value pairs", () => {
-    expect(matchTokens("curl -O -L url", curl)).not.toBeNull();
+    const m = matchTokens("curl -O -L url", curl);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // both flags
+    expect(m!.currentTokenIndex).toBe(6); // url
+    expect(m!.currentTokenInput).toBe("url");
+  });
+
+  it("rejects a flag before the command stem", () => {
+    expect(matchTokens("-n sed s/a/b/", sed)).toBeNull();
+  });
+
+  it("does not read a completed bare '-' as a flag prefix", () => {
+    const m = matchTokens("grep -i foo - ", grep);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(1); // -i only
+    expect(m!.consumedTokens).toContain(3); // '-' is the path
   });
 });
 
@@ -630,11 +653,24 @@ describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () =
     expect(m!.currentTokenIndex).toBe(2); // count value
   });
 
+  it("ping keeps a bare number as the destination, not a numeric flag slot", () => {
+    const m = matchTokens("ping 7 ", ping);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens).toContain(7); // destination
+    expect(m!.consumedTokens).not.toContain(2); // count
+  });
+
   it("scp matches the case-sensitive -P flag and its port", () => {
     const m = matchTokens("scp -r -P 22 a b", scp);
     expect(m).not.toBeNull();
     expect(m!.currentTokenIndex).toBe(7); // destination
     expect(m!.consumedTokens).toEqual(expect.arrayContaining([1, 2, 3, 6]));
+  });
+
+  it("scp prefers the exact-case -P flag while it is still being typed", () => {
+    const m = matchTokens("scp -P", scp);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // -P lit, not the -p choice
   });
 
   it("ssh consumes paired flag values before the destination", () => {
@@ -686,6 +722,15 @@ describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () =
     e.loadCommands([df, systemctl], "linux-bash", null);
     expect(e.query("s").map((r) => r.command.name)).not.toContain("df");
     expect(e.topMatch("system")?.command.name).toBe("systemctl");
+  });
+
+  it("skips a blank required literal instead of throwing", () => {
+    const blank: Command = mkCmd({
+      name: "blank",
+      tokens: [{ lit: "   " }, { var: "value", type: "free" }],
+      order: "flags-anywhere",
+    });
+    expect(() => matchTokens("x y", blank)).not.toThrow();
   });
 });
 

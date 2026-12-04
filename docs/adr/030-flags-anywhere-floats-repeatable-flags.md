@@ -58,10 +58,14 @@ spec does not address clustering.
 
 Under `flags-anywhere`, required positionals (`lit`, required `var`, required
 `choice`) keep their declaration order, while every optional token (`choice`,
-`lit`, `var`, `pipe`) floats across the whole list. A `choice` marked
-`repeatable: true` is matchable at any point and may be consumed any number of
-times. This widens only where a floating token may appear; `fixed` and `free`
-matching are unchanged, and the `free` path keeps its historical matcher.
+`lit`, `var`, `pipe`) floats across the whole list. An **optional** `choice`
+marked `repeatable: true` is matchable at any point and may be consumed any
+number of times; a required `choice` keeps its position. A floating flag
+cannot match before the command stem (`sed -n` matches, `-n sed` does not), and
+a completed bare `-` is left to the positional matcher rather than read as a
+prefix of every flag. This widens only where a floating token may appear;
+`fixed` and `free` matching are unchanged, and the `free` path keeps its
+historical matcher.
 
 When a typed word could be either a flag or the value of a required free `var`,
 the flag wins: `sed -n -i ` is two flags with `script` still the next required

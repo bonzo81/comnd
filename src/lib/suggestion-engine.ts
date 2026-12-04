@@ -729,12 +729,44 @@ function findKeywordUnit(
   for (let u = 0; u < units.length; u++) {
     const unit = units[u];
     if (!unitAvailable(unit, used, u)) continue;
+    // A completed bare `-` is a path/operand, not a prefix of every flag.
+    if (word === '-') continue;
     if (unit.kind === 'choice' || unit.kind === 'lit') {
       if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
     } else if (unit.kind === 'pair') {
       if (completedWordMatchesToken(word, tokens[unit.litIdx], false)) return u;
     } else if (unit.kind === 'pipe') {
       if (word.toLowerCase() === '|') return u;
+    }
+  }
+  return -1;
+}
+
+/** First available keyword unit matching the in-progress current word. */
+function findCurrentKeywordUnit(
+  current: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  // Exact case first (`scp -P` is the port flag, not the case-insensitive
+  // `-p` choice), then the prefix matching used for completion.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (flagMatchesExactly(current, tokens[unit.idx])) return u;
+    } else if (unit.kind === 'pair') {
+      if (flagMatchesExactly(current, tokens[unit.litIdx])) return u;
+    }
+  }
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (currentMatchesToken(current, tokens[unit.idx], 0)) return u;
+    } else if (unit.kind === 'pair') {
+      if (currentMatchesToken(current, tokens[unit.litIdx], 0)) return u;
     }
   }
   return -1;
@@ -822,6 +854,9 @@ function matchFlagsAnywhere(
   let reqIdx = 0;
   let uti = 0;
   let litWordIdx = 0;
+  // True when the previous completed word was a floating flag, so a numeric
+  // word immediately after it is that flag's operand (`ping -c 5`).
+  let previousWasFlag = false;
 
   while (uti < completed.length) {
     // A partially consumed multi-word required lit owns the next word.
@@ -832,6 +867,7 @@ function matchFlagsAnywhere(
       if (words[litWordIdx].toLowerCase() !== completed[uti].toLowerCase()) return null;
       uti++;
       litWordIdx++;
+      previousWasFlag = false;
       if (litWordIdx === words.length) {
         consumed.push(required[reqIdx].idx);
         reqIdx++;
@@ -842,36 +878,46 @@ function matchFlagsAnywhere(
 
     const word = completed[uti];
 
+    // The command stem must match before any floating flag: `sed -n` matches,
+    // `-n sed` does not.
+    const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+
     // 1. A floating flag/keyword. A repeatable choice stays available, so
     //    `sed -n -i` consumes two flags instead of feeding one to `script`.
-    const keyword = findKeywordUnit(word, units, used, tokens);
-    if (keyword >= 0) {
-      const unit = units[keyword];
-      if (unit.kind === 'pair') {
-        consumed.push(unit.litIdx);
-        uti++;
-        if (uti < completed.length) {
-          consumed.push(unit.varIdx);
+    if (!stemPending) {
+      const keyword = findKeywordUnit(word, units, used, tokens);
+      if (keyword >= 0) {
+        const unit = units[keyword];
+        if (unit.kind === 'pair') {
+          consumed.push(unit.litIdx);
+          uti++;
+          if (uti < completed.length) {
+            consumed.push(unit.varIdx);
+            used.add(keyword);
+            uti++;
+          }
+          previousWasFlag = false;
+        } else if (unit.kind === 'pipe') {
+          consumed.push(unit.idx);
           used.add(keyword);
           uti++;
+          if (uti < completed.length) uti++;
+          if (uti < completed.length) uti++;
+          previousWasFlag = false;
+        } else {
+          consumed.push(unit.idx);
+          if (unit.kind !== 'choice' || !unit.repeatable) used.add(keyword);
+          uti++;
+          previousWasFlag = true;
         }
-      } else if (unit.kind === 'pipe') {
-        consumed.push(unit.idx);
-        used.add(keyword);
-        uti++;
-        if (uti < completed.length) uti++;
-        if (uti < completed.length) uti++;
-      } else {
-        consumed.push(unit.idx);
-        if (unit.kind !== 'choice' || !unit.repeatable) used.add(keyword);
-        uti++;
+        continue;
       }
-      continue;
     }
 
     // 1b. A numeric flag value stays with its flag instead of being taken by
-    //     a required free var (`ping -c 5 10.0.0.1`).
-    if (reqIdx < required.length) {
+    //     a required free var (`ping -c 5 10.0.0.1`). A bare number with no
+    //     preceding flag (`ping 7`) remains the positional operand.
+    if (previousWasFlag && reqIdx < required.length) {
       const rt = required[reqIdx];
       const tok = rt.tok;
       if (isVar(tok) && tok.type !== 'numeric') {
@@ -882,6 +928,7 @@ function matchFlagsAnywhere(
             consumed.push(unit.idx);
             used.add(numeric);
             uti++;
+            previousWasFlag = false;
             continue;
           }
         }
@@ -896,6 +943,12 @@ function matchFlagsAnywhere(
       const tok = rt.tok;
       if (isLit(tok)) {
         const words = splitLit(tok.lit);
+        if (words.length === 0) {
+          consumed.push(rt.idx);
+          reqIdx++;
+          previousWasFlag = false;
+          continue;
+        }
         const uw = word.toLowerCase();
         const lw = words[0].toLowerCase();
         // Only the command's first lit keeps alias-style word-prefix matching.
@@ -909,12 +962,14 @@ function matchFlagsAnywhere(
             uti++;
             litWordIdx = 1;
           }
+          previousWasFlag = false;
           continue;
         }
       } else if (completedWordMatchesToken(word, tok, false)) {
         consumed.push(rt.idx);
         reqIdx++;
         uti++;
+        previousWasFlag = false;
         continue;
       }
       return null;
@@ -928,6 +983,7 @@ function matchFlagsAnywhere(
         consumed.push(unit.idx);
         used.add(varUnit);
         uti++;
+        previousWasFlag = false;
         continue;
       }
     }
@@ -954,19 +1010,16 @@ function matchFlagsAnywhere(
   }
 
   if (current !== '') {
-    // Floating keywords first: a word matching a flag is never the value of a
-    // required free var.
-    for (let u = 0; u < units.length; u++) {
-      const unit = units[u];
-      if (!unitAvailable(unit, used, u)) continue;
-      if (unit.kind === 'choice' || unit.kind === 'lit') {
-        if (currentMatchesToken(current, tokens[unit.idx], 0)) {
-          return tokenMatchAt(unit.idx, current, tokens, consumed, 0, negated);
-        }
-      } else if (unit.kind === 'pair') {
-        if (currentMatchesToken(current, tokens[unit.litIdx], 0)) {
-          return tokenMatchAt(unit.litIdx, current, tokens, consumed, 0, negated);
-        }
+    const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+    if (!stemPending) {
+      // Floating keywords first: a word matching a flag is never the value of
+      // a required free var. Exact case wins (`scp -P` is the port flag, not
+      // the case-insensitive `-p` choice); prefix matching still completes.
+      const keyword = findCurrentKeywordUnit(current, units, used, tokens);
+      if (keyword >= 0) {
+        const unit = units[keyword];
+        const idx = unit.kind === 'pair' ? unit.litIdx : unit.idx;
+        return tokenMatchAt(idx, current, tokens, consumed, 0, negated);
       }
     }
     if (reqIdx < required.length) {
@@ -990,11 +1043,14 @@ function matchFlagsAnywhere(
 
   // Empty current: keep a repeatable choice on offer so its remaining flags
   // stay suggested (`sed -n ` → `-i`/`-E`). A typed word can still fall
-  // through to the required positional above.
-  for (let u = 0; u < units.length; u++) {
-    const unit = units[u];
-    if (unit.kind === 'choice' && unit.repeatable) {
-      return tokenMatchAt(unit.idx, '', tokens, consumed, 0, negated);
+  // through to the required positional above. The stem comes first.
+  const stemPending = reqIdx === 0 && required.length > 0 && isLit(required[0].tok);
+  if (!stemPending) {
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (unit.kind === 'choice' && unit.repeatable) {
+        return tokenMatchAt(unit.idx, '', tokens, consumed, 0, negated);
+      }
     }
   }
   if (reqIdx < required.length) {
