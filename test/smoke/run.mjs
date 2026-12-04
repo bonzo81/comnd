@@ -1972,7 +1972,7 @@ async function appCloseScenario(browser) {
  */
 async function shellLayoutScenario(browser, dataDir) {
   await installSmokeHelpers(browser);
-  await createAndConnect(browser, dataDir);
+  const host = await createAndConnect(browser, dataDir);
   await waitForConnection(browser);
   // createAndConnect refreshes the page, which discards the helper's
   // transition-disabling style; re-install it before measuring the collapse.
@@ -2167,13 +2167,38 @@ async function shellLayoutScenario(browser, dataDir) {
   assert.equal(settingsWhileHidden.view, "Settings",
     `Shell: the status bar must report the Settings view (${settingsWhileHidden.view})`);
 
-  // The Settings button itself works, and expanding restores the panel.
+  // Expanding restores the panel, and the footer button works on its own:
+  // leave Settings first, or the wait below would accept the pane Ctrl+, left
+  // on screen and a dead button would pass.
   await browser.keys(["\uE009", "\uE008", "n", "\uE000"]);
   await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
     "Shell: Ctrl+Shift+N did not expand the nav again");
+
+  // With the terminal focused the chord must collapse the nav and must not
+  // reach the remote: xterm would otherwise encode Ctrl+Shift+N as Ctrl+N and
+  // send 0x0e to the shell while the nav also toggled.
+  const bytesBefore = (await invoke(browser, "test_smoke_received")).length;
+  await sendKeys(browser, ["\uE009", "\uE008", "n", "\uE000"]);
+  await waitFor(browser, () => document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: Ctrl+Shift+N did not collapse the nav with the terminal focused");
+  await pause(300);
+  const bytesAfter = (await invoke(browser, "test_smoke_received")).length;
+  assert.equal(bytesAfter, bytesBefore,
+    `Shell: Ctrl+Shift+N with terminal focus sent ${bytesAfter - bytesBefore} byte(s) to the remote`);
+  await sendKeys(browser, ["\uE009", "\uE008", "n", "\uE000"]);
+  await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: the terminal-focus chord did not expand the nav again");
+
+  await actOn(browser, `.nav-host-row[data-host-id="${host.id}"] > .nav-item`);
+  // Views are persistent wrappers hidden with display:none, so the Settings
+  // rows never leave the DOM; the status bar's view label is the live signal.
+  await waitFor(browser, () => document.querySelector(".sb-view")?.textContent === "Connections",
+    "Shell: selecting a host did not leave Settings");
   await actOn(browser, "#nav-settings");
-  await waitForSelector(browser, ".settings-nav-item",
+  await waitFor(browser, () => document.querySelector(".sb-view")?.textContent === "Settings",
     "Shell: the nav footer Settings button did not open Settings");
+  await waitForSelector(browser, ".settings-nav-item",
+    "Shell: the settings pane did not render after the footer click", { visible: true });
   assert(await browser.execute(() => {
     const button = document.querySelector("#nav-settings");
     return !!button && button.getBoundingClientRect().bottom

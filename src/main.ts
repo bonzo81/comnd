@@ -210,6 +210,9 @@ class App {
       void emitTo("panel", "comnd:shortcuts", getOverrides()).catch(() => {});
       this.publishPanelPreferences();
       this.updatePanelButtonShortcut();
+      // Overrides load after the nav buttons exist, and a rebind changes the
+      // advertised chord: keep the title and aria-keyshortcuts current.
+      this.syncNavCollapseState();
     });
 
     // Theme and Reading Comfort are per-document: the undocked panel would
@@ -392,17 +395,21 @@ class App {
 
   /** Apply the current state without persisting it or moving focus. */
   private syncNavCollapseState(): void {
+    // A rebind can fire before the shell is built; nothing to paint yet.
+    if (!this.navShell) return;
     this.container.classList.toggle("nav-collapsed", this.navCollapsed);
     this.navShell.toggleAttribute("inert", this.navCollapsed);
     if (this.navCollapsed) this.navShell.setAttribute("aria-hidden", "true");
     else this.navShell.removeAttribute("aria-hidden");
 
     const label = this.navCollapsed ? "Expand navigation panel" : "Collapse navigation panel";
+    const hint = formatCombo(resolvedCombo("toggle-nav"));
     for (const button of [this.navCollapseBtn, this.navRevealBtn]) {
       if (!button) continue;
       button.setAttribute("aria-expanded", String(!this.navCollapsed));
       button.setAttribute("aria-label", label);
-      button.title = `${label} (${formatCombo(resolvedCombo("toggle-nav"))})`;
+      button.setAttribute("aria-keyshortcuts", ariaKeyShortcuts("toggle-nav"));
+      button.title = `${label} (${hint})`;
     }
 
     // The resizer is display:none while collapsed; when it comes back the
@@ -419,9 +426,10 @@ class App {
 
   /**
    * Collapse or expand the nav. Focus only moves when it would otherwise be
-   * stranded: collapsing with focus inside the nav sends it to the reveal
-   * control, and expanding from the reveal control sends it back to the in-nav
-   * toggle. A shortcut pressed while the terminal has focus leaves it there.
+   * stranded: collapsing with focus inside the nav, or on its resizer, sends it
+   * to the reveal control, and expanding from the reveal control sends it back
+   * to the in-nav toggle. A shortcut pressed while the terminal has focus
+   * leaves it there.
    */
   private setNavCollapsed(collapsed: boolean): void {
     if (this.navCollapsed === collapsed) {
@@ -429,14 +437,17 @@ class App {
       return;
     }
     const active = document.activeElement;
+    // The resizer is a sibling of the nav column, so it needs naming too:
+    // collapsing hides it, and a hidden control cannot keep focus.
     const focusInNav = active instanceof Node && this.navShell.contains(active);
+    const resizerWasFocused = active === this.navResizer;
     const revealWasFocused = active === this.navRevealBtn;
 
     this.navCollapsed = collapsed;
     writeStorage(NAV_COLLAPSED_KEY, navCollapsedToStorage(collapsed));
     this.syncNavCollapseState();
 
-    if (collapsed && focusInNav) this.navRevealBtn?.focus();
+    if (collapsed && (focusInNav || resizerWasFocused)) this.navRevealBtn?.focus();
     else if (!collapsed && (revealWasFocused || focusInNav)) this.navCollapseBtn?.focus();
 
     // The content column changed width; the terminal's ResizeObserver and the
