@@ -418,6 +418,97 @@ describe("matchTokens — repeatable choice (Phase 4)", () => {
   });
 });
 
+describe("matchTokens — flags-anywhere with a required var after the flags (#290)", () => {
+  const sed: Command = mkCmd({
+    name: "sed",
+    syntax: "sed [-i] [-n] [-E] \"<script>\" [<file>]",
+    mode: "shell",
+    tokens: [
+      { lit: "sed" },
+      { choice: ["-i", "-n", "-E"], optional: true, repeatable: true },
+      { var: "script", type: "free" },
+      { var: "file", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const cp: Command = mkCmd({
+    name: "cp",
+    syntax: "cp [-r] [-i] <source> <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "cp" },
+      { choice: ["-r", "-i", "-a", "-u", "-v"], optional: true, repeatable: true },
+      { var: "source", type: "free" },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const grep: Command = mkCmd({
+    name: "grep",
+    syntax: "grep [-i] [-n] <pattern> [<path>]",
+    mode: "shell",
+    tokens: [
+      { lit: "grep" },
+      { choice: ["-i", "-v", "-r", "-n", "-E", "-c", "-l"], optional: true, repeatable: true },
+      { var: "pattern", type: "free" },
+      { var: "path", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const curl: Command = mkCmd({
+    name: "curl",
+    syntax: "curl [-O] [-L] [-o <file>] [-X <method>] <url>",
+    mode: "shell",
+    tokens: [
+      { lit: "curl" },
+      { choice: ["-O", "-L", "-f", "-s", "-S", "-I", "-k"], optional: true, repeatable: true },
+      { lit: "-o", optional: true },
+      { var: "output-file", type: "free", optional: true },
+      { lit: "-X", optional: true },
+      { var: "method", type: "choice", optional: true },
+      { var: "url", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  it("keeps offering the remaining flags after one flag", () => {
+    const m = matchTokens("sed -n ", sed);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(1); // the choice token
+    expect(m!.currentTokenInput).toBe("");
+    expect(sed.tokens![m!.currentTokenIndex]).toMatchObject({ choice: ["-i", "-n", "-E"] });
+  });
+
+  it("parses two flags before the required script, not flag + script", () => {
+    const m = matchTokens("sed -n -i ", sed);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2);
+    expect(m!.consumedTokens).not.toContain(2); // script is not the -i value
+  });
+
+  it("points at script once the script word is typed", () => {
+    const m = matchTokens("sed -n -i s/a/b/", sed);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // script
+    expect(m!.currentTokenInput).toBe("s/a/b/");
+  });
+
+  it("accepts a repeated flag before required positionals", () => {
+    expect(matchTokens("cp -r -i src dst", cp)).not.toBeNull();
+  });
+
+  it("accepts flags before the required pattern", () => {
+    expect(matchTokens("grep -i -n foo file", grep)).not.toBeNull();
+  });
+
+  it("accepts flags before the required url, past optional flag/value pairs", () => {
+    expect(matchTokens("curl -O -L url", curl)).not.toBeNull();
+  });
+});
+
 describe("matchTokens — negation", () => {
   it("strips the negation prefix when the command is negatable", () => {
     const m = matchTokens("no shutdown", shutdown, "no ");

@@ -16,6 +16,7 @@
 | Plugin system | Third-party KB extensions |
 | Host import/export | Share device lists across machines and teams |
 | Connection groups | Collapsible groups by site, role, or custom tag |
+| Clustered short flags | Decompose a completed word against the `choice` options (`sed -ni` → `-n` `-i`, `ls -la` → `-l` `-a`) before falling back to var matching; `flags-anywhere` leaves clusters unsupported (#290) |
 
 ## Open Questions
 

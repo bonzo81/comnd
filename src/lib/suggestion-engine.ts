@@ -633,7 +633,322 @@ function matchUnordered(
     litWordIndex: 0,
     negated,
   };
-}// ─── Public matcher ──────────────────────────────────────────────────
+}
+
+// ─── flags-anywhere matching ─────────────────────────────────────────
+
+/** True when a token may be omitted (free / flags-anywhere matching). */
+function isOptionalToken(t: CommandToken): boolean {
+  return (
+    (isLit(t) && !!t.optional) ||
+    (isChoice(t) && !!t.optional) ||
+    (isVar(t) && !!t.optional) ||
+    (isPipe(t) && !!t.optional)
+  );
+}
+
+type FloatingUnit =
+  | { kind: 'choice'; idx: number; repeatable: boolean }
+  | { kind: 'lit'; idx: number }
+  | { kind: 'var'; idx: number }
+  | { kind: 'pair'; litIdx: number; varIdx: number }
+  | { kind: 'pipe'; idx: number };
+
+/**
+ * Under flags-anywhere every optional token floats, wherever it sits in the
+ * declaration. Build the units from the whole list (not just the tokens after
+ * the last required one), so a flag `choice` before a required positional is
+ * still matchable. A `lit` pairs with a following *optional* `var`; pairing a
+ * required var would wrongly make it omittable.
+ */
+function buildFloatingUnits(tokens: CommandToken[]): FloatingUnit[] {
+  const units: FloatingUnit[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (!isOptionalToken(t)) {
+      i++;
+      continue;
+    }
+    if (isLit(t)) {
+      const next = tokens[i + 1];
+      if (next && isVar(next) && isOptionalToken(next)) {
+        units.push({ kind: 'pair', litIdx: i, varIdx: i + 1 });
+        i += 2;
+      } else {
+        units.push({ kind: 'lit', idx: i });
+        i += 1;
+      }
+    } else if (isChoice(t)) {
+      units.push({ kind: 'choice', idx: i, repeatable: !!t.repeatable });
+      i += 1;
+    } else if (isVar(t)) {
+      units.push({ kind: 'var', idx: i });
+      i += 1;
+    } else {
+      units.push({ kind: 'pipe', idx: i });
+      i += 1;
+    }
+  }
+  return units;
+}
+
+/** A unit is matchable unless it is one-shot and already used. */
+function unitAvailable(unit: FloatingUnit, used: Set<number>, u: number): boolean {
+  if (unit.kind === 'choice' && unit.repeatable) return true;
+  return !used.has(u);
+}
+
+/** First available keyword unit (choice, lit, pair, pipe) matching a word. */
+function findKeywordUnit(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
+    } else if (unit.kind === 'pair') {
+      if (completedWordMatchesToken(word, tokens[unit.litIdx], false)) return u;
+    } else if (unit.kind === 'pipe') {
+      if (word.toLowerCase() === '|') return u;
+    }
+  }
+  return -1;
+}
+
+/** First available standalone optional `var` matching a word. */
+function findVarUnit(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): number {
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'var' || used.has(u)) continue;
+    if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
+  }
+  return -1;
+}
+
+function tokenMatchAt(
+  currentTokenIndex: number,
+  currentTokenInput: string,
+  tokens: CommandToken[],
+  consumedTokens: number[],
+  litWordIndex: number,
+  negated: boolean,
+): TokenMatch {
+  return {
+    currentTokenIndex,
+    currentTokenInput,
+    consumedTokens,
+    remainingTokens: tokens.slice(currentTokenIndex),
+    litWordIndex,
+    negated,
+  };
+}
+
+/**
+ * `flags-anywhere`: required positionals (`lit`, required `var`, required
+ * `choice`) keep their declaration order, while every optional token floats
+ * across the whole list. A `repeatable` choice matches any number of times and
+ * never exhausts, so it can sit before a required positional without trapping
+ * the rest of its flags in a fixed prefix (issue #290). A word matching that
+ * choice is a flag, never the value of a required free `var`.
+ */
+function matchFlagsAnywhere(
+  completed: string[],
+  current: string,
+  tokens: CommandToken[],
+  negated: boolean,
+): TokenMatch | null {
+  const required: { tok: CommandToken; idx: number }[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isOptionalToken(tokens[i])) required.push({ tok: tokens[i], idx: i });
+  }
+  const units = buildFloatingUnits(tokens);
+  const used = new Set<number>();
+  const consumed: number[] = [];
+
+  let reqIdx = 0;
+  let uti = 0;
+  let litWordIdx = 0;
+
+  while (uti < completed.length) {
+    // A partially consumed multi-word required lit owns the next word.
+    if (litWordIdx > 0) {
+      const tok = required[reqIdx].tok;
+      if (!isLit(tok)) return null;
+      const words = splitLit(tok.lit);
+      if (words[litWordIdx].toLowerCase() !== completed[uti].toLowerCase()) return null;
+      uti++;
+      litWordIdx++;
+      if (litWordIdx === words.length) {
+        consumed.push(required[reqIdx].idx);
+        reqIdx++;
+        litWordIdx = 0;
+      }
+      continue;
+    }
+
+    const word = completed[uti];
+
+    // 1. A floating flag/keyword. A repeatable choice stays available, so
+    //    `sed -n -i` consumes two flags instead of feeding one to `script`.
+    const keyword = findKeywordUnit(word, units, used, tokens);
+    if (keyword >= 0) {
+      const unit = units[keyword];
+      if (unit.kind === 'pair') {
+        consumed.push(unit.litIdx);
+        uti++;
+        if (uti < completed.length) {
+          consumed.push(unit.varIdx);
+          used.add(keyword);
+          uti++;
+        }
+      } else if (unit.kind === 'pipe') {
+        consumed.push(unit.idx);
+        used.add(keyword);
+        uti++;
+        if (uti < completed.length) uti++;
+        if (uti < completed.length) uti++;
+      } else {
+        consumed.push(unit.idx);
+        if (unit.kind !== 'choice' || !unit.repeatable) used.add(keyword);
+        uti++;
+      }
+      continue;
+    }
+
+    // 2. The next required positional, in declaration order.
+    if (reqIdx < required.length) {
+      const rt = required[reqIdx];
+      const tok = rt.tok;
+      if (isLit(tok)) {
+        const words = splitLit(tok.lit);
+        const uw = word.toLowerCase();
+        const lw = words[0].toLowerCase();
+        // Only the command's first lit keeps alias-style word-prefix matching.
+        const ok = rt.idx === 0 ? lw.startsWith(uw) || uw.startsWith(lw) : lw === uw;
+        if (ok) {
+          if (words.length === 1) {
+            consumed.push(rt.idx);
+            reqIdx++;
+            uti++;
+          } else {
+            uti++;
+            litWordIdx = 1;
+          }
+          continue;
+        }
+      } else if (completedWordMatchesToken(word, tok, false)) {
+        consumed.push(rt.idx);
+        reqIdx++;
+        uti++;
+        continue;
+      }
+    }
+
+    // 3. A standalone optional var that no keyword claimed.
+    const varUnit = findVarUnit(word, units, used, tokens);
+    if (varUnit >= 0) {
+      const unit = units[varUnit];
+      if (unit.kind === 'var') {
+        consumed.push(unit.idx);
+        used.add(varUnit);
+        uti++;
+        continue;
+      }
+    }
+
+    return null;
+  }
+
+  // A partially typed required lit may still complete on the current word.
+  if (litWordIdx > 0 && reqIdx < required.length && isLit(required[reqIdx].tok)) {
+    const rt = required[reqIdx];
+    const tok = rt.tok;
+    if (!isLit(tok) || !currentMatchesToken(current, tok, litWordIdx)) return null;
+    return tokenMatchAt(rt.idx, current, tokens, consumed, litWordIdx, negated);
+  }
+
+  // A pair lit was typed without its value: the value slot is next.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'pair' || used.has(u)) continue;
+    if (!consumed.includes(unit.litIdx) || consumed.includes(unit.varIdx)) continue;
+    if (current === '' || currentMatchesToken(current, tokens[unit.varIdx], 0)) {
+      return tokenMatchAt(unit.varIdx, current, tokens, consumed, 0, negated);
+    }
+  }
+
+  if (current !== '') {
+    // Floating keywords first: a word matching a flag is never the value of a
+    // required free var.
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (!unitAvailable(unit, used, u)) continue;
+      if (unit.kind === 'choice' || unit.kind === 'lit') {
+        if (currentMatchesToken(current, tokens[unit.idx], 0)) {
+          return tokenMatchAt(unit.idx, current, tokens, consumed, 0, negated);
+        }
+      } else if (unit.kind === 'pair') {
+        if (currentMatchesToken(current, tokens[unit.litIdx], 0)) {
+          return tokenMatchAt(unit.litIdx, current, tokens, consumed, 0, negated);
+        }
+      }
+    }
+    if (reqIdx < required.length) {
+      const rt = required[reqIdx];
+      if (currentMatchesToken(current, rt.tok, 0)) {
+        return tokenMatchAt(rt.idx, current, tokens, consumed, 0, negated);
+      }
+    }
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (unit.kind !== 'var' || used.has(u)) continue;
+      if (currentMatchesToken(current, tokens[unit.idx], 0)) {
+        return tokenMatchAt(unit.idx, current, tokens, consumed, 0, negated);
+      }
+    }
+    return null;
+  }
+
+  // Empty current: keep a repeatable choice on offer so its remaining flags
+  // stay suggested (`sed -n ` → `-i`/`-E`). A typed word can still fall
+  // through to the required positional above.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind === 'choice' && unit.repeatable) {
+      return tokenMatchAt(unit.idx, '', tokens, consumed, 0, negated);
+    }
+  }
+  if (reqIdx < required.length) {
+    return tokenMatchAt(required[reqIdx].idx, '', tokens, consumed, 0, negated);
+  }
+  for (let u = 0; u < units.length; u++) {
+    if (used.has(u)) continue;
+    const unit = units[u];
+    const firstIdx = unit.kind === 'pair' ? unit.litIdx : unit.idx;
+    return tokenMatchAt(firstIdx, '', tokens, consumed, 0, negated);
+  }
+
+  return {
+    currentTokenIndex: Math.max(tokens.length - 1, 0),
+    currentTokenInput: '',
+    consumedTokens: consumed,
+    remainingTokens: [],
+    litWordIndex: 0,
+    negated,
+  };
+}
+
+// ─── Public matcher ──────────────────────────────────────────────────
 
 /**
  * Match user input against a command's tokens positionally.
@@ -669,7 +984,11 @@ export function matchTokens(
   if (order === "fixed") {
     return matchFixed(completed, current, cmd.tokens, negated);
   }
-  return matchUnordered(completed, current, cmd.tokens, negated);
+  if (order === "free") {
+    // Free order keeps its historical matcher unchanged.
+    return matchUnordered(completed, current, cmd.tokens, negated);
+  }
+  return matchFlagsAnywhere(completed, current, cmd.tokens, negated);
 }
 
 // ─── Engine ──────────────────────────────────────────────────────────
