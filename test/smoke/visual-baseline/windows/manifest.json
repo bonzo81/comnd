@@ -3,7 +3,7 @@
     "width": 1280,
     "height": 800
   },
-  "devicePixelRatio": 2,
+  "devicePixelRatio": 1.5,
   "appTheme": "dark",
   "terminalTheme": "dark",
   "readingComfort": "off",
@@ -15,73 +15,73 @@
       "file": "01-connections.png",
       "screen": "Connections",
       "state": "Recent Sessions with three seeded hosts; nav tree with the Core network folder expanded and Edge collapsed",
-      "sha256": "1ae9581bc8241f9b5909e32774fb1cc0c1c1bcbbfba3903f6da300d00cbef8e2",
-      "width": 2560,
-      "height": 1600
+      "sha256": "2c5eb727c521551feec7d3fcdb654e30019aa2cbb65051ccd5e32c8e166aab51",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "02-dialog-new-connection.png",
       "screen": "New connection dialog",
       "state": "empty form opened with Ctrl+N",
-      "sha256": "61db237a62e38f58a959b40431dd8f61db0587a8d54112d53624bc551dbb3d1e",
-      "width": 2560,
-      "height": 1600
+      "sha256": "0e14b5343bfbdda2c67347262525762f54f152fed90fc17b9583e4e6ac4c7585",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "03-dialog-shortcuts.png",
       "screen": "Keyboard shortcuts dialog",
       "state": "opened from the status-bar keyboard button; shortcut list at the top",
-      "sha256": "3577e3631d506c2d7ef34528b95c2168fc7b76c3e13aec86fb615b4ea76a1ffa",
-      "width": 2560,
-      "height": 1600
+      "sha256": "2de2a49739852150c14a33c4d7a4316e70416ac3a1e5e6a75a31754bfd74bdaf",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "04-knowledge-base.png",
       "screen": "Knowledge Base",
       "state": "default platform, first command selected, detail panel populated",
-      "sha256": "15c1e4326848ea5bdd24089b73cb14bdee92273a19a1fc6ed5bc8bf35164683c",
-      "width": 2560,
-      "height": 1600
+      "sha256": "d32c8d05f7b0f1252e4949121622648f6e3e21188de1b9f7a743df009daffa10",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "05-dialog-confirm-delete.png",
       "screen": "Delete confirmation dialog",
       "state": "in-app confirm dialog over the Knowledge Base, raised by the command Delete button",
-      "sha256": "11a31dc8a92e51c3ca578b87d398912c817a46256cff0ed1b1b16766adaaaf7a",
-      "width": 2560,
-      "height": 1600
+      "sha256": "7c0932ea34a2deaf404d4f76225f5d45efad75a6f574e66badc8e32cc932b6e7",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "06-replay.png",
       "screen": "Command Replay",
       "state": "three seeded commands across three platforms, one with a {{variable}}",
-      "sha256": "5adfed1610bbbc1dded6d65322a7f0fc4ec3c8d94281b5adf7245f47f9449f70",
-      "width": 2560,
-      "height": 1600
+      "sha256": "89696d3af0fd7b3a6d153e2cc0a1be584e8b7a6894e57b22ac8a0476b6479ab9",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "07-settings-general.png",
       "screen": "Settings",
       "state": "General pane",
-      "sha256": "ffde6dc9ba1ff7df8c2f104aba985764624972d703b032044fcb353f68ab3531",
-      "width": 2560,
-      "height": 1600
+      "sha256": "1a583d09c98adb4526386d1c0635b5de9d6e3fcbeb883f4afbbe4c3f8d80706a",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "08-terminal-sidebar-closed.png",
       "screen": "Terminal",
       "state": "\"ip \" typed at the mock prompt: 4 command row(s) (addr, route, link, neigh) with ghost text \"addr\"; side panel closed",
-      "sha256": "2895448c9a4391b1071b88471ecb70f50fc56e9ccf3b92b67bbc200a28916681",
-      "width": 2560,
-      "height": 1600
+      "sha256": "c282a7eaaf996f951daed8415d2359f7a82e3e4152be768c5555de238b1ba80b",
+      "width": 1920,
+      "height": 1200
     },
     {
       "file": "09-terminal-sidebar-open.png",
       "screen": "Terminal",
       "state": "same command line with the side panel open showing the ip command detail",
-      "sha256": "40a8e59c2971914b756e33569f1f51f987491df1161e6a3f88bf7ecfbcd72394",
-      "width": 2560,
-      "height": 1600
+      "sha256": "81db47462fc185f98b81bd5f0c01bfc1741d9dae29fc0c91012e6a90b5801fa0",
+      "width": 1920,
+      "height": 1200
     }
   ],
   "terminalSuggestion": {

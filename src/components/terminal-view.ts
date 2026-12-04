@@ -508,6 +508,14 @@ export class TerminalView {
         return false;
       }
 
+      // The nav toggle is global (default Ctrl+Shift+N) and runs from the
+      // app's window listener. Swallow the byte here too: otherwise xterm
+      // encodes it as a control byte and the remote shell receives it as
+      // Ctrl+N while the nav also collapses.
+      if (e.type === "keydown" && matches(e, "global") === "toggle-nav") {
+        return false;
+      }
+
       return true; // let all other keys through
     });
 

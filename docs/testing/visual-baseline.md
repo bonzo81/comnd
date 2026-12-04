@@ -29,14 +29,16 @@ Committed set: `test/smoke/visual-baseline/windows/`.
 `manifest.json` sits beside them and records the geometry the set was captured
 at, plus each shot's screen, state, SHA-256 and pixel size.
 
-The committed set was last captured on 2026-11-27 on Windows 11 (WebView2
-158.0.4370.33, DPR 2, 1280×800). Only the two terminal shots were replaced:
-issue #231 removed the terminal toolbar and device status bar, so
-`08-terminal-sidebar-closed` and `09-terminal-sidebar-open` show the session
-tab bar as the only chrome. The other seven files were verified byte-identical
-before the commit and were left untouched. The 2026-11-26 set that preceded it
-was captured after the button-system pass that changed button typeface, labels
-and fills. The earlier 2026-11-03 set was captured on WebView2 156.0.4314.58,
+The committed set was last captured on 2026-12-04 on Windows 11 (WebView2
+158.0.4370.45, DPR 1.5, 1280×800) for issue #287: the nav runs from the window
+top to the status bar with Settings at its foot, the title bar is confined to
+the content column, and the status bar spans the app width. This is the first
+set captured at DPR 1.5; the 2026-11-27 set was DPR 2. That set had replaced
+only the two terminal shots: issue #231 removed the terminal toolbar and device
+status bar, so `08-terminal-sidebar-closed` and `09-terminal-sidebar-open` show
+the session tab bar as the only chrome. The 2026-11-26 set that preceded it was
+captured after the button-system pass that changed button typeface, labels and
+fills. The earlier 2026-11-03 set was captured on WebView2 156.0.4314.58,
 where five consecutive captures hashed identically.
 
 **Reproducibility on WebView2 158.** Across the 2026-11-27 captures,
@@ -47,9 +49,13 @@ text regions in `04-knowledge-base`, `05-dialog-confirm-delete` and
 `07-settings-general` varied by 0.004%–0.127% of their frames with a maximum
 channel delta of 11–142 over a glyph-sized box — sub-pixel text
 rasterisation inside the engine, not a layout difference; those images were
-deliberately not replaced. So `--check` can report `DIFFERS` on those three
-while the UI is correct; compare the difference rather than assuming a
-regression. A real one moves thousands of pixels over a large area — the
+deliberately not replaced. The 2026-12-04 re-capture found the same class of
+variance: `09-terminal-sidebar-open` differed between successive boots by two
+green glyph pixels (maximum channel delta 11, 0.00009% of the frame), and a
+`--disable-gpu` experiment moved the `08-terminal-sidebar-closed` variance to
+24 pixels at the suggestion drop-down edges. So `--check` can report `DIFFERS`
+on these images while the UI is correct; compare the difference rather than
+assuming a regression. A real one moves thousands of pixels over a large area — the
 button-system re-capture moved 0.2%–3.1% of each frame, and the terminal
 chrome change moved 11.9%–15.8%.
 
@@ -86,9 +92,10 @@ The manifest is the source of truth; this section explains it.
 - **Viewport 1280×800 CSS px**, set through WebDriver once the window is up.
 - **Device pixel ratio is recorded, not forced.** WebView2 ignores
   `--force-device-scale-factor`, so a capture inherits the host's display scale.
-  The committed Windows set was captured at **DPR 2**, which is why the PNGs are
-  2560×1600. A machine at a different scale produces the same layout at a
-  different pixel count; `--check` reports that as an `ENVIRONMENT MISMATCH` and
+  The committed Windows set was captured at **DPR 1.5**, which is why the PNGs
+  are 1920×1200. The 2026-11-27 set was DPR 2 (2560×1600). A machine at a
+  different scale produces the same layout at a different pixel count;
+  `--check` reports that as an `ENVIRONMENT MISMATCH` and
   does not compare, because no file could match. That is a display setting, not
   a regression — see [Re-capturing](#re-capturing).
 - **Dark app theme, dark terminal theme, Reading Comfort off, terminal font

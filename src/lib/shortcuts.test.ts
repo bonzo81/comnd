@@ -505,7 +505,7 @@ describe("initShortcuts", () => {
 
 describe("SHORTCUT_DEFS", () => {
   it("defaults match the spec table and are unique per id", () => {
-    expect(SHORTCUT_DEFS.length).toBe(14);
+    expect(SHORTCUT_DEFS.length).toBe(15);
     const ids = new Set(SHORTCUT_DEFS.map((d) => d.id));
     expect(ids.size).toBe(SHORTCUT_DEFS.length);
     for (const def of SHORTCUT_DEFS) {
@@ -517,6 +517,14 @@ describe("SHORTCUT_DEFS", () => {
   it("new-connection and disconnect resolve to their spec-table defaults", () => {
     expect(resolvedCombo("new-connection")).toBe("Mod+N");
     expect(resolvedCombo("disconnect")).toBe("Mod+Shift+Q");
+  });
+
+  it("toggle-nav resolves to Mod+Shift+N and is global", () => {
+    const def = SHORTCUT_DEFS.find((d) => d.id === "toggle-nav");
+    expect(def).toBeDefined();
+    expect(def!.scope).toBe("global");
+    expect(resolvedCombo("toggle-nav")).toBe("Mod+Shift+N");
+    expect(reservedComboReason("Mod+Shift+N")).toBeNull();
   });
 
   it("the side panel toggle is terminal-scoped and never Ctrl+W", () => {

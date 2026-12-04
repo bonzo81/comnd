@@ -17,6 +17,7 @@ There is **no registry**. Every combo is an inline `if` chain at its usage site,
 | Combo | Action | Notes |
 |---|---|---|
 | `Ctrl+Shift+K` | Toggle Knowledge Base view | |
+| `Ctrl+Shift+N` | Toggle the navigation panel | |
 | `Ctrl+,` | Open Settings view | |
 | `Ctrl+W` | Pass-through guard | `preventDefault()` only in terminal view so the app window doesn't close; key still reaches remote |
 | `Ctrl+Shift+W` | Close active session tab (confirm modal) | |
@@ -74,6 +75,7 @@ These are interaction semantics, not shortcuts. Remapping them would break the s
 | `Ctrl+N` | `⌘N` | New connection | global |
 | `Ctrl+,` | `⌘,` | Open settings | global |
 | `Ctrl+Shift+K` | `⌘⇧K` | Toggle KB view | global |
+| `Ctrl+Shift+N` | `⌘⇧N` | Toggle navigation panel | global |
 | `Ctrl+Shift+W` | `⌘⇧W` | Close session tab | global |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | `⌘=` / `⌘-` / `⌘0` | Font zoom in / out / reset | global |
 | `Ctrl+Space` | `Ctrl+Space` | Toggle suggestion dropdown | terminal |

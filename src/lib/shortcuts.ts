@@ -32,6 +32,7 @@ export type ShortcutAction =
   | "focus-search" // bare key
   | "shortcuts-modal" // bare key
   | "new-connection"
+  | "toggle-nav"
   | "disconnect";
 
 export type ShortcutScope = "global" | "terminal";
@@ -73,6 +74,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "focus-search", label: "Focus global search", defaultKey: "/", scope: "global", section: "navigation", bareKeyOnly: true },
   // View
   { id: "toggle-kb", label: "Toggle Knowledge Base", defaultKey: "Mod+Shift+K", scope: "global", section: "view" },
+  { id: "toggle-nav", label: "Toggle navigation panel", defaultKey: "Mod+Shift+N", scope: "global", section: "view" },
   { id: "toggle-side-panel", label: "Open / undock / dock side panel", defaultKey: "Mod+Shift+B", scope: "terminal", section: "view" },
   { id: "shortcuts-modal", label: "Toggle shortcuts help", defaultKey: "?", scope: "global", section: "view", bareKeyOnly: true },
   { id: "font-zoom-in", label: "Zoom terminal font in", defaultKey: "Mod+=", scope: "global", section: "view" },
