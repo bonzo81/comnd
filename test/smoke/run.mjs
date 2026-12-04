@@ -1489,7 +1489,7 @@ async function assertNetboxDeviceTab(browser) {
 }
 
 async function openSettings(browser) {
-  await actOn(browser, "#title-bar-settings");
+  await actOn(browser, "#nav-settings");
   // Poll: `$(".settings-nav-item")` matches several rows, so strict mode fails.
   await browser.waitUntil(
     async () => browser.execute(() => !!document.querySelector(".settings-nav-item")),
@@ -1960,6 +1960,227 @@ async function appCloseScenario(browser) {
   }
 }
 
+/**
+ * Issue #287 — the full-height nav shell, approved user layout.
+ *
+ * The nav starts at the window top and stops above the full-width status bar;
+ * the title bar and content column start at the nav's right edge; Connections
+ * aligns with the content top; Settings lives in the nav footer while the live
+ * sessions control stays in the status bar. Collapse works by mouse and
+ * keyboard, keeps the toggle in the top-left slot, persists its state, and the
+ * dropup stays unclipped while the nav is hidden.
+ */
+async function shellLayoutScenario(browser, dataDir) {
+  await installSmokeHelpers(browser);
+  await createAndConnect(browser, dataDir);
+  await waitForConnection(browser);
+  // createAndConnect refreshes the page, which discards the helper's
+  // transition-disabling style; re-install it before measuring the collapse.
+  await installSmokeHelpers(browser);
+
+  const near = (a, b, tolerance = 1) => Math.abs(a - b) <= tolerance;
+
+  const expanded = await browser.execute(() => {
+    const box = (sel) => {
+      const element = document.querySelector(sel);
+      if (!element) return null;
+      const b = element.getBoundingClientRect();
+      return {
+        x: b.x, y: b.y, width: b.width, height: b.height,
+        right: b.right, bottom: b.bottom,
+      };
+    };
+    return {
+      nav: box(".app-nav-shell"),
+      toggle: box("#nav-collapse-btn"),
+      title: box(".title-bar"),
+      content: box(".app-content"),
+      status: box(".statusbar"),
+      sessions: box(".sb-sessions"),
+      settings: box("#nav-settings"),
+      connections: box('.nav-section[data-section="connections"] .nav-section-header'),
+      viewport: { width: innerWidth, height: innerHeight },
+      navOverflowX: getComputedStyle(document.querySelector(".app-nav")).overflowX,
+    };
+  });
+
+  assert(expanded.nav, "Shell: the nav shell did not render");
+  assert(expanded.status, "Shell: the status bar did not render");
+  assert(near(expanded.nav.y, 0),
+    `Shell: the nav must start at the window top (y=${expanded.nav.y})`);
+  assert(expanded.nav.bottom <= expanded.status.y - 1,
+    `Shell: the nav must stop above the status bar `
+    + `(nav bottom ${expanded.nav.bottom}, status top ${expanded.status.y})`);
+  assert(expanded.title.x >= expanded.nav.right - 1,
+    `Shell: the title bar crosses the nav (title left ${expanded.title.x}, nav right ${expanded.nav.right})`);
+  assert(expanded.content.x >= expanded.nav.right - 1,
+    `Shell: the content column crosses the nav (content left ${expanded.content.x}, nav right ${expanded.nav.right})`);
+  assert(expanded.status.x <= expanded.nav.x + 1
+    && expanded.status.right >= expanded.viewport.width - 9,
+  `Shell: the status bar must span the app width `
+    + `(${expanded.status.x}..${expanded.status.right} in ${expanded.viewport.width})`);
+  assert(near(expanded.connections.y, expanded.content.y),
+    `Shell: the Connections row must align with the content top `
+    + `(${expanded.connections.y} vs ${expanded.content.y})`);
+  assert(expanded.settings && expanded.settings.bottom <= expanded.nav.bottom + 1,
+    "Shell: Settings must sit inside the nav footer");
+  assert(expanded.settings.x >= expanded.nav.x && expanded.settings.x < expanded.nav.x + 40,
+    `Shell: Settings must be left-aligned at the nav foot (x=${expanded.settings.x})`);
+  assert(expanded.sessions && expanded.sessions.x >= expanded.status.x,
+    "Shell: the live-sessions control must stay in the status bar");
+  assert.equal(expanded.navOverflowX, "auto",
+    "Shell: .app-nav must keep its scroll box (ADR 024)");
+  assert(expanded.toggle.y < 44,
+    `Shell: the toggle must stay in the top-left band (y=${expanded.toggle.y})`);
+
+  // Mouse: collapse from the nav toggle, reveal from the floating control.
+  await actOn(browser, "#nav-collapse-btn");
+  await waitFor(browser, () => document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: clicking the nav toggle did not collapse the panel");
+  await actOn(browser, "#nav-reveal-btn");
+  await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: clicking the reveal control did not expand the panel");
+
+  // Keyboard: Enter on the toggle collapses and the reveal control takes focus.
+  await browser.execute(() => document.querySelector("#nav-collapse-btn")?.focus());
+  await browser.keys(["\uE007"]);
+  await waitFor(browser, () => document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: Enter on the nav toggle did not collapse the panel");
+  const collapsed = await browser.execute(() => {
+    const box = (sel) => {
+      const element = document.querySelector(sel);
+      if (!element) return null;
+      const b = element.getBoundingClientRect();
+      return {
+        x: b.x, y: b.y, width: b.width, height: b.height,
+        right: b.right, bottom: b.bottom,
+      };
+    };
+    const shell = document.querySelector(".app-nav-shell");
+    return {
+      nav: box(".app-nav-shell"),
+      reveal: box("#nav-reveal-btn"),
+      title: box(".title-bar"),
+      status: box(".statusbar"),
+      sessions: box(".sb-sessions"),
+      activeId: document.activeElement?.id ?? "",
+      shellInert: shell.inert,
+      shellHidden: shell.getAttribute("aria-hidden"),
+      toggleExpanded: document.querySelector("#nav-collapse-btn")?.getAttribute("aria-expanded"),
+    };
+  });
+  assert(collapsed.nav.width < 1,
+    `Shell: the collapsed nav must be hidden (width ${collapsed.nav.width})`);
+  assert.equal(collapsed.shellInert, true, "Shell: the collapsed nav must be inert");
+  assert.equal(collapsed.shellHidden, "true", "Shell: the collapsed nav must be aria-hidden");
+  assert.equal(collapsed.toggleExpanded, "false",
+    "Shell: the collapse control must report aria-expanded=false");
+  assert.equal(collapsed.activeId, "nav-reveal-btn",
+    `Shell: focus must move to the reveal control (${collapsed.activeId})`);
+  assert(near(collapsed.reveal.x, expanded.toggle.x) && near(collapsed.reveal.y, expanded.toggle.y),
+    `Shell: the reveal control must keep the toggle's top-left slot `
+    + `(${collapsed.reveal.x},${collapsed.reveal.y} vs ${expanded.toggle.x},${expanded.toggle.y})`);
+  assert(collapsed.title.x <= expanded.nav.x + 1,
+    `Shell: the content column must expand into the nav's space (title left ${collapsed.title.x})`);
+  assert(near(collapsed.status.x, expanded.status.x)
+    && near(collapsed.status.right, expanded.status.right),
+  "Shell: the status bar must not move when the nav collapses");
+  assert(near(collapsed.sessions.x, expanded.sessions.x),
+    "Shell: the live-sessions control must not move when the nav collapses");
+
+  // Dropup: appended to the document body, fixed, above the status bar and
+  // hit-testable at its centre — the nav shell/footer cannot clip it.
+  await actOn(browser, ".sb-sessions");
+  await waitForSelector(browser, "#session-menu", "Shell: the live-session dropup did not open");
+  const menu = await browser.execute(() => {
+    const element = document.querySelector("#session-menu");
+    const b = element.getBoundingClientRect();
+    const status = document.querySelector(".statusbar").getBoundingClientRect();
+    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return {
+      parentIsBody: element.parentElement === document.body,
+      position: getComputedStyle(element).position,
+      left: b.left, top: b.top, right: b.right, bottom: b.bottom,
+      viewportWidth: innerWidth, viewportHeight: innerHeight,
+      statusTop: status.top,
+      hitInside: !!hit && (hit === element || element.contains(hit)),
+    };
+  });
+  assert(menu.parentIsBody && menu.position === "fixed",
+    "Shell: the dropup must stay fixed on the document body");
+  assert(menu.left >= 0 && menu.right <= menu.viewportWidth
+    && menu.top >= 0 && menu.bottom <= menu.viewportHeight,
+  `Shell: the dropup is outside the viewport (${JSON.stringify(menu)})`);
+  assert(menu.bottom <= menu.statusTop,
+    `Shell: the dropup must sit above the status bar (bottom ${menu.bottom}, status top ${menu.statusTop})`);
+  assert(menu.hitInside, "Shell: the dropup is covered or clipped at its centre");
+  // actOn clicks programmatically and does not focus the button. Put focus on
+  // the anchor first, as a real mouse click does, so the menu owns Escape.
+  await browser.execute(() => document.querySelector(".sb-sessions")?.focus());
+  await browser.keys(["\uE00C"]);
+  await waitFor(browser, () => !document.querySelector("#session-menu"),
+    "Shell: Escape did not close the live-session dropup");
+
+  // Expand from the reveal control; focus returns to the nav toggle.
+  await browser.execute(() => document.querySelector("#nav-reveal-btn")?.focus());
+  await browser.keys(["\uE007"]);
+  await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: Enter on the reveal control did not expand the panel");
+  const reexpanded = await browser.execute(() => ({
+    activeId: document.activeElement?.id ?? "",
+    navWidth: document.querySelector(".app-nav-shell").getBoundingClientRect().width,
+    shellInert: document.querySelector(".app-nav-shell").inert,
+    toggleExpanded: document.querySelector("#nav-collapse-btn")?.getAttribute("aria-expanded"),
+  }));
+  assert(reexpanded.navWidth > 200,
+    `Shell: the expanded nav must restore its width (${reexpanded.navWidth})`);
+  assert.equal(reexpanded.shellInert, false, "Shell: the expanded nav must not be inert");
+  assert.equal(reexpanded.toggleExpanded, "true",
+    "Shell: the collapse control must report aria-expanded=true");
+  assert.equal(reexpanded.activeId, "nav-collapse-btn",
+    `Shell: focus must return to the in-nav toggle (${reexpanded.activeId})`);
+
+  // Shortcut: Ctrl+Shift+N toggles without stealing focus from the status bar.
+  await browser.execute(() => document.querySelector(".sb-sessions")?.focus());
+  await browser.keys(["\uE009", "\uE008", "n", "\uE000"]);
+  await waitFor(browser, () => document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: Ctrl+Shift+N did not collapse the nav");
+  const shortcutFocused = await browser.execute(() => ({
+    className: document.activeElement?.className ?? "",
+    hidden: document.querySelector(".app-nav-shell").getAttribute("aria-hidden"),
+  }));
+  assert(shortcutFocused.className.includes("sb-sessions"),
+    `Shell: the shortcut must not move focus out of the status bar (${shortcutFocused.className})`);
+  assert.equal(shortcutFocused.hidden, "true",
+    "Shell: the shortcut must leave the nav collapsed");
+
+  // Settings still opens while the nav is hidden (keyboard path).
+  await browser.keys(["\uE009", ",", "\uE000"]);
+  await waitForSelector(browser, ".settings-nav-item",
+    "Shell: Ctrl+, did not open Settings while the nav was collapsed");
+  const settingsWhileHidden = await browser.execute(() => ({
+    collapsed: document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    view: document.querySelector(".sb-view")?.textContent ?? "",
+  }));
+  assert.equal(settingsWhileHidden.collapsed, true,
+    "Shell: opening Settings must not force the nav open");
+  assert.equal(settingsWhileHidden.view, "Settings",
+    `Shell: the status bar must report the Settings view (${settingsWhileHidden.view})`);
+
+  // The Settings button itself works, and expanding restores the panel.
+  await browser.keys(["\uE009", "\uE008", "n", "\uE000"]);
+  await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
+    "Shell: Ctrl+Shift+N did not expand the nav again");
+  await actOn(browser, "#nav-settings");
+  await waitForSelector(browser, ".settings-nav-item",
+    "Shell: the nav footer Settings button did not open Settings");
+  assert(await browser.execute(() => {
+    const button = document.querySelector("#nav-settings");
+    return !!button && button.getBoundingClientRect().bottom
+      <= document.querySelector(".app-nav-shell").getBoundingClientRect().bottom + 1;
+  }), "Shell: Settings must remain in the nav footer after reopening");
+}
+
 async function main() {
   if (runUnderXvfb(import.meta.url)) return;
 
@@ -1976,6 +2197,10 @@ async function main() {
     {
       name: "launch-and-connect",
       run: launchAndConnect,
+    },
+    {
+      name: "shell-layout",
+      run: shellLayoutScenario,
     },
     {
       name: "command-round-trip",
@@ -3024,7 +3249,7 @@ async function main() {
 
         // Settings: reached by activating the focused title-bar button with
         // Enter, which is the keyboard path a user takes.
-        await browser.execute(() => document.querySelector("#title-bar-settings")?.focus());
+        await browser.execute(() => document.querySelector("#nav-settings")?.focus());
         await browser.keys("\uE007");
         await browser.waitUntil(
           async () => browser.execute(() => !!document.querySelector(".settings-nav-item")),
@@ -4401,13 +4626,14 @@ async function main() {
           );
           return browser.execute(() => {
             const root = getComputedStyle(document.documentElement);
-            // .app-nav carries the nav chrome background; .nav-panel is a
-            // transparent flex column inside it and would always read empty.
+            // .app-nav-shell carries the nav chrome background now; the
+            // .app-nav scroll box inside it is transparent.
+            const shell = document.querySelector(".app-nav-shell");
             const nav = document.querySelector(".app-nav");
             return {
               theme: document.documentElement.dataset.theme,
               bg: root.getPropertyValue("--color-surface-primary").trim(),
-              navBackground: nav ? getComputedStyle(nav).backgroundColor : "",
+              navBackground: shell ? getComputedStyle(shell).backgroundColor : "",
               scrollbarThumb: root.getPropertyValue("--color-scrollbar-thumb").trim(),
               scrollbarColor: nav ? getComputedStyle(nav).scrollbarColor : "",
               // Decided by the engine, not by the values under test.

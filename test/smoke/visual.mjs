@@ -57,7 +57,11 @@ const PREFS = {
   "comnd-output-highlight": "0",
   "comnd-search-include-tags": "1",
 };
-const CLEARED_PREFS = ["comnd-reading-comfort", "comnd.nav.expandedGroups"];
+const CLEARED_PREFS = [
+  "comnd-reading-comfort",
+  "comnd.nav.expandedGroups",
+  "comnd.nav.collapsed",
+];
 
 // Substrings that must never reach a committed screenshot. Checked against the
 // rendered text of every capture before it is written.
@@ -365,7 +369,7 @@ async function captureAll(browser, outDir) {
     state: "three seeded commands across three platforms, one with a {{variable}}",
   });
 
-  await actOn(browser, "#title-bar-settings");
+  await actOn(browser, "#nav-settings");
   await waitForSelector(browser, ".settings-nav-item", "the settings screen did not open");
   await actOn(browser, '.settings-nav-item[data-item-id="general"]');
   await pause(300);
@@ -386,7 +390,9 @@ async function captureAll(browser, outDir) {
   await waitForTerminal(browser, "user@host:~$", "the mock prompt did not appear");
 
   // Both switches are independent, so each needs its own pass through the
-  // menu; closing it after an activation means reopening for the next row.
+  // menu. A row applies its change in place and the menu stays open by design,
+  // so close it before the next trigger click (a second click on the trigger
+  // would toggle it closed) and before typing into the terminal.
   for (const control of ["suggestions", "ghost-text"]) {
     await actOn(browser, ".tv-menu-btn");
     await waitForSelector(
@@ -401,7 +407,8 @@ async function captureAll(browser, outDir) {
     );
     if (checked !== "true") {
       await actOn(browser, `#tv-control-menu .ctx-item[data-control="${control}"]`);
-    } else {
+    }
+    if (await browser.execute(() => !!document.querySelector("#tv-control-menu"))) {
       await browser.keys("\uE00C");
     }
   }

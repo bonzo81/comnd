@@ -45,6 +45,7 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | `Ctrl+N` | New connection |
 | `Ctrl+,` | Open settings |
 | `Ctrl+Shift+K` | Toggle Knowledge Base view |
+| `Ctrl+Shift+N` | Toggle the navigation panel (expand/hide) |
 | `Ctrl+Shift+Q` | Disconnect active session (with confirm) |
 | `/` | Focus global search (when not typing in an input) |
 | `?` | Toggle shortcuts help modal (when not typing in an input) |
