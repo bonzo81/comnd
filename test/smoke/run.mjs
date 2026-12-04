@@ -1972,7 +1972,7 @@ async function appCloseScenario(browser) {
  */
 async function shellLayoutScenario(browser, dataDir) {
   await installSmokeHelpers(browser);
-  const host = await createAndConnect(browser, dataDir);
+  await createAndConnect(browser, dataDir);
   await waitForConnection(browser);
   // createAndConnect refreshes the page, which discards the helper's
   // transition-disabling style; re-install it before measuring the collapse.
@@ -2167,16 +2167,26 @@ async function shellLayoutScenario(browser, dataDir) {
   assert.equal(settingsWhileHidden.view, "Settings",
     `Shell: the status bar must report the Settings view (${settingsWhileHidden.view})`);
 
-  // Expanding restores the panel, and the footer button works on its own:
-  // leave Settings first, or the wait below would accept the pane Ctrl+, left
-  // on screen and a dead button would pass.
   await browser.keys(["\uE009", "\uE008", "n", "\uE000"]);
   await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
     "Shell: Ctrl+Shift+N did not expand the nav again");
 
+  // Return to the live session so the terminal view, and its xterm textarea,
+  // are really on screen: a hidden textarea cannot take focus, and then the
+  // keystroke would never reach the terminal handler this assertion covers.
+  await actOn(browser, ".sb-sessions");
+  await waitForSelector(browser, "#session-menu", "Shell: the live-session list did not open");
+  await actOn(browser, "#session-menu .session-menu-item");
+  await waitFor(browser, () => document.querySelector(".sb-view")?.textContent === "Terminal",
+    "Shell: selecting the live session did not return to the terminal");
+
   // With the terminal focused the chord must collapse the nav and must not
   // reach the remote: xterm would otherwise encode Ctrl+Shift+N as Ctrl+N and
   // send 0x0e to the shell while the nav also toggled.
+  await browser.execute(() => document.querySelector(".xterm-helper-textarea")?.focus());
+  assert(await browser.execute(() =>
+    document.activeElement?.classList.contains("xterm-helper-textarea") === true),
+  "Shell: the terminal textarea did not take focus before the shortcut");
   const bytesBefore = (await invoke(browser, "test_smoke_received")).length;
   await sendKeys(browser, ["\uE009", "\uE008", "n", "\uE000"]);
   await waitFor(browser, () => document.querySelector("#app")?.classList.contains("nav-collapsed"),
@@ -2189,11 +2199,9 @@ async function shellLayoutScenario(browser, dataDir) {
   await waitFor(browser, () => !document.querySelector("#app")?.classList.contains("nav-collapsed"),
     "Shell: the terminal-focus chord did not expand the nav again");
 
-  await actOn(browser, `.nav-host-row[data-host-id="${host.id}"] > .nav-item`);
-  // Views are persistent wrappers hidden with display:none, so the Settings
-  // rows never leave the DOM; the status bar's view label is the live signal.
-  await waitFor(browser, () => document.querySelector(".sb-view")?.textContent === "Connections",
-    "Shell: selecting a host did not leave Settings");
+  // The footer button works from the terminal view, where no Settings pane is
+  // already on screen. Views are persistent wrappers hidden with display:none,
+  // so the status-bar view label is the live signal, not the rows' presence.
   await actOn(browser, "#nav-settings");
   await waitFor(browser, () => document.querySelector(".sb-view")?.textContent === "Settings",
     "Shell: the nav footer Settings button did not open Settings");
