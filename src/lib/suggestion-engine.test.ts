@@ -509,6 +509,159 @@ describe("matchTokens — flags-anywhere with a required var after the flags (#2
   });
 });
 
+describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () => {
+  const ping: Command = mkCmd({
+    name: "ping",
+    syntax: "ping [-c <count>] [-i <interval>] <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "ping" },
+      { choice: ["-c", "-i", "-s", "-W", "-w", "-n"], optional: true, repeatable: true },
+      { var: "count", type: "numeric", min: 1, optional: true },
+      { var: "interval", type: "numeric", min: 0, optional: true },
+      { var: "size", type: "numeric", min: 0, max: 65500, optional: true },
+      { var: "timeout", type: "numeric", min: 0, optional: true },
+      { var: "deadline", type: "numeric", min: 0, optional: true },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const scp: Command = mkCmd({
+    name: "scp",
+    syntax: "scp [-r] [-P <port>] [-i <key>] <source> <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "scp" },
+      { choice: ["-r", "-p", "-C", "-q", "-O", "-3"], optional: true, repeatable: true },
+      { lit: "-P", optional: true },
+      { var: "port", type: "numeric", min: 1, max: 65535, optional: true },
+      { lit: "-i", optional: true },
+      { var: "keyfile", type: "free", optional: true },
+      { var: "source", type: "free" },
+      { var: "destination", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const ssh: Command = mkCmd({
+    name: "ssh",
+    syntax: "ssh [-v] [-p <port>] [-i <key>] <destination>",
+    mode: "shell",
+    tokens: [
+      { lit: "ssh" },
+      { choice: ["-v", "-C", "-N", "-f", "-A", "-t"], optional: true, repeatable: true },
+      { lit: "-p", optional: true },
+      { var: "port", type: "numeric", min: 1, max: 65535, optional: true },
+      { lit: "-i", optional: true },
+      { var: "keyfile", type: "free", optional: true },
+      { lit: "-L", optional: true },
+      { var: "local-forward", type: "free", optional: true },
+      { lit: "-J", optional: true },
+      { var: "jumphost", type: "free", optional: true },
+      { var: "destination", type: "free" },
+      { var: "command", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const wget: Command = mkCmd({
+    name: "wget",
+    syntax: "wget [-q] [-c] [-O <file>] <url>",
+    mode: "shell",
+    tokens: [
+      { lit: "wget" },
+      { choice: ["-q", "-c", "-b", "-N", "-nv"], optional: true, repeatable: true },
+      { lit: "-O", optional: true },
+      { var: "output-file", type: "free", optional: true },
+      { lit: "-t", optional: true },
+      { var: "tries", type: "numeric", min: 0, optional: true },
+      { var: "url", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const xargs: Command = mkCmd({
+    name: "xargs",
+    syntax: "xargs [-0] [-n <args>] <command>",
+    mode: "shell",
+    tokens: [
+      { lit: "xargs" },
+      { choice: ["-0", "-r", "-t"], optional: true, repeatable: true },
+      { lit: "-n", optional: true },
+      { var: "max-args", type: "numeric", min: 1, optional: true },
+      { lit: "-I", optional: true },
+      { var: "replace-str", type: "free", optional: true },
+      { var: "command", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const mkdir: Command = mkCmd({
+    name: "mkdir",
+    syntax: "mkdir [-p] [-m <mode>] <directory>",
+    mode: "shell",
+    tokens: [
+      { lit: "mkdir" },
+      { choice: ["-p", "-v"], optional: true, repeatable: true },
+      { lit: "-m", optional: true },
+      { var: "mode", type: "free", optional: true },
+      { var: "directory", type: "free" },
+    ],
+    order: "flags-anywhere",
+  });
+
+  it("ping keeps numeric flag values with the flags before the destination", () => {
+    const one = matchTokens("ping -c 5 10.0.0.1", ping);
+    expect(one).not.toBeNull();
+    expect(one!.currentTokenIndex).toBe(7); // destination
+    expect(one!.consumedTokens).toContain(2); // count, not destination
+
+    const two = matchTokens("ping -c 5 -i 1 10.0.0.1", ping);
+    expect(two).not.toBeNull();
+    expect(two!.currentTokenIndex).toBe(7);
+    expect(two!.consumedTokens.filter((i) => i === 1)).toHaveLength(2); // two flags
+    expect(two!.consumedTokens).toEqual(expect.arrayContaining([2, 3])); // count + interval
+  });
+
+  it("ping accepts a flag after the destination", () => {
+    const m = matchTokens("ping 10.0.0.1 -c 5", ping);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(2); // count value
+  });
+
+  it("scp matches the case-sensitive -P flag and its port", () => {
+    const m = matchTokens("scp -r -P 22 a b", scp);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(7); // destination
+    expect(m!.consumedTokens).toEqual(expect.arrayContaining([1, 2, 3, 6]));
+  });
+
+  it("ssh consumes paired flag values before the destination", () => {
+    const m = matchTokens("ssh -v -p 2222 -i key host", ssh);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(10); // destination
+  });
+
+  it("wget consumes an option/value pair after repeatable flags", () => {
+    const m = matchTokens("wget -q -c -O out url", wget);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(6); // url
+  });
+
+  it("xargs consumes a numeric pair value before the required command", () => {
+    const m = matchTokens("xargs -0 -n 1 cmd", xargs);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(6); // command
+  });
+
+  it("mkdir consumes a mode pair before the required directory", () => {
+    const m = matchTokens("mkdir -p -m 755 dir", mkdir);
+    expect(m).not.toBeNull();
+    expect(m!.currentTokenIndex).toBe(4); // directory
+  });
+});
+
 describe("matchTokens — negation", () => {
   it("strips the negation prefix when the command is negatable", () => {
     const m = matchTokens("no shutdown", shutdown, "no ");

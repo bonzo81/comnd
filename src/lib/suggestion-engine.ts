@@ -699,6 +699,13 @@ function unitAvailable(unit: FloatingUnit, used: Set<number>, u: number): boolea
   return !used.has(u);
 }
 
+/** A completed word equal (case-sensitively) to a flag's option or lit. */
+function flagMatchesExactly(word: string, tok: CommandToken): boolean {
+  if (isChoice(tok)) return tok.choice.some((c) => c === word);
+  if (isLit(tok)) return splitLit(tok.lit).some((w) => w === word);
+  return false;
+}
+
 /** First available keyword unit (choice, lit, pair, pipe) matching a word. */
 function findKeywordUnit(
   word: string,
@@ -706,6 +713,19 @@ function findKeywordUnit(
   used: Set<number>,
   tokens: CommandToken[],
 ): number {
+  // Exact case first: CLI flags are case-sensitive, so `scp -P 22` must match
+  // the `-P` lit rather than the case-insensitive `-p` choice.
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (!unitAvailable(unit, used, u)) continue;
+    if (unit.kind === 'choice' || unit.kind === 'lit') {
+      if (flagMatchesExactly(word, tokens[unit.idx])) return u;
+    } else if (unit.kind === 'pair') {
+      if (flagMatchesExactly(word, tokens[unit.litIdx])) return u;
+    } else if (unit.kind === 'pipe' && word === '|') {
+      return u;
+    }
+  }
   for (let u = 0; u < units.length; u++) {
     const unit = units[u];
     if (!unitAvailable(unit, used, u)) continue;
@@ -731,6 +751,30 @@ function findVarUnit(
     const unit = units[u];
     if (unit.kind !== 'var' || used.has(u)) continue;
     if (completedWordMatchesToken(word, tokens[unit.idx], false)) return u;
+  }
+  return -1;
+}
+
+/**
+ * First available optional numeric `var` matching a numeric word. The KB
+ * models some flag values as standalone numeric vars (`ping -c 5`), so this
+ * runs before a required free var takes the word as its value. Only units
+ * declared before the pending required token qualify, so a required positional
+ * that precedes the numeric slot keeps its own value.
+ */
+function findNumericVarUnitBefore(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+  beforeIdx: number,
+): number {
+  if (!isNumeric(word)) return -1;
+  for (let u = 0; u < units.length; u++) {
+    const unit = units[u];
+    if (unit.kind !== 'var' || used.has(u) || unit.idx >= beforeIdx) continue;
+    const tok = tokens[unit.idx];
+    if (isVar(tok) && tok.type === 'numeric') return u;
   }
   return -1;
 }
@@ -823,6 +867,25 @@ function matchFlagsAnywhere(
         uti++;
       }
       continue;
+    }
+
+    // 1b. A numeric flag value stays with its flag instead of being taken by
+    //     a required free var (`ping -c 5 10.0.0.1`).
+    if (reqIdx < required.length) {
+      const rt = required[reqIdx];
+      const tok = rt.tok;
+      if (isVar(tok) && tok.type !== 'numeric') {
+        const numeric = findNumericVarUnitBefore(word, units, used, tokens, rt.idx);
+        if (numeric >= 0) {
+          const unit = units[numeric];
+          if (unit.kind === 'var') {
+            consumed.push(unit.idx);
+            used.add(numeric);
+            uti++;
+            continue;
+          }
+        }
+      }
     }
 
     // 2. The next required positional, in declaration order.
