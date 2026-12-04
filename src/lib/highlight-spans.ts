@@ -2,26 +2,34 @@
  * Shared rule matcher for output highlighting.
  *
  * One implementation serves both paths:
- *   - the forward path (`OutputHighlighter`) splices ANSI codes around spans
- *   - the retro path (`RetroHighlighter`) paints spans with decorations
+ *   - the forward path (`OutputHighlighter` gate + `RetroHighlighter.decorateRows`)
+ *   - the retro path (`RetroHighlighter.apply`)
+ * Both paint spans with decorations, so turning the feature off can dispose them.
  *
  * The overlap rule is the original one: rules run in ascending priority, and
  * the first rule to claim a span wins.
  */
 
-import type { AnsiColor } from "./highlight-palette";
+import type { DecorationColor } from "./highlight-palette";
 import type { HighlightRule } from "./highlight-rules";
 
 export interface HighlightSpan {
   start: number;
   length: number;
-  color: AnsiColor;
+  color: DecorationColor;
 }
 
 interface CompiledRule {
   regex: RegExp;
-  color: AnsiColor;
+  color: DecorationColor;
   priority: number;
+}
+
+/** Bold has no decoration equivalent, so it never reaches the matcher. */
+type PaintableRule = Omit<HighlightRule, "color"> & { color: DecorationColor };
+
+function isPaintable(rule: HighlightRule): rule is PaintableRule {
+  return rule.color !== "bold";
 }
 
 // Rules arrays are module constants (HIGHLIGHT_RULES), so a WeakMap keeps the
@@ -34,6 +42,9 @@ function compile(rules: readonly HighlightRule[]): CompiledRule[] {
   if (cached) return cached;
 
   const compiled = rules
+    // Bold cannot be painted by a decoration, and a rule kept in the set would
+    // claim its span before the colour rules get a chance to match it.
+    .filter(isPaintable)
     .map((rule) => ({
       regex: new RegExp(
         rule.pattern.source,

@@ -1,12 +1,16 @@
 /**
- * Retroactive output highlighting — colours the recent scrollback when the
- * feature is switched on.
+ * Output-highlight decoration painter — colours matchable output with xterm
+ * decorations so the feature can be reversed by disposing them.
+ *
+ * Both paths use this module:
+ *   - the retro pass paints the recent scrollback on the off -> on transition
+ *   - the forward pass paints the rows an output chunk just wrote
  *
  * The buffer itself is read-only (IBufferLine exposes no setter), so nothing
- * here rewrites, clears or resets the terminal. Instead each rule match on the
- * recent window gets a marker plus a decoration whose foregroundColor the DOM
- * renderer applies as a cell colour override. Text, prompt, cursor, scroll
- * position and device colours are untouched.
+ * here rewrites, clears or resets the terminal. Each rule match gets a marker
+ * plus a decoration whose foregroundColor the DOM renderer applies as a cell
+ * colour override. Text, prompt, cursor, scroll position and device colours
+ * are untouched, and turning the feature off disposes every decoration.
  *
  * See docs/plans/014-plan-terminal-output-highlighting.md and
  * docs/adr/027-retroactive-output-highlighting.md.
@@ -21,6 +25,9 @@ import { matchLine } from "./highlight-spans";
 export const RETRO_WINDOW_MAX_LINES = 2_000;
 /** ~200 KB of text. Counted in characters; ASCII output is one byte per char. */
 export const RETRO_WINDOW_MAX_CHARS = 200 * 1024;
+
+/** Hard cap on live decorations across both paint paths. */
+export const MAX_LIVE_DECORATIONS = 4_000;
 
 // Handles are compacted lazily; a trim-heavy session should not grow the live
 // array without bound between passes.
@@ -65,6 +72,22 @@ interface DecorationRecord {
   x: number;
   width: number;
   expected: string;
+}
+
+interface DecorationEntry {
+  decoration: IDecoration;
+  record: DecorationRecord;
+}
+
+/**
+ * Number of rows a chunk's first line sits below the row the previous parsed
+ * write ended on. A chunk that opens with `\r\n` starts on the row above the
+ * cursor, which holds the echoed command or output already on screen.
+ */
+export function leadingLineBreaks(text: string): number {
+  const match = /^(?:\r?\n)+/.exec(text);
+  if (!match) return 0;
+  return match[0].split("\n").length - 1;
 }
 
 /**
@@ -186,15 +209,18 @@ function buildLogicalLines(
 }
 
 export class RetroHighlighter {
-  private decorations: IDecoration[] = [];
+  private decorations: DecorationEntry[] = [];
   private disposedCount = 0;
 
-  constructor(private readonly terminal: RetroTerminal) {}
+  constructor(
+    private readonly terminal: RetroTerminal,
+    private readonly maxDecorations = MAX_LIVE_DECORATIONS,
+  ) {}
 
   /**
    * Decorate the recent window. Returns the number of spans registered.
-   * Calling this again skips rows that already have a live decoration, so
-   * repeated off -> on does not stack duplicates.
+   * Repeated calls only add cells no live decoration already covers, so
+   * off -> on does not stack duplicates.
    */
   apply(rules: readonly HighlightRule[]): number {
     if (rules.length === 0) return 0;
@@ -202,33 +228,86 @@ export class RetroHighlighter {
     const buffer = this.terminal.buffer.active;
     if (buffer.type === "alternate") return 0;
 
-    this.compact();
-
     const cursorRow = buffer.baseY + buffer.cursorY;
     const range = planRetroWindow(buffer, cursorRow);
     if (range.end <= range.start) return 0;
 
-    const covered = this.coveredRows();
+    return this.paintLogicalLines(rules, buffer, range.start, range.end, cursorRow);
+  }
+
+  /**
+   * Forward pass: decorate the logical lines touched by output rows
+   * [startRow, endRow] (inclusive).
+   *
+   * Reading the buffer back means a partial line is matched as it stands. A
+   * later pass only registers spans whose cells are not already covered, so a
+   * line that grows colours the new part without stacking duplicates.
+   */
+  decorateRows(rules: readonly HighlightRule[], startRow: number, endRow: number): number {
+    if (rules.length === 0) return 0;
+
+    const buffer = this.terminal.buffer.active;
+    if (buffer.type === "alternate") return 0;
+
+    const end = Math.min(endRow + 1, buffer.length);
+    if (end <= 0) return 0;
+
+    // A marker can land mid-way through a wrapped logical line; walk back to
+    // its first row so a token split at the wrap point is still matched.
+    let start = Math.max(0, Math.min(startRow, end - 1));
+    const floor = Math.max(0, start - RETRO_WINDOW_MAX_LINES);
+    while (start > floor && buffer.getLine(start)?.isWrapped) start--;
+
+    const cursorRow = buffer.baseY + buffer.cursorY;
+    return this.paintLogicalLines(rules, buffer, start, end, cursorRow);
+  }
+
+  /** True when at least one highlight decoration is still live. */
+  hasDecorations(): boolean {
+    return this.decorations.some(
+      ({ decoration }) => !decoration.isDisposed && !decoration.marker.isDisposed,
+    );
+  }
+
+  /** Drop every highlight decoration, e.g. after turning the feature off. */
+  reset(): void {
+    for (const { decoration } of this.decorations) {
+      if (!decoration.isDisposed) decoration.dispose();
+    }
+    this.decorations = [];
+    this.disposedCount = 0;
+  }
+
+  dispose(): void {
+    this.reset();
+  }
+
+  private paintLogicalLines(
+    rules: readonly HighlightRule[],
+    buffer: IBuffer,
+    start: number,
+    end: number,
+    cursorRow: number,
+  ): number {
+    this.compact();
     const scratch = buffer.getNullCell();
     let registered = 0;
 
-    for (const logical of buildLogicalLines(buffer, range.start, range.end, this.terminal.cols)) {
+    for (const logical of buildLogicalLines(buffer, start, end, this.terminal.cols)) {
       if (!logical.text) continue;
-      // The forward path skips a whole logical line the device coloured; do the
-      // same when any of its rows carries a non-default colour.
+      // Both paths skip a whole logical line the device coloured; this is the
+      // cell-level equivalent of the old forward path's ANSI test. The device
+      // now owns those cells, so an earlier highlight on them is stale and
+      // must go: validation only compares characters, and a recolour keeps
+      // them identical, which would hide the device's colour behind ours.
       if (logical.segments.some((segment) => lineHasDeviceColor(segment.line, scratch))) {
+        this.discardRows(logical.segments.map((segment) => segment.row));
         continue;
       }
 
       for (const span of matchLine(logical.text, rules)) {
-        // Decorations cannot bold text; the retro pass skips the rule instead
-        // of inventing an approximation.
-        if (span.color === "bold") continue;
-
         const spanEnd = span.start + span.length;
         for (const segment of logical.segments) {
-          if (covered.has(segment.row)) continue;
-
           const segmentEnd = segment.offset + segment.text.length;
           const from = Math.max(span.start, segment.offset);
           const to = Math.min(spanEnd, segmentEnd);
@@ -237,7 +316,7 @@ export class RetroHighlighter {
           const cells = charSpanToCells(segment.line, from - segment.offset, to - from, scratch);
           if (!cells) continue;
           if (
-            this.register(
+            this.paintSpan(
               segment.row,
               cursorRow,
               cells,
@@ -254,24 +333,67 @@ export class RetroHighlighter {
     return registered;
   }
 
-  /** True when at least one retro decoration is still live. */
-  hasDecorations(): boolean {
-    return this.decorations.some(
-      (decoration) => !decoration.isDisposed && !decoration.marker.isDisposed,
-    );
-  }
+  /**
+   * Paint one span, reconciling with decorations already on those cells.
+   *
+   * An identical span adds nothing. A span that now covers more than the
+   * existing decoration (a URL that arrived in pieces, an address that grew a
+   * digit) replaces it, because a decoration's width is fixed at registration
+   * and the uncovered cells would otherwise stay plain forever.
+   */
+  private paintSpan(
+    row: number,
+    cursorRow: number,
+    cells: { x: number; width: number },
+    color: DecorationColor,
+    expected: string,
+  ): boolean {
+    const overlapping = this.decorations.filter(({ decoration, record }) =>
+      !decoration.isDisposed
+      && !decoration.marker.isDisposed
+      && decoration.marker.line === row
+      && cells.x < record.x + record.width
+      && cells.x + cells.width > record.x);
 
-  /** Drop every retro decoration, e.g. before re-applying after a reflow. */
-  reset(): void {
-    for (const decoration of this.decorations) {
-      if (!decoration.isDisposed) decoration.dispose();
+    if (overlapping.length > 0) {
+      if (this.covers(overlapping, cells)) return false;
+      for (const entry of overlapping) this.release(entry);
     }
-    this.decorations = [];
-    this.disposedCount = 0;
+
+    return this.register(row, cursorRow, cells, color, expected);
   }
 
-  dispose(): void {
-    this.reset();
+  /** Whether the union of `entries` covers every cell of `cells`. */
+  private covers(entries: readonly DecorationEntry[], cells: { x: number; width: number }): boolean {
+    const end = cells.x + cells.width;
+    let reached = cells.x;
+    while (reached < end) {
+      let extended = reached;
+      for (const { record } of entries) {
+        if (record.x <= reached && record.x + record.width > extended) {
+          extended = record.x + record.width;
+        }
+      }
+      if (extended === reached) return false;
+      reached = extended;
+    }
+    return true;
+  }
+
+  /** Drop every decoration on a row the device has since recoloured. */
+  private discardRows(rows: readonly number[]): void {
+    const stale = new Set(rows);
+    for (const entry of [...this.decorations]) {
+      if (entry.decoration.isDisposed || entry.decoration.marker.isDisposed) continue;
+      if (stale.has(entry.decoration.marker.line)) this.release(entry);
+    }
+  }
+
+  /** Dispose one entry and forget it. */
+  private release(entry: DecorationEntry): void {
+    if (!entry.decoration.isDisposed) entry.decoration.dispose();
+    const index = this.decorations.indexOf(entry);
+    if (index >= 0) this.decorations.splice(index, 1);
   }
 
   private register(
@@ -281,6 +403,8 @@ export class RetroHighlighter {
     color: DecorationColor,
     expected: string,
   ): boolean {
+    if (!this.makeRoom()) return false;
+
     const marker = this.terminal.registerMarker(row - cursorRow);
     if (marker.isDisposed) {
       marker.dispose();
@@ -302,12 +426,24 @@ export class RetroHighlighter {
     const record: DecorationRecord = { x: cells.x, width: cells.width, expected };
     // Overwriting cells does not dispose their marker, so re-check the source
     // text whenever the decoration paints and drop it if the cells changed.
-    decoration.onRender(() => this.validate(decoration, record));
+    decoration.onRender((element) => {
+      // A stable hook for the smoke suite; the cell colour is applied by the
+      // renderer from foregroundColor.
+      element.classList.add("output-highlight");
+      this.validate(decoration, record);
+    });
+    // xterm disposes a decoration when its marker goes, but not the reverse:
+    // without this, eviction and toggle-off leave markers and their buffer
+    // listeners alive until the line is trimmed.
+    let released = false;
     decoration.onDispose(() => {
+      if (released) return;
+      released = true;
+      if (!marker.isDisposed) marker.dispose();
       this.disposedCount++;
       if (this.disposedCount >= COMPACT_AFTER_DISPOSALS) this.compact();
     });
-    this.decorations.push(decoration);
+    this.decorations.push({ decoration, record });
     return true;
   }
 
@@ -332,13 +468,16 @@ export class RetroHighlighter {
     if (actual !== record.expected) decoration.dispose();
   }
 
-  private coveredRows(): Set<number> {
-    const covered = new Set<number>();
-    for (const decoration of this.decorations) {
-      if (decoration.isDisposed || decoration.marker.isDisposed) continue;
-      if (decoration.marker.line >= 0) covered.add(decoration.marker.line);
-    }
-    return covered;
+  /**
+   * Evict the oldest live decorations when the cap is reached. A batch keeps
+   * the cost amortised instead of shifting the whole array for every span.
+   */
+  private makeRoom(): boolean {
+    if (this.decorations.length < this.maxDecorations) return true;
+
+    const drop = Math.max(1, Math.floor(this.maxDecorations / 4));
+    for (const entry of this.decorations.splice(0, drop)) this.release(entry);
+    return this.decorations.length < this.maxDecorations;
   }
 
   private compact(): void {
@@ -346,9 +485,9 @@ export class RetroHighlighter {
       this.disposedCount = 0;
       return;
     }
-    const live: IDecoration[] = [];
-    for (const decoration of this.decorations) {
-      if (!decoration.isDisposed && !decoration.marker.isDisposed) live.push(decoration);
+    const live: DecorationEntry[] = [];
+    for (const entry of this.decorations) {
+      if (!entry.decoration.isDisposed && !entry.decoration.marker.isDisposed) live.push(entry);
     }
     this.decorations = live;
     this.disposedCount = 0;
@@ -356,10 +495,9 @@ export class RetroHighlighter {
 }
 
 /**
- * Per-session trigger. A pass runs only on the off -> on transition, and only
- * when the session is the shown tab; otherwise it stays pending until the tab
- * is next shown. Turning the feature off is a no-op — existing decorations
- * stay in place.
+ * Per-session trigger. A retro pass runs only on the off -> on transition, and
+ * only when the session is the shown tab; otherwise it stays pending until the
+ * tab is next shown. Turning the feature off disposes every decoration.
  */
 export class RetroHighlightScheduler {
   private wasEnabled: boolean;
@@ -368,6 +506,7 @@ export class RetroHighlightScheduler {
 
   constructor(
     private readonly apply: () => void,
+    private readonly clear: () => void,
     initialEnabled: boolean,
   ) {
     this.wasEnabled = initialEnabled;
@@ -383,8 +522,9 @@ export class RetroHighlightScheduler {
 
   onToggle(enabled: boolean): void {
     if (!enabled) {
-      this.wasEnabled = false;
       this.pending = false;
+      if (this.wasEnabled) this.clear();
+      this.wasEnabled = false;
       return;
     }
 
