@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.10.0](https://github.com/bonzo81/comnd/compare/v0.9.0...v0.10.0) (2026-12-04)
+
+
+### Features
+
+* **terminal:** add an event explorer with native overview ruler marks ([#294](https://github.com/bonzo81/comnd/issues/294)) ([d4573e9](https://github.com/bonzo81/comnd/commit/d4573e9e4896df41a4bed058cfb03ba1f4297dfc))
+
+
+### Bug Fixes
+
+* **panel:** own the undocked panel from the main window on Windows ([#295](https://github.com/bonzo81/comnd/issues/295)) ([043c36a](https://github.com/bonzo81/comnd/commit/043c36ad4213f56552acc527b839237a0d562f05))
+* **suggestions:** accept the highlighted row on Enter and refocus on click ([#289](https://github.com/bonzo81/comnd/issues/289)) ([83160ed](https://github.com/bonzo81/comnd/commit/83160edf67329e74c3811b5f7cd79057df074d27))
+* **suggestions:** fail open when the CLI mode is unconfirmed ([#288](https://github.com/bonzo81/comnd/issues/288)) ([24ac5d5](https://github.com/bonzo81/comnd/commit/24ac5d532176150e4ff7f5cbe36b6756c0a134cb))
+* **suggestions:** float repeatable flags before required positionals ([#297](https://github.com/bonzo81/comnd/issues/297)) ([52e717b](https://github.com/bonzo81/comnd/commit/52e717bcd145181765d5bc69890daed2132e5d9b))
+* **suggestions:** suppress suggestions in pagers and full-screen tools ([#293](https://github.com/bonzo81/comnd/issues/293)) ([2c83796](https://github.com/bonzo81/comnd/commit/2c83796b8c2d91660bc55e6956038358c5130e25))
+* **terminal:** keep scrollback on reconnect and make the banner opaque ([#292](https://github.com/bonzo81/comnd/issues/292)) ([9a93d60](https://github.com/bonzo81/comnd/commit/9a93d605212216225c9d17d62fdbfd88c6e59a75))
+
 ## [0.9.0](https://github.com/bonzo81/comnd/compare/v0.8.0...v0.9.0) (2026-12-02)
 
 
