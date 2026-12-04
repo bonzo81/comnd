@@ -254,7 +254,7 @@ line). This is more permissive than `\b` and correctly handles Cisco output like
 |---|---|---|
 | File path: `/(?:[a-zA-Z0-9._-]+/)+[a-zA-Z0-9._-]+` | blue | `/etc/...`, `/var/log/...` |
 | `~/...` paths | blue | |
-| Man page section header: `^[A-Z][A-Z ]+$` (short uppercase lines) | bold | Use bold ANSI (`\x1b[1m`) |
+| Man page section header: `^[A-Z][A-Z ]+$` (short uppercase lines) | — | Removed: decorations cannot express bold, and the rule claimed the whole line at priority 5, so `ERROR`/`WARNING` lost their red/orange. `matchLine` drops any bold rule for the same reason. |
 | (inherits Common rules) | | |
 
 **`cisco-iosxe` and `cisco-nxos` (share rules — duplicate intentionally per AGENTS.md; derived from MobaXterm reference):**
@@ -415,18 +415,28 @@ markers plus decorations.
   debounce and re-applies them to the reflowed window when the feature is still
   on. Markers track rows, not character columns, so the old coordinates cannot
   be reused.
-- **Idempotence:** a span whose cells already have a live decoration is
+- **Idempotence:** a span whose cells are already covered by live decorations is
   skipped, so the forward and retro passes — and repeated off -> on — do not
-  stack spans. Disabling disposes every decoration.
+  stack spans. A match that grows over an existing decoration replaces it,
+  because a decoration's width is fixed at registration and the new cells would
+  otherwise stay plain. Disabling disposes every decoration and its marker.
+- **Device recolour:** a logical line carrying a non-default foreground or
+  background is skipped, and any highlight already on its rows is dropped — the
+  device now owns those cells, and an unchanged-text recolour would otherwise
+  be hidden behind our colour.
 - **Cancellation:** disabling before a hidden tab is shown clears its pending
   pass, so the tab does not highlight when it is later shown.
 - **Forward paint (issue #283):** after each output write the rows the chunk
-  touched are re-read and matched. A partial line is painted as it stands; when
-  it grows, the next pass adds only spans whose cells are not already covered.
-  Live decorations across both paths are capped at `MAX_LIVE_DECORATIONS`
-  (4,000), oldest evicted first.
-- **Known gap:** the `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration
-  equivalent, so both passes skip it rather than inventing a colour.
+  touched are re-read and matched. The start row is the previous parsed write's
+  end row, corrected by `onWriteParsed` for writes outside this path: writes
+  queue and parse later, so a marker registered at enqueue time would point at
+  a row an earlier queued chunk is about to write. A partial line is painted as
+  it stands; when it grows, the next pass adds the new cells, replacing a
+  decoration the match has outgrown. Live decorations across both paths are
+  capped at `MAX_LIVE_DECORATIONS` (4,000), oldest evicted first.
+- **Bold rule:** the `bold` rule was removed from the rule sets, and
+  `matchLine` drops any bold rule, because decorations cannot bold and the rule
+  would otherwise claim a line that a colour rule should win.
 
 See `docs/adr/027-retroactive-output-highlighting.md` for the decision and its
 consequences.

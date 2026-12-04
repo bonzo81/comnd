@@ -177,8 +177,11 @@ const LINUX_RULES: HighlightRule[] = [
   { pattern: /\|\|/, color: "blue", priority: 13 },
   { pattern: /&&/, color: "blue", priority: 13 },
 
-  // Man page section header → bold
-  { pattern: /^[A-Z][A-Z ]+$/, color: "bold", priority: 5 },
+  // Man page section headers are NOT highlighted. Both paint paths colour cells
+  // with decorations, and a decoration cannot express bold; a rule left in the
+  // set would still claim the whole uppercase line (priority 5) and starve the
+  // red/orange rules that should colour `ERROR` or `WARNING`.
+  // `matchLine` also drops any bold rule, so a future one cannot reintroduce it.
 
   // NOTE: Shell control-flow keywords (for/while/if/then/else/case/etc.) and
   // builtins (echo/printf/export/etc.) are NOT highlighted. They belong to

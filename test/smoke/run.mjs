@@ -3813,6 +3813,35 @@ async function main() {
           timeoutMsg: "Output highlight: the forward path did not decorate new output",
         });
 
+        // Two commands issued back to back: the second write can queue behind
+        // the first, so a start row taken from an enqueue-time marker would
+        // rescan rows the first chunk wrote. The echoed command rows must stay
+        // plain whichever way the queue falls.
+        const queuedBefore = await ipCount();
+        await sendKeys(browser, "fastA");
+        await sendKeys(browser, "\uE007");
+        await sendKeys(browser, "fastB");
+        await sendKeys(browser, "\uE007");
+        await browser.waitUntil(async () => (await ipCount()) >= queuedBefore + 2, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Output highlight: the queued commands produced no output",
+        });
+        const echoRows = await browser.execute(() => {
+          const yellow = "rgb(255, 215, 0)";
+          const rows = [...document.querySelectorAll(".xterm-rows > div")]
+            .filter((row) => /fast[AB]/.test(row.textContent ?? ""));
+          return {
+            rows: rows.length,
+            plain: rows.every((row) => [...row.querySelectorAll("span")]
+              .every((span) => span.style.color !== yellow)),
+          };
+        });
+        assert(echoRows.rows >= 2,
+          `Output highlight: expected both echoed commands on screen, saw ${echoRows.rows} row(s)`);
+        assert(echoRows.plain,
+          "Output highlight: an echoed command row was painted");
+
         // Fill the viewport so the scroll-position check is meaningful.
         for (let index = 0; index < 24; index++) await runCommand("fill");
         await browser.waitUntil(async () => (await paintState()).baseY > 0, {

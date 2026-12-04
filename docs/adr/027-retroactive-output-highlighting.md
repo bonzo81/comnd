@@ -87,8 +87,10 @@ Scope is per session: the active session applies the window immediately, and ano
 applies it lazily when it is next shown. A session opened after the toggle was enabled has no earlier
 output to highlight.
 
-The `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration equivalent; both paths skip it explicitly and
-the limitation is recorded rather than approximated with an invented colour.
+The `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration equivalent, so it was removed from the rule
+sets and `matchLine` also drops any bold rule. Skipping the span after matching was not enough:
+the rule ran at priority 5, claimed the whole uppercase line, and starved the red and orange rules,
+leaving `ERROR` or `WARNING` completely plain.
 
 ## Consequences
 
@@ -97,8 +99,14 @@ the limitation is recorded rather than approximated with an invented colour.
   decorations leaves the stored cells plain. Work is bounded by the cap, and decorations disappear
   with their lines as scrollback trims.
 - Harder: decorations are experimental and their count scales with matches, so the cap is the
-  performance guard, not a nicety. Re-enabling must recognise decorations it already applied rather
-  than stacking duplicates, and the hex colour table must stay in step with the ANSI indexes.
+  performance guard, not a nicety. A released decoration disposes its marker too, because xterm
+  disposes a decoration when its marker goes but not the reverse; otherwise the cap would bound
+  decorations while markers and their buffer listeners kept growing. Re-enabling must recognise
+  decorations it already applied rather than stacking duplicates, and a match that grows over a
+  decoration already on screen replaces it, since a decoration's width is fixed at registration.
+- Harder: a cell-level check skips a line the device coloured, and it also drops the highlights on
+  that line: the device has repainted those cells, and validation only compares characters, so an
+  unchanged-text recolour would otherwise hide the device's colour behind ours.
 - Harder: the forward pass reads the buffer back after each write and registers a decoration per
   match instead of splicing bytes. The burst fallback (500 lines/1000 ms, 500 ms cooldown) and the
   live-decoration cap bound that cost.

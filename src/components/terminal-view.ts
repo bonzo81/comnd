@@ -81,7 +81,7 @@ import {
 import { getAutoCopyEnabled, setAutoCopyEnabled } from "../lib/auto-copy";
 import { OutputHighlighter } from "../lib/output-highlighter";
 import { rulesForPlatform, type HighlightRule } from "../lib/highlight-rules";
-import { RetroHighlighter, RetroHighlightScheduler } from "../lib/retro-highlight";
+import { RetroHighlighter, RetroHighlightScheduler, leadingLineBreaks } from "../lib/retro-highlight";
 import { getOutputHighlightEnabled, setOutputHighlightEnabled } from "../lib/output-highlight";
 import { initContextMenu } from "../lib/a11y";
 import { readStorage, writeStorage } from "../lib/storage";
@@ -270,6 +270,13 @@ export class TerminalView {
   private highlightRules: readonly HighlightRule[] = [];
   private retroColumns: number | null = null;
   private retroResizeTimer: number | null = null;
+  /**
+   * Absolute buffer row where the next parsed output write starts. Write
+   * callbacks fire in parse order, and `onWriteParsed` corrects this after any
+   * write that does not come through the output path, so it stays exact where
+   * a marker registered before the write would point at a queued chunk's row.
+   */
+  private parsedRow: number | null = null;
   /** xterm buffer/write-parsed listeners that drive interactive suppression. */
   private bufferChangeSubscription: { dispose: () => void } | null = null;
   private writeParsedSubscription: { dispose: () => void } | null = null;
@@ -368,6 +375,8 @@ export class TerminalView {
     this.timestampGutter = new TimestampGutter(this.terminal);
     this.retroHighlighter = new RetroHighlighter(this.terminal);
     this.retroColumns = this.terminal.cols;
+    this.parsedRow =
+      this.terminal.buffer.active.baseY + this.terminal.buffer.active.cursorY;
     this.retroScheduler = new RetroHighlightScheduler(
       () => this.applyRetroHighlight(),
       () => this.clearHighlights(),
@@ -438,7 +447,13 @@ export class TerminalView {
       if (!term) return;
       this.tracker.setFullScreenActive(term.buffer.active.type === "alternate");
     });
-    this.writeParsedSubscription = this.terminal.onWriteParsed(() => this.schedulePagerCheck());
+    this.writeParsedSubscription = this.terminal.onWriteParsed(() => {
+      // Also covers writes that do not come through the output path (auth
+      // banner, reconnect separator), so the next chunk's start row is exact.
+      const active = this.terminal?.buffer.active;
+      if (active) this.parsedRow = active.baseY + active.cursorY;
+      this.schedulePagerCheck();
+    });
     const viewport = termContainer.querySelector(".xterm-viewport");
     viewport?.addEventListener("scroll", () => {
       this.ghostText?.reposition();
@@ -1041,37 +1056,25 @@ export class TerminalView {
             && !this.tracker.isPassthrough
             && this.outputHighlighter !== null;
           // Paint after the write parses instead of baking ANSI into the
-          // bytes, so turning the feature off can dispose the colour. A marker
-          // anchors the first row this chunk writes even when xterm already
-          // has other writes queued.
+          // bytes, so turning the feature off can dispose the colour. The
+          // start row comes from the previous parsed write, not from a marker
+          // registered here: writes are queued and parsed later, so a marker
+          // would point at a row an earlier queued chunk is about to write.
           const paint = highlightOn && this.outputHighlighter!.shouldDecorate(text);
-          const paintMarker = paint ? this.terminal!.registerMarker(0) : null;
-          // A chunk that opens with newlines starts on the previous row — the
-          // echoed command or a line already on screen — so paint from the
-          // first row the chunk actually wrote. A chunk that appends to a
-          // partial line starts on the marker row and is rescanned.
-          const leadingRows = paint
-            ? (text.match(/^(?:\r?\n)+/)?.[0].match(/\n/g)?.length ?? 0)
-            : 0;
 
           this.terminal?.write(decoded.bytes, () => {
-            try {
-              const b = this.terminal?.buffer.active;
-              if (!b) return;
-              this.timestampGutter?.onWrite(lineBefore, b.baseY + b.cursorY);
-              // A chunk already in flight when the toggle turned off must not
-              // repaint the cells it was going to decorate.
-              if (!paint || !getOutputHighlightEnabled()) return;
-              const base = paintMarker && !paintMarker.isDisposed
-                ? paintMarker.line
-                : lineBefore;
-              const start = base + leadingRows;
-              const end = b.baseY + b.cursorY;
-              if (start >= 0 && start < b.length) {
-                this.retroHighlighter?.decorateRows(this.highlightRules, start, end);
-              }
-            } finally {
-              paintMarker?.dispose();
+            const b = this.terminal?.buffer.active;
+            if (!b) return;
+            const end = b.baseY + b.cursorY;
+            const start = this.parsedRow ?? lineBefore;
+            this.parsedRow = end;
+            this.timestampGutter?.onWrite(lineBefore, end);
+            // A chunk already in flight when the toggle turned off must not
+            // repaint the cells it was going to decorate.
+            if (!paint || !getOutputHighlightEnabled()) return;
+            const first = start + leadingLineBreaks(text);
+            if (first >= 0 && first < b.length) {
+              this.retroHighlighter?.decorateRows(this.highlightRules, first, end);
             }
           });
           // Cursor-escape desync guard: remote showed the cursor while ghost
@@ -2222,6 +2225,7 @@ export class TerminalView {
       this.retroResizeTimer = null;
     }
     this.retroColumns = null;
+    this.parsedRow = null;
     this.retroHighlighter?.dispose();
     this.retroHighlighter = null;
     this.retroScheduler?.dispose();

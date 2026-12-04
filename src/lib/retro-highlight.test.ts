@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { IBuffer, IBufferCell, IBufferLine, IDecoration, IMarker, IDecorationOptions } from "@xterm/xterm";
 import type { HighlightRule } from "./highlight-rules";
 import {
+  leadingLineBreaks,
   planRetroWindow,
   RETRO_WINDOW_MAX_CHARS,
   RETRO_WINDOW_MAX_LINES,
@@ -49,7 +50,10 @@ function textLine(text: string, options: { deviceColor?: boolean } = {}): IBuffe
 }
 
 /** A line whose text can grow between passes, for partial-line coverage. */
-function mutableLine(read: () => string): IBufferLine {
+function mutableLine(
+  read: () => string,
+  deviceColored: () => boolean = () => false,
+): IBufferLine {
   return {
     get length() {
       return read().length;
@@ -62,8 +66,8 @@ function mutableLine(read: () => string): IBufferLine {
     getCell: (x: number) => ({
       getWidth: () => 1,
       getChars: () => read()[x] ?? "",
-      isFgDefault: () => true,
-      isBgDefault: () => true,
+      isFgDefault: () => !deviceColored(),
+      isBgDefault: () => !deviceColored(),
     }) as unknown as IBufferCell,
   } as unknown as IBufferLine;
 }
@@ -101,19 +105,31 @@ function fakeTerminal(buffer: IBuffer) {
     rows: 24,
     registerMarker: (offset: number) => {
       const cursorRow = buffer.baseY + buffer.cursorY;
+      const disposers: Array<() => void> = [];
       const marker = {
         id: registrations.length,
         line: cursorRow + offset,
         isDisposed: false,
         dispose() {
+          if (marker.isDisposed) return;
           marker.isDisposed = true;
           marker.line = -1;
+          for (const callback of disposers) callback();
         },
-        onDispose: () => ({ dispose() {} }),
+        onDispose: (callback: () => void) => {
+          disposers.push(callback);
+          return {
+            dispose() {
+              const index = disposers.indexOf(callback);
+              if (index >= 0) disposers.splice(index, 1);
+            },
+          };
+        },
       };
       return marker as unknown as IMarker;
     },
     registerDecoration: (options: IDecorationOptions) => {
+      const disposeCallbacks: Array<() => void> = [];
       const decoration = {
         marker: options.marker,
         options,
@@ -123,12 +139,19 @@ function fakeTerminal(buffer: IBuffer) {
           renderCallbacks.push(cb);
           return { dispose() {} };
         },
-        onDispose: () => ({ dispose() {} }),
+        onDispose: (cb: () => void) => {
+          disposeCallbacks.push(cb);
+          return { dispose() {} };
+        },
+        // xterm disposes a decoration when its marker goes, but not the
+        // reverse; the fake keeps that asymmetry so a leaked marker is caught.
         dispose() {
+          if (decoration.isDisposed) return;
           decoration.isDisposed = true;
-          decoration.marker.dispose();
+          for (const callback of disposeCallbacks) callback();
         },
       };
+      options.marker.onDispose(() => decoration.dispose());
       const marker = options.marker;
       registrations.push({
         offset: marker.line - (buffer.baseY + buffer.cursorY),
@@ -173,6 +196,15 @@ describe("planRetroWindow", () => {
 
   it("is empty when the cursor is on the first row", () => {
     expect(planRetroWindow(lineBuffer(10, 10), 0)).toEqual({ start: 0, end: 0 });
+  });
+});
+
+describe("leadingLineBreaks", () => {
+  it("counts only the line breaks a chunk opens with", () => {
+    expect(leadingLineBreaks("abc")).toBe(0);
+    expect(leadingLineBreaks("a\r\nb")).toBe(0);
+    expect(leadingLineBreaks("\r\nabc")).toBe(1);
+    expect(leadingLineBreaks("\r\n\r\nabc\r\n")).toBe(2);
   });
 });
 
@@ -427,6 +459,57 @@ describe("RetroHighlighter.decorateRows", () => {
     expect(count).toBe(3);
     expect(fake.decorations.map((decoration) => decoration.isDisposed))
       .toEqual([true, false, false]);
+    expect(fake.decorations[0].marker.isDisposed).toBe(true);
+  });
+
+  it("replaces a growing match instead of leaving its suffix plain", () => {
+    let text = "https://example";
+    const fake = fakeTerminal(
+      fakeBuffer([mutableLine(() => text), textLine("Router#")], { cursorY: 1 }),
+    );
+    const highlighter = new RetroHighlighter(fake.terminal);
+    const urlRules: HighlightRule[] = [
+      { pattern: /https?:\/\/[A-Za-z0-9_.:/]+/g, color: "blue", priority: 1 },
+    ];
+
+    expect(highlighter.decorateRows(urlRules, 0, 0)).toBe(1);
+    text = "https://example.com/path";
+
+    expect(highlighter.decorateRows(urlRules, 0, 0)).toBe(1);
+    const live = fake.decorations.filter((decoration) => !decoration.isDisposed);
+    expect(live).toHaveLength(1);
+    expect(fake.registrations[fake.registrations.length - 1].options.width).toBe(text.length);
+    expect(fake.decorations[0].isDisposed).toBe(true);
+  });
+
+  it("drops a highlight when the device recolours the line", () => {
+    let colored = false;
+    const fake = fakeTerminal(
+      fakeBuffer([mutableLine(() => "10.0.0.1", () => colored), textLine("Router#")], {
+        cursorY: 1,
+      }),
+    );
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(1);
+
+    colored = true;
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(0);
+    expect(fake.decorations[0].isDisposed).toBe(true);
+    expect(fake.decorations[0].marker.isDisposed).toBe(true);
+  });
+
+  it("disposes each decoration's marker when it is released", () => {
+    const fake = fakeTerminal(rows(["error one", "error two", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+    highlighter.apply(RULES);
+
+    const markers = fake.decorations.map((decoration) => decoration.marker);
+    expect(markers.every((marker) => !marker.isDisposed)).toBe(true);
+
+    highlighter.reset();
+
+    expect(markers.every((marker) => marker.isDisposed)).toBe(true);
   });
 });
 

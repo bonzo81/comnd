@@ -80,6 +80,17 @@ interface DecorationEntry {
 }
 
 /**
+ * Number of rows a chunk's first line sits below the row the previous parsed
+ * write ended on. A chunk that opens with `\r\n` starts on the row above the
+ * cursor, which holds the echoed command or output already on screen.
+ */
+export function leadingLineBreaks(text: string): number {
+  const match = /^(?:\r?\n)+/.exec(text);
+  if (!match) return 0;
+  return match[0].split("\n").length - 1;
+}
+
+/**
  * Plan a bottom-anchored window that ends above the cursor row (the prompt or
  * input line) and includes whole rows until either cap binds.
  */
@@ -285,16 +296,16 @@ export class RetroHighlighter {
     for (const logical of buildLogicalLines(buffer, start, end, this.terminal.cols)) {
       if (!logical.text) continue;
       // Both paths skip a whole logical line the device coloured; this is the
-      // cell-level equivalent of the old forward path's ANSI test.
+      // cell-level equivalent of the old forward path's ANSI test. The device
+      // now owns those cells, so an earlier highlight on them is stale and
+      // must go: validation only compares characters, and a recolour keeps
+      // them identical, which would hide the device's colour behind ours.
       if (logical.segments.some((segment) => lineHasDeviceColor(segment.line, scratch))) {
+        this.discardRows(logical.segments.map((segment) => segment.row));
         continue;
       }
 
       for (const span of matchLine(logical.text, rules)) {
-        // Decorations cannot bold text; both paths skip the rule instead of
-        // inventing an approximation.
-        if (span.color === "bold") continue;
-
         const spanEnd = span.start + span.length;
         for (const segment of logical.segments) {
           const segmentEnd = segment.offset + segment.text.length;
@@ -304,9 +315,8 @@ export class RetroHighlighter {
 
           const cells = charSpanToCells(segment.line, from - segment.offset, to - from, scratch);
           if (!cells) continue;
-          if (this.overlaps(segment.row, cells)) continue;
           if (
-            this.register(
+            this.paintSpan(
               segment.row,
               cursorRow,
               cells,
@@ -321,6 +331,69 @@ export class RetroHighlighter {
     }
 
     return registered;
+  }
+
+  /**
+   * Paint one span, reconciling with decorations already on those cells.
+   *
+   * An identical span adds nothing. A span that now covers more than the
+   * existing decoration (a URL that arrived in pieces, an address that grew a
+   * digit) replaces it, because a decoration's width is fixed at registration
+   * and the uncovered cells would otherwise stay plain forever.
+   */
+  private paintSpan(
+    row: number,
+    cursorRow: number,
+    cells: { x: number; width: number },
+    color: DecorationColor,
+    expected: string,
+  ): boolean {
+    const overlapping = this.decorations.filter(({ decoration, record }) =>
+      !decoration.isDisposed
+      && !decoration.marker.isDisposed
+      && decoration.marker.line === row
+      && cells.x < record.x + record.width
+      && cells.x + cells.width > record.x);
+
+    if (overlapping.length > 0) {
+      if (this.covers(overlapping, cells)) return false;
+      for (const entry of overlapping) this.release(entry);
+    }
+
+    return this.register(row, cursorRow, cells, color, expected);
+  }
+
+  /** Whether the union of `entries` covers every cell of `cells`. */
+  private covers(entries: readonly DecorationEntry[], cells: { x: number; width: number }): boolean {
+    const end = cells.x + cells.width;
+    let reached = cells.x;
+    while (reached < end) {
+      let extended = reached;
+      for (const { record } of entries) {
+        if (record.x <= reached && record.x + record.width > extended) {
+          extended = record.x + record.width;
+        }
+      }
+      if (extended === reached) return false;
+      reached = extended;
+    }
+    return true;
+  }
+
+  /** Drop every decoration on a row the device has since recoloured. */
+  private discardRows(rows: readonly number[]): void {
+    const stale = new Set(rows);
+    for (const entry of [...this.decorations]) {
+      if (entry.decoration.isDisposed || entry.decoration.marker.isDisposed) continue;
+      if (stale.has(entry.decoration.marker.line)) this.release(entry);
+    }
+  }
+
+  /** Dispose one entry and forget it. */
+  private release(entry: DecorationEntry): void {
+    if (!entry.decoration.isDisposed) entry.decoration.dispose();
+    const index = this.decorations.indexOf(entry);
+    if (index >= 0) this.decorations.splice(index, 1);
   }
 
   private register(
@@ -359,7 +432,14 @@ export class RetroHighlighter {
       element.classList.add("output-highlight");
       this.validate(decoration, record);
     });
+    // xterm disposes a decoration when its marker goes, but not the reverse:
+    // without this, eviction and toggle-off leave markers and their buffer
+    // listeners alive until the line is trimmed.
+    let released = false;
     decoration.onDispose(() => {
+      if (released) return;
+      released = true;
+      if (!marker.isDisposed) marker.dispose();
       this.disposedCount++;
       if (this.disposedCount >= COMPACT_AFTER_DISPOSALS) this.compact();
     });
@@ -388,16 +468,6 @@ export class RetroHighlighter {
     if (actual !== record.expected) decoration.dispose();
   }
 
-  /** Whether a live decoration already covers any of `cells` on `row`. */
-  private overlaps(row: number, cells: { x: number; width: number }): boolean {
-    for (const { decoration, record } of this.decorations) {
-      if (decoration.isDisposed || decoration.marker.isDisposed) continue;
-      if (decoration.marker.line !== row) continue;
-      if (cells.x < record.x + record.width && cells.x + cells.width > record.x) return true;
-    }
-    return false;
-  }
-
   /**
    * Evict the oldest live decorations when the cap is reached. A batch keeps
    * the cost amortised instead of shifting the whole array for every span.
@@ -406,10 +476,7 @@ export class RetroHighlighter {
     if (this.decorations.length < this.maxDecorations) return true;
 
     const drop = Math.max(1, Math.floor(this.maxDecorations / 4));
-    const removed = this.decorations.splice(0, drop);
-    for (const entry of removed) {
-      if (!entry.decoration.isDisposed) entry.decoration.dispose();
-    }
+    for (const entry of this.decorations.splice(0, drop)) this.release(entry);
     return this.decorations.length < this.maxDecorations;
   }
 
