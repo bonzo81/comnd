@@ -1,12 +1,13 @@
 /**
- * ANSI color palette for terminal output highlighting.
+ * Colour palette for terminal output highlighting.
  *
- * Maps semantic color names (used in highlight-rules.ts) to ANSI SGR codes.
- * These are FIXED constants — they go into the byte stream as ANSI escape
- * codes, not CSS variables. Chosen for contrast on both dark (#0F172A) and
- * light (#F8FAFC) terminal themes.
+ * Maps semantic colour names (used in highlight-rules.ts) to fixed xterm
+ * 256-colour indexes. Both paint paths derive their output from this table:
+ * decorations use the #RRGGBB equivalents in DECORATION_COLORS. Chosen for
+ * contrast on both dark (#0F172A) and light (#F8FAFC) terminal themes.
  *
- * See docs/plans/plan-terminal-output-highlighting.md.
+ * See docs/plans/014-plan-terminal-output-highlighting.md and
+ * docs/adr/027-retroactive-output-highlighting.md.
  */
 
 export type AnsiColor =
@@ -31,12 +32,6 @@ export const ANSI_CODES: Record<AnsiColor, string> = {
   muted:   "38;5;245",
   bold:    "1",
 };
-
-export const ANSI_RESET = "\x1b[0m";
-
-export function colorize(text: string, color: AnsiColor): string {
-  return `\x1b[${ANSI_CODES[color]}m${text}${ANSI_RESET}`;
-}
 
 /** Every colour that has a decoration equivalent ("bold" does not). */
 export type DecorationColor = Exclude<AnsiColor, "bold">;
@@ -67,8 +62,8 @@ function ansi256Index(code: string): number | null {
 
 /**
  * #RRGGBB equivalents of ANSI_CODES, for decorations (which cannot take an
- * SGR code). Derived from the same 256-colour indexes so the retro window
- * paints the exact colours the forward path writes.
+ * SGR code). Derived from the same 256-colour indexes so both paint paths
+ * share one palette.
  */
 export const DECORATION_COLORS: Record<DecorationColor, string> = (() => {
   const colors: Partial<Record<DecorationColor, string>> = {};

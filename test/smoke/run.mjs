@@ -1571,7 +1571,7 @@ async function syncNetbox(browser, pattern) {
 async function createAndConnect(
   browser,
   dataDir,
-  { rejectAuth = false, muteOutput = false, interactiveAuth = false } = {},
+  { rejectAuth = false, muteOutput = false, interactiveAuth = false, highlightProfile = "none" } = {},
 ) {
   const port = await invoke(browser, "test_smoke_server", { rejectAuth, muteOutput });
   const host = await invoke(browser, "save_host", {
@@ -1590,7 +1590,7 @@ async function createAndConnect(
             label: "Smoke test secret",
           },
       platform: "linux-bash",
-      highlight_profile: "none",
+      highlight_profile: highlightProfile,
       tags: [],
     },
   });
@@ -3713,6 +3713,193 @@ async function main() {
             && !document.querySelector("#tv-control-menu"),
           "Terminal chrome: leaving the terminal view left the controls menu open",
         );
+      },
+    },
+    {
+      // Issue #283: turning output highlighting off must undo the forward
+      // paint and the retro window alike, without moving the cursor, prompt or
+      // scroll position.
+      name: "output-highlight-toggle",
+      async run(browser, dataDir) {
+        await createAndConnect(browser, dataDir, { highlightProfile: "linux-bash" });
+        await waitForConnection(browser);
+
+        const highlightRow = '#tv-control-menu .ctx-item[data-control="highlight"]';
+
+        const setHighlight = async (on) => {
+          await openControlsMenu(browser, "Output highlight: the controls menu did not open");
+          const checked = () => browser.execute(
+            (selector) => document.querySelector(selector)?.getAttribute("aria-checked") === "true",
+            highlightRow,
+          );
+          if ((await checked()) !== on) {
+            await actOn(browser, highlightRow);
+            await browser.waitUntil(async () => (await checked()) === on, {
+              timeout: WAIT_MS,
+              interval: 100,
+              timeoutMsg: `Output highlight: the row did not report ${on}`,
+            });
+          }
+          if (await browser.execute(() => !!document.querySelector("#tv-control-menu"))) {
+            await browser.keys("\uE00C");
+            await waitFor(browser, () => !document.querySelector("#tv-control-menu"),
+              "Output highlight: Escape did not close the controls menu");
+          }
+        };
+
+        const ipCount = () => browser.execute(() => {
+          const buffer = window.__comndTerminal.buffer.active;
+          let count = 0;
+          for (let y = 0; y < buffer.length; y++) {
+            count += (buffer.getLine(y)?.translateToString(true) ?? "")
+              .match(/10\.0\.0\.1/g)?.length ?? 0;
+          }
+          return count;
+        });
+
+        const runCommand = async (command) => {
+          const before = await ipCount();
+          await sendKeys(browser, command);
+          await sendKeys(browser, "\uE007");
+          await browser.waitUntil(async () => (await ipCount()) > before, {
+            timeout: WAIT_MS,
+            interval: 100,
+            timeoutMsg: `Output highlight: ${JSON.stringify(command)} produced no output`,
+          });
+        };
+
+        // Decorations are DOM overlays; the yellow cell colour is the renderer's
+        // foregroundColor override (DECORATION_COLORS.yellow).
+        const paintState = () => browser.execute(() => {
+          const buffer = window.__comndTerminal.buffer.active;
+          const yellow = "rgb(255, 215, 0)";
+          return {
+            decorations: document.querySelectorAll(".xterm-decoration.output-highlight").length,
+            cells: [...document.querySelectorAll(".xterm-rows span")]
+              .filter((element) => element.style.color === yellow).length,
+            viewportY: buffer.viewportY,
+            baseY: buffer.baseY,
+            cursorX: buffer.cursorX,
+            cursorY: buffer.cursorY,
+            prompt: buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true) ?? "",
+          };
+        });
+
+        // Off (default): new output is plain.
+        await runCommand("plain");
+        let state = await paintState();
+        assert.equal(state.decorations, 0,
+          "Output highlight: output was decorated while the feature was off");
+        assert.equal(state.cells, 0,
+          "Output highlight: off output rendered with the highlight colour");
+
+        // On: the retro pass repaints output already on screen.
+        await setHighlight(true);
+        await waitFor(browser, () =>
+          document.querySelectorAll(".xterm-decoration.output-highlight").length > 0,
+        "Output highlight: enabling did not repaint the recent window");
+        await waitFor(browser, () =>
+          [...document.querySelectorAll(".xterm-rows span")]
+            .some((element) => element.style.color === "rgb(255, 215, 0)"),
+        "Output highlight: the retro pass did not colour a visible cell");
+        state = await paintState();
+
+        // On: the forward pass paints new output.
+        const beforeForward = state.decorations;
+        await runCommand("forward");
+        await browser.waitUntil(async () => (await paintState()).decorations > beforeForward, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Output highlight: the forward path did not decorate new output",
+        });
+
+        // Fill the viewport so the scroll-position check is meaningful.
+        for (let index = 0; index < 24; index++) await runCommand("fill");
+        await browser.waitUntil(async () => (await paintState()).baseY > 0, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Output highlight: output did not fill the viewport",
+        });
+        await browser.execute(() => window.__comndTerminal.scrollToLine(0));
+        const scrolled = await paintState();
+        assert(scrolled.viewportY < scrolled.baseY,
+          `Output highlight: the buffer did not scroll up `
+            + `(viewportY ${scrolled.viewportY}, baseY ${scrolled.baseY})`);
+
+        // Off: every decoration disappears and nothing in the buffer moves.
+        await setHighlight(false);
+        await waitFor(browser, () =>
+          document.querySelectorAll(".xterm-decoration.output-highlight").length === 0,
+        "Output highlight: turning off left decorations painted");
+        const afterOff = await paintState();
+        assert.equal(afterOff.decorations, 0, "Output highlight: no decoration may survive off");
+        assert.equal(afterOff.viewportY, scrolled.viewportY,
+          "Output highlight: turning off moved the scroll position");
+        assert.equal(afterOff.baseY, scrolled.baseY,
+          "Output highlight: turning off changed the buffer height");
+        assert.equal(afterOff.cursorX, scrolled.cursorX,
+          "Output highlight: turning off moved the cursor column");
+        assert.equal(afterOff.cursorY, scrolled.cursorY,
+          "Output highlight: turning off moved the cursor row");
+        assert.equal(afterOff.prompt, scrolled.prompt,
+          "Output highlight: turning off changed the prompt line");
+
+        // The viewport now holds output rows; none may still be coloured.
+        await browser.execute(() => window.__comndTerminal.scrollToBottom());
+        await waitFor(browser, () =>
+          [...document.querySelectorAll(".xterm-rows span")]
+            .every((element) => element.style.color !== "rgb(255, 215, 0)"),
+        "Output highlight: a cell kept the highlight colour after off");
+
+        // Off + a column change: still nothing to repaint.
+        const dims = await browser.execute(() => ({
+          cols: window.__comndTerminal.cols,
+          rows: window.__comndTerminal.rows,
+        }));
+        await browser.execute(({ cols, rows }) =>
+          window.__comndTerminal.resize(Math.max(20, cols - 10), rows), dims);
+        await pause(400);
+        assert.equal((await paintState()).decorations, 0,
+          "Output highlight: a column resize repainted while off");
+
+        // On: the retro window repaints with one decoration per span, not a
+        // duplicate layer over an earlier pass.
+        await setHighlight(true);
+        await waitFor(browser, () =>
+          document.querySelectorAll(".xterm-decoration.output-highlight").length > 0,
+        "Output highlight: re-enabling did not repaint");
+        await browser.execute(() => window.__comndTerminal.scrollToBottom());
+        await waitFor(browser, () =>
+          [...document.querySelectorAll(".xterm-rows span")]
+            .some((element) => element.style.color === "rgb(255, 215, 0)"),
+        "Output highlight: re-enabling did not colour a visible cell");
+        const positions = await browser.execute(() => {
+          const marks = [...document.querySelectorAll(".xterm-decoration.output-highlight")]
+            .map((element) => `${element.style.top}|${element.style.left}|${element.style.width}`);
+          return { total: marks.length, unique: new Set(marks).size };
+        });
+        assert(positions.total > 0, "Output highlight: no decorations were registered");
+        assert.equal(positions.unique, positions.total,
+          "Output highlight: duplicate decorations stacked on the same cells");
+
+        // A resize while on resets and repaints the window.
+        const resizeDims = await browser.execute(() => ({
+          cols: window.__comndTerminal.cols,
+          rows: window.__comndTerminal.rows,
+        }));
+        await browser.execute(({ cols, rows }) =>
+          window.__comndTerminal.resize(Math.max(20, cols - 5), rows), resizeDims);
+        await browser.waitUntil(async () =>
+          (await paintState()).decorations > 0, {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Output highlight: a resize while on did not repaint the window",
+        });
+
+        await setHighlight(false);
+        await waitFor(browser, () =>
+          document.querySelectorAll(".xterm-decoration.output-highlight").length === 0,
+        "Output highlight: the second off left decorations painted");
       },
     },
     {

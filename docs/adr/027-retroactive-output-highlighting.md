@@ -65,9 +65,16 @@ highlighted text matches output highlighted on arrival. The span/overlap matcher
 
 The pass skips the cursor's current row, skips the alternate buffer and passthrough, and skips any
 logical line whose cells already carry a non-default foreground or background — the cell-level
-equivalent of the forward path's "device already coloured it" test. Nothing runs on output, nothing
-runs when the toggle is already on, and disabling neither removes nor redistributes existing
-decorations, matching the issue's "disabling does not repaint anything".
+equivalent of the forward path's "device already coloured it" test. The retro pass runs only on the
+off -> on transition; the forward path runs one decoration pass per output chunk while the feature is
+on. Turning the feature off disposes every decoration (forward and retro). The buffer is never
+rewritten, so the prompt, cursor, scroll position and device colours stay as they are.
+
+Amended 2026-12-04: after issue #283, the forward path no longer bakes ANSI into the forwarded
+bytes. Both paths paint with `foregroundColor` decorations, and disabling disposes every decoration;
+the earlier "disabling neither removes nor redistributes existing decorations" clause is superseded.
+The live-decoration count is capped at `MAX_LIVE_DECORATIONS` (4,000), oldest evicted first, because
+forward paint accumulates as output arrives.
 
 Wrapped rows are joined into their logical line before matching and split back into per-row
 decorations, so a token split at a wrap point is still coloured. Each decoration re-checks its
@@ -80,26 +87,33 @@ Scope is per session: the active session applies the window immediately, and ano
 applies it lazily when it is next shown. A session opened after the toggle was enabled has no earlier
 output to highlight.
 
-The `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration equivalent; the retro pass skips it explicitly
-and the limitation is recorded rather than approximated with an invented colour.
+The `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration equivalent; both paths skip it explicitly and
+the limitation is recorded rather than approximated with an invented colour.
 
 ## Consequences
 
 - Easier: text, prompt, cursor, scroll position, device colours, selection and the timestamp/search
-  decorations are untouched, because nothing is rewritten. Work is bounded by the cap, and
-  decorations disappear with their lines as scrollback trims.
+  decorations are untouched, because nothing is rewritten. The toggle is reversible: disposing the
+  decorations leaves the stored cells plain. Work is bounded by the cap, and decorations disappear
+  with their lines as scrollback trims.
 - Harder: decorations are experimental and their count scales with matches, so the cap is the
   performance guard, not a nicety. Re-enabling must recognise decorations it already applied rather
   than stacking duplicates, and the hex colour table must stay in step with the ANSI indexes.
-- Harder: retro highlighting is a paint-time override, not text state. Copying text still yields
-  plain characters, exactly as the ANSI path does, but a future export that reads cells will see the
+- Harder: the forward pass reads the buffer back after each write and registers a decoration per
+  match instead of splicing bytes. The burst fallback (500 lines/1000 ms, 500 ms cooldown) and the
+  live-decoration cap bound that cost.
+- Harder: forward paint is disposable state, so it is lost when the feature is turned off, and a
+  column reflow resets every decoration and re-applies only the retro window — output older than the
+  window stays plain. That is the price of not baking colour into the buffer.
+- Harder: highlighting is a paint-time override, not text state. Copying text still yields plain
+  characters, exactly as the ANSI path did, but a future export that reads cells will see the
   original colours.
 - Rules out: in-place cell recolouring, full-buffer highlighting, and any reset/rewrite/replay
   approach (including `@xterm/addon-serialize` round-tripping) for this feature.
 - Known gap: the issue describes a "redraw" that restores the prompt line and cursor. The decoration
   mechanism needs no redraw, so those requirements are satisfied trivially rather than implemented.
-- Documentation: plan 014's library-research note must be corrected to say decorations recolour
-  cells in xterm 6 via `foregroundColor`/`backgroundColor`.
+- Documentation: plan 014's library-research, forward-flow and toggle-off statements now describe
+  the decoration paint on both paths.
 - Revisit when xterm exposes a writable buffer line, if the app adopts the WebGL addon (verify
   decoration colour rendering there first), or if real sessions need the cap as a setting.
 

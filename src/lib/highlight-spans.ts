@@ -2,8 +2,9 @@
  * Shared rule matcher for output highlighting.
  *
  * One implementation serves both paths:
- *   - the forward path (`OutputHighlighter`) splices ANSI codes around spans
- *   - the retro path (`RetroHighlighter`) paints spans with decorations
+ *   - the forward path (`OutputHighlighter` gate + `RetroHighlighter.decorateRows`)
+ *   - the retro path (`RetroHighlighter.apply`)
+ * Both paint spans with decorations, so turning the feature off can dispose them.
  *
  * The overlap rule is the original one: rules run in ascending priority, and
  * the first rule to claim a span wins.

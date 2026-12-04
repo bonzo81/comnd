@@ -370,6 +370,7 @@ export class TerminalView {
     this.retroColumns = this.terminal.cols;
     this.retroScheduler = new RetroHighlightScheduler(
       () => this.applyRetroHighlight(),
+      () => this.clearHighlights(),
       getOutputHighlightEnabled(),
     );
     this.syncTerminalChrome();
@@ -1033,25 +1034,46 @@ export class TerminalView {
           // receivingOutput flag is set AFTER the write below, so the first
           // output chunk (which flips the flag) would otherwise pass through
           // raw. Use text.includes("\n") as the same output signal that sets
-          // the flag, so the first chunk is highlighted too.
+          // the flag, so the first chunk is painted too.
           const receivingOutput = this.controller.isReceivingOutput;
           const highlightOn = getOutputHighlightEnabled()
             && (receivingOutput || text.includes("\n"))
             && !this.tracker.isPassthrough
             && this.outputHighlighter !== null;
+          // Paint after the write parses instead of baking ANSI into the
+          // bytes, so turning the feature off can dispose the colour. A marker
+          // anchors the first row this chunk writes even when xterm already
+          // has other writes queued.
+          const paint = highlightOn && this.outputHighlighter!.shouldDecorate(text);
+          const paintMarker = paint ? this.terminal!.registerMarker(0) : null;
+          // A chunk that opens with newlines starts on the previous row — the
+          // echoed command or a line already on screen — so paint from the
+          // first row the chunk actually wrote. A chunk that appends to a
+          // partial line starts on the marker row and is rescanned.
+          const leadingRows = paint
+            ? (text.match(/^(?:\r?\n)+/)?.[0].match(/\n/g)?.length ?? 0)
+            : 0;
 
-          if (highlightOn) {
-            const transformed = this.outputHighlighter!.transform(text);
-            this.terminal?.write(transformed, () => {
+          this.terminal?.write(decoded.bytes, () => {
+            try {
               const b = this.terminal?.buffer.active;
-              if (b) this.timestampGutter?.onWrite(lineBefore, b.baseY + b.cursorY);
-            });
-          } else {
-            this.terminal?.write(decoded.bytes, () => {
-              const b = this.terminal?.buffer.active;
-              if (b) this.timestampGutter?.onWrite(lineBefore, b.baseY + b.cursorY);
-            });
-          }
+              if (!b) return;
+              this.timestampGutter?.onWrite(lineBefore, b.baseY + b.cursorY);
+              // A chunk already in flight when the toggle turned off must not
+              // repaint the cells it was going to decorate.
+              if (!paint || !getOutputHighlightEnabled()) return;
+              const base = paintMarker && !paintMarker.isDisposed
+                ? paintMarker.line
+                : lineBefore;
+              const start = base + leadingRows;
+              const end = b.baseY + b.cursorY;
+              if (start >= 0 && start < b.length) {
+                this.retroHighlighter?.decorateRows(this.highlightRules, start, end);
+              }
+            } finally {
+              paintMarker?.dispose();
+            }
+          });
           // Cursor-escape desync guard: remote showed the cursor while ghost
           // had hidden it — sync bookkeeping so a later hide() doesn't strand
           // the cursor invisible.
@@ -1968,12 +1990,22 @@ export class TerminalView {
     if (count > 0) log.info(LogTag.Terminal, `Retro output highlight: ${count} span(s)`);
   }
 
+  /** Drop every highlight decoration — forward paint and retro window alike. */
+  private clearHighlights(): void {
+    if (this.retroResizeTimer !== null) {
+      window.clearTimeout(this.retroResizeTimer);
+      this.retroResizeTimer = null;
+    }
+    this.retroHighlighter?.reset();
+  }
+
   /**
    * A column reflow moves text within the buffer. Markers follow the row but
    * not the character column, so an old decoration can point at different
-   * cells. Once the layout settles, drop the retro overlays and reapply them
-   * to the reflowed window. With the feature off the stale overlays are
-   * dropped rather than re-created against output that arrived plain.
+   * cells. Once the layout settles, drop every highlight decoration and
+   * reapply the retro window to the reflowed buffer while the feature is on.
+   * With the feature off the stale overlays are dropped rather than re-created
+   * against output that arrived plain.
    */
   private handleRetroResize(cols: number): void {
     const previous = this.retroColumns;

@@ -48,6 +48,26 @@ function textLine(text: string, options: { deviceColor?: boolean } = {}): IBuffe
   );
 }
 
+/** A line whose text can grow between passes, for partial-line coverage. */
+function mutableLine(read: () => string): IBufferLine {
+  return {
+    get length() {
+      return read().length;
+    },
+    isWrapped: false,
+    translateToString: (trimRight = false, start = 0, end = read().length) => {
+      const slice = read().slice(start, end);
+      return trimRight ? slice.replace(/\s+$/, "") : slice;
+    },
+    getCell: (x: number) => ({
+      getWidth: () => 1,
+      getChars: () => read()[x] ?? "",
+      isFgDefault: () => true,
+      isBgDefault: () => true,
+    }) as unknown as IBufferCell,
+  } as unknown as IBufferLine;
+}
+
 function fakeBuffer(
   lines: Array<IBufferLine | undefined>,
   options: { type?: "normal" | "alternate"; cursorY?: number; baseY?: number } = {},
@@ -73,7 +93,7 @@ interface Registration {
 function fakeTerminal(buffer: IBuffer) {
   const registrations: Registration[] = [];
   const decorations: IDecoration[] = [];
-  const renderCallbacks: Array<() => void> = [];
+  const renderCallbacks: Array<(element: HTMLElement) => void> = [];
 
   const terminal = {
     buffer: { active: buffer },
@@ -99,7 +119,7 @@ function fakeTerminal(buffer: IBuffer) {
         options,
         element: undefined,
         isDisposed: false,
-        onRender: (cb: () => void) => {
+        onRender: (cb: (element: HTMLElement) => void) => {
           renderCallbacks.push(cb);
           return { dispose() {} };
         },
@@ -296,7 +316,8 @@ describe("RetroHighlighter.apply", () => {
 
     expect(fake.decorations[0].isDisposed).toBe(false);
     text = "ready here";
-    for (const callback of fake.renderCallbacks) callback();
+    const element = { classList: { add: () => {} } } as unknown as HTMLElement;
+    for (const callback of fake.renderCallbacks) callback(element);
 
     expect(fake.decorations[0].isDisposed).toBe(true);
     expect(highlighter.hasDecorations()).toBe(false);
@@ -315,10 +336,105 @@ describe("RetroHighlighter.apply", () => {
   });
 });
 
+describe("RetroHighlighter.decorateRows", () => {
+  const rows = (lines: string[], cursorY = lines.length - 1): IBuffer =>
+    fakeBuffer(lines.map((text) => textLine(text)), { cursorY });
+
+  it("paints only the logical lines that touch the given rows", () => {
+    const fake = fakeTerminal(rows(["error one", "error two", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    expect(highlighter.decorateRows(RULES, 1, 1)).toBe(1);
+    expect(fake.registrations).toHaveLength(1);
+    expect(fake.registrations[0].offset).toBe(-1);
+  });
+
+  it("does not stack a second pass over the same cells", () => {
+    const fake = fakeTerminal(rows(["error here", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(1);
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(0);
+    expect(fake.decorations).toHaveLength(1);
+  });
+
+  it("adds the new part when a partial line grows", () => {
+    let text = "error";
+    const fake = fakeTerminal(
+      fakeBuffer([mutableLine(() => text), textLine("Router#")], { cursorY: 1 }),
+    );
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(1);
+    text = "error 10.0.0.1";
+
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(1);
+    expect(fake.registrations.map((registration) => ({
+      x: registration.options.x,
+      width: registration.options.width,
+    }))).toEqual([
+      { x: 0, width: 5 },
+      { x: 6, width: 8 },
+    ]);
+  });
+
+  it("does not duplicate a span the retro pass already painted", () => {
+    const fake = fakeTerminal(rows(["error here", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    highlighter.apply(RULES);
+    const painted = fake.registrations.length;
+
+    expect(highlighter.decorateRows(RULES, 0, 0)).toBe(0);
+    expect(fake.registrations).toHaveLength(painted);
+  });
+
+  it("skips the alternate buffer", () => {
+    const fake = fakeTerminal(
+      fakeBuffer([textLine("error here"), textLine("Router#")], {
+        type: "alternate",
+        cursorY: 1,
+      }),
+    );
+
+    expect(new RetroHighlighter(fake.terminal).decorateRows(RULES, 0, 0)).toBe(0);
+  });
+
+  it("skips a logical line the device coloured", () => {
+    const fake = fakeTerminal(
+      fakeBuffer([textLine("error here", { deviceColor: true }), textLine("Router#")], {
+        cursorY: 1,
+      }),
+    );
+
+    expect(new RetroHighlighter(fake.terminal).decorateRows(RULES, 0, 0)).toBe(0);
+  });
+
+  it("skips the bold rule in the forward path too", () => {
+    const fake = fakeTerminal(rows(["MAN PAGE HEADER", "Router#"]));
+    const boldRules: HighlightRule[] = [
+      { pattern: /MAN PAGE HEADER/, color: "bold", priority: 1 },
+    ];
+
+    expect(new RetroHighlighter(fake.terminal).decorateRows(boldRules, 0, 0)).toBe(0);
+  });
+
+  it("evicts the oldest decorations when the cap is reached", () => {
+    const fake = fakeTerminal(rows(["error one", "error two", "error three", "Router#"]));
+
+    const count = new RetroHighlighter(fake.terminal, 2).decorateRows(RULES, 0, 2);
+
+    expect(count).toBe(3);
+    expect(fake.decorations.map((decoration) => decoration.isDisposed))
+      .toEqual([true, false, false]);
+  });
+});
+
 describe("RetroHighlightScheduler", () => {
-  it("applies once on off -> on and does nothing when turned off", () => {
+  it("applies once on off -> on and clears once on off", () => {
     const apply = vi.fn();
-    const scheduler = new RetroHighlightScheduler(apply, false);
+    const clear = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, clear, false);
     scheduler.setShown(true);
 
     scheduler.onToggle(true);
@@ -326,21 +442,25 @@ describe("RetroHighlightScheduler", () => {
     scheduler.onToggle(false);
 
     expect(apply).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 
   it("does not apply when the toggle is already on", () => {
     const apply = vi.fn();
-    const scheduler = new RetroHighlightScheduler(apply, true);
+    const clear = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, clear, true);
     scheduler.setShown(true);
 
     scheduler.onToggle(true);
 
     expect(apply).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it("defers a hidden session until it is next shown", () => {
     const apply = vi.fn();
-    const scheduler = new RetroHighlightScheduler(apply, false);
+    const clear = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, clear, false);
 
     scheduler.onToggle(true);
     expect(apply).not.toHaveBeenCalled();
@@ -351,12 +471,26 @@ describe("RetroHighlightScheduler", () => {
 
   it("clears a deferred pass when highlighting is disabled", () => {
     const apply = vi.fn();
-    const scheduler = new RetroHighlightScheduler(apply, false);
+    const clear = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, clear, false);
 
     scheduler.onToggle(true); // hidden, so the pass is pending
     scheduler.onToggle(false); // disabled before the tab was shown
     scheduler.setShown(true);
 
     expect(apply).not.toHaveBeenCalled();
+    // The pass was pending but no decoration existed, so clearing is still
+    // safe and keeps the transition symmetric.
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not clear when the feature was already off", () => {
+    const apply = vi.fn();
+    const clear = vi.fn();
+    const scheduler = new RetroHighlightScheduler(apply, clear, false);
+
+    scheduler.onToggle(false);
+
+    expect(clear).not.toHaveBeenCalled();
   });
 });
