@@ -212,8 +212,9 @@ function reservedEvent(e: KeyboardEvent): boolean {
 }
 
 /** Resolve an event to a registry action within `scope`, or null.
- *  Overrides win over defaults; unknown ids in the map are ignored and
- *  unparseable combos fall back to the def default. */
+ *  Overrides win over defaults, including over another action's default;
+ *  unknown ids in the map are ignored and unparseable combos fall back to
+ *  the def default. */
 export function matches(e: KeyboardEvent, scope: ShortcutScope): ShortcutAction | null {
   const key = e.key;
   if (!key || MODIFIER_KEYS.has(key)) return null;
@@ -229,12 +230,23 @@ export function matches(e: KeyboardEvent, scope: ShortcutScope): ShortcutAction 
   };
   const evNorm = normalizeForPlatform(ev);
   const inInput = focusInInput();
-  for (const def of SHORTCUT_DEFS) {
-    if (def.scope !== scope) continue;
-    if (def.bareKeyOnly && inInput) continue;
-    const parsed = parseComboString(resolvedCombo(def.id));
-    if (!parsed) continue;
-    if (combosEqual(normalizeForPlatform(parsed), evNorm)) return def.id;
+  // Bindings the user saved win over defaults. Without this, a default added
+  // in a later release shadows a chord the user had already assigned: a saved
+  // `font-zoom-in: "Mod+Shift+N"` would be taken by toggle-nav, which sits
+  // earlier in the table, and the user's action would silently stop firing.
+  const overridden = (id: ShortcutAction): boolean => {
+    const saved = overrides.get(id);
+    return !!saved && !!parseComboString(saved);
+  };
+  for (const pass of [true, false]) {
+    for (const def of SHORTCUT_DEFS) {
+      if (def.scope !== scope) continue;
+      if (def.bareKeyOnly && inInput) continue;
+      if (overridden(def.id) !== pass) continue;
+      const parsed = parseComboString(resolvedCombo(def.id));
+      if (!parsed) continue;
+      if (combosEqual(normalizeForPlatform(parsed), evNorm)) return def.id;
+    }
   }
   return null;
 }

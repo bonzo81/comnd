@@ -499,7 +499,18 @@ class App {
       });
     };
 
-    const currentWidth = () => nav.getBoundingClientRect().width;
+    // The shell's width transition animates getBoundingClientRect, so a
+    // keyboard step, a drag start or the shrink clamp taken mid-transition
+    // would compute from an intermediate value: Right-then-Left would not
+    // return to the original width and repeat presses would not accumulate
+    // the documented 16px/48px. Read the stored target instead; the CSS
+    // default covers the state before any change.
+    const targetWidth = () => {
+      const stored = Number.parseFloat(
+        getComputedStyle(nav).getPropertyValue("--local-nav-width"),
+      );
+      return Number.isFinite(stored) ? stored : nav.getBoundingClientRect().width;
+    };
 
     const applyWidth = (width: number) => {
       const max = maxWidth();
@@ -515,12 +526,12 @@ class App {
 
     resizer.setAttribute("aria-valuemin", String(MIN_WIDTH));
     resizer.setAttribute("aria-valuemax", String(maxWidth()));
-    resizer.setAttribute("aria-valuenow", String(Math.round(currentWidth())));
+    resizer.setAttribute("aria-valuenow", String(Math.round(targetWidth())));
 
     resizer.addEventListener("pointerdown", (e: PointerEvent) => {
       e.preventDefault();
       const startX = e.clientX;
-      const startWidth = currentWidth();
+      const startWidth = targetWidth();
       resizer.setPointerCapture(e.pointerId);
       resizer.classList.add("active");
       document.body.classList.add("nav-resizing");
@@ -547,8 +558,8 @@ class App {
 
     resizer.addEventListener("keydown", (e: KeyboardEvent) => {
       const step = e.shiftKey ? 48 : 16;
-      if (e.key === "ArrowRight") applyWidth(currentWidth() + step);
-      else if (e.key === "ArrowLeft") applyWidth(currentWidth() - step);
+      if (e.key === "ArrowRight") applyWidth(targetWidth() + step);
+      else if (e.key === "ArrowLeft") applyWidth(targetWidth() - step);
       else if (e.key === "Home") applyWidth(MIN_WIDTH);
       else if (e.key === "End") applyWidth(Number.MAX_SAFE_INTEGER);
       else return;
@@ -559,7 +570,7 @@ class App {
       const max = maxWidth();
       // Only take the width back when the window shrank past the clamp; a
       // plain resize must not undo a width the user chose.
-      if (currentWidth() > max) applyWidth(max);
+      if (targetWidth() > max) applyWidth(max);
       else resizer.setAttribute("aria-valuemax", String(max));
     });
   }

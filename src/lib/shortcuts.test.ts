@@ -215,6 +215,25 @@ describe("matches with overrides", () => {
     setOverrides({ "open-settings": "Mod+Alt+S" });
     expect(matches(key("S", { ctrl: true, alt: true }), "global")).toBe("open-settings");
   });
+
+  it("a saved override wins over a default added later", () => {
+    // Upgrade case: a user saved Mod+Shift+N for font zoom before toggle-nav
+    // existed. toggle-nav sits earlier in the table, so a single ordered pass
+    // would hand the chord to the nav and silently stop their zoom binding.
+    setOverrides({ "font-zoom-in": "Mod+Shift+N" });
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("font-zoom-in");
+    // The nav toggle keeps its default only while nothing overrides it.
+    expect(resolvedCombo("toggle-nav")).toBe("Mod+Shift+N");
+    setOverrides({});
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("toggle-nav");
+  });
+
+  it("an unparseable override does not outrank another action's default", () => {
+    // Hand-edited config, not the settings pane: the fallback is the default,
+    // so it must not jump the queue ahead of a later default binding.
+    setOverrides({ "font-zoom-in": "Mod" });
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("toggle-nav");
+  });
 });
 
 describe("matches on macOS", () => {

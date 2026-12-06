@@ -5081,6 +5081,70 @@ async function main() {
           `Nav resize: the nav panel did not follow its handle to the ceiling `
           + `(${Math.round(splitterMax.width)}px, handle says ${splitterMax.now}px)`,
         );
+
+        // The title bar now spans only the content column, so the global
+        // search has to size against the bar rather than the viewport. This is
+        // the narrowest supported window with the nav at its ceiling, which is
+        // the tightest bar the app can produce: the old 100vw cap ran the box
+        // under the window controls at exactly this point.
+        const fit = await browser.execute(() => {
+          const box = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            return { left: b.left, right: b.right, width: b.width };
+          };
+          return {
+            bar: box(".title-bar"),
+            search: box(".title-bar-search"),
+            controls: box(".title-bar-controls"),
+          };
+        });
+        assert(fit.search && fit.controls,
+          "Title bar fit: the search box or the window controls did not render");
+        assert(
+          fit.search.right <= fit.controls.left - 1,
+          `Title bar fit: the global search runs under the window controls `
+          + `(search ends at ${Math.round(fit.search.right)}, `
+          + `controls start at ${Math.round(fit.controls.left)})`,
+        );
+        assert(
+          fit.search.left >= fit.bar.left - 1 && fit.search.right <= fit.bar.right + 1,
+          `Title bar fit: the global search overflows the title bar `
+          + `(${Math.round(fit.search.left)}-${Math.round(fit.search.right)} `
+          + `inside ${Math.round(fit.bar.left)}-${Math.round(fit.bar.right)})`,
+        );
+        assert(
+          fit.search.width >= 140,
+          `Title bar fit: the global search collapsed to ${Math.round(fit.search.width)}px`,
+        );
+
+        // Keyboard steps must read the stored target, not the 160ms animated
+        // width. The harness's determinism stylesheet kills transitions, so
+        // drop it for this last check and prove two presses in a row accumulate
+        // 2 x 16px instead of both measuring an intermediate frame.
+        await browser.execute(() =>
+          document.getElementById("comnd-smoke-no-transitions")?.remove());
+        await browser.execute(() => document.querySelector(".nav-resizer")?.focus());
+        await browser.keys(["\uE011"]);
+        await browser.waitUntil(
+          async () => (await splitter()).now === 180,
+          {
+            timeout: WAIT_MS,
+            interval: 100,
+            timeoutMsg: "Nav resize: Home did not return the nav panel to 180px",
+          },
+        );
+        await browser.keys(["\uE014", "\uE014"]);
+        await browser.waitUntil(
+          async () => (await splitter()).now === 212,
+          {
+            timeout: WAIT_MS,
+            interval: 100,
+            timeoutMsg: "Nav resize: two ArrowRight presses did not accumulate 2 x 16px "
+              + "(the step was computed from the animated width, not the target)",
+          },
+        );
       },
     },
     {
