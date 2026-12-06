@@ -251,16 +251,29 @@ describe("forwardPaintStart", () => {
     })).toBe(40);
   });
 
+  it("uses the newline span when the cursor row did not advance", () => {
+    // At full scrollback the cursor row stays put, so a stale `lineBefore`
+    // points at the blank row below the output and the newline count has to
+    // find the rows the chunk wrote.
+    expect(forwardPaintStart({
+      ...base,
+      startRow: null,
+      lineBefore: 42,
+      endRow: 42,
+      text: "\r\nERROR\r\n",
+    })).toBe(39);
+  });
+
   it("clamps a stale enqueue row when the marker was disposed", () => {
-    // The rows the chunk could not have reached are dropped, so a trimmed
-    // marker cannot paint output far above the write.
+    // A row above the write cannot have been written by it, so the range
+    // starts no later than the rows the chunk could have reached.
     expect(forwardPaintStart({
       ...base,
       startRow: null,
       lineBefore: 900,
       endRow: 42,
       text: "a\r\nb\r\n",
-    })).toBe(42);
+    })).toBe(39);
   });
 });
 

@@ -125,8 +125,10 @@ function firstSegment(text: string): string {
  * content, so this chunk only appended to a line that is not ours.
  *
  * With the marker gone (its line trimmed, or the alternate buffer cleared it)
- * the range falls back to the rows this chunk could have written, never above
- * the row the chunk was enqueued on.
+ * the range falls back to the newest rows this chunk could have written. That
+ * matters at full scrollback, where the cursor row does not advance: there
+ * `lineBefore` equals `endRow`, so it cannot bound the write and the newline
+ * count has to.
  */
 export function forwardPaintStart({
   startRow,
@@ -136,10 +138,10 @@ export function forwardPaintStart({
   startRowText,
 }: ForwardPaintInput): number {
   if (startRow === null) {
-    return Math.min(
-      endRow,
-      Math.max(lineBefore, endRow - text.split("\n").length),
-    );
+    if (lineBefore < endRow) return lineBefore;
+    // Soft-wrapped rows are not counted, so this can start later than the
+    // chunk's first row; it never starts after `endRow`.
+    return Math.max(0, endRow - text.split("\n").length);
   }
 
   const leading = leadingLineBreaks(text);

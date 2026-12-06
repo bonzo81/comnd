@@ -137,12 +137,17 @@ for 300ms after real output, so typing straight after a command would be painted
   echo: the remote device owns echo, and recolouring it would require local echo
   (forbidden by `docs/specs/02-technical-architecture.md`).
 - **Command output** (contains newlines) → painted, from the first row the chunk
-  wrote; leading newlines are skipped so the echoed command row above is not
-  rescanned.
+  wrote; the row a leading newline terminated is skipped, so the echoed command
+  above is not rescanned.
 - **First output chunk** is painted too: the gate no longer depends on a flag
   that is set after the write.
-- **Partial output line** is painted once its newline arrives, which is when the
-  line is complete in the buffer.
+- **Partial output line** is painted each time a chunk starts writing on its
+  row, so the part that is a complete match is coloured as it arrives. A match
+  that only completes when a *later* chunk supplies its text or its newline is
+  not recovered here: that chunk either appends to a row that already held
+  content, or terminates a row, and both are skipped because they may be the
+  echoed command. The retro pass (toggling highlighting, or a column resize)
+  picks those lines up. See the known gap in the retro window section.
 
 ### Interactive-app bypass (`vi`, `more`, `top`)
 

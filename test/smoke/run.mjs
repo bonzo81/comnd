@@ -3937,13 +3937,29 @@ async function main() {
           interval: 100,
           timeoutMsg: "Output highlight: a resize while on did not replace the window's decorations",
         });
-        // The replacements must actually paint: a repaint that registered
-        // decorations over the wrong columns would pass the check above.
+        // The replacements must actually paint, and on the matched text: a
+        // repaint that registered decorations over the wrong columns would
+        // pass a bare "some cell is yellow" check.
         await browser.execute(() => window.__comndTerminal.scrollToBottom());
         await waitFor(browser, () =>
           [...document.querySelectorAll(".xterm-rows span")]
             .some((element) => element.style.color === "rgb(255, 215, 0)"),
         "Output highlight: the repaint after a resize coloured no visible cell");
+        const paintedText = await browser.execute(() => {
+          const yellow = "rgb(255, 215, 0)";
+          return [...document.querySelectorAll(".xterm-rows > div")]
+            .flatMap((row) => {
+              const text = [...row.querySelectorAll("span")]
+                .filter((span) => span.style.color === yellow)
+                .map((span) => span.textContent ?? "")
+                .join("");
+              return text ? [text] : [];
+            });
+        });
+        assert(
+          paintedText.length > 0 && paintedText.every((text) => text === "10.0.0.1"),
+          `Output highlight: the repaint coloured ${JSON.stringify(paintedText)}, not the matched address`,
+        );
 
         await setHighlight(false);
         await waitFor(browser, () =>
