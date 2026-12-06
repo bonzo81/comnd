@@ -5122,7 +5122,10 @@ async function main() {
         // Keyboard steps must read the stored target, not the 160ms animated
         // width. The harness's determinism stylesheet kills transitions, so
         // drop it for this last check and prove two presses in a row accumulate
-        // 2 x 16px instead of both measuring an intermediate frame.
+        // 2 x 16px instead of both measuring an intermediate frame. Separate
+        // key commands, because WebKitGTK coalesces identical keys sent in one
+        // keys() call; the 25ms gap is far shorter than the transition, so a
+        // step that read the rendered width still lands mid-animation.
         await browser.execute(() =>
           document.getElementById("comnd-smoke-no-transitions")?.remove());
         await browser.execute(() => document.querySelector(".nav-resizer")?.focus());
@@ -5135,7 +5138,9 @@ async function main() {
             timeoutMsg: "Nav resize: Home did not return the nav panel to 180px",
           },
         );
-        await browser.keys(["\uE014", "\uE014"]);
+        await browser.keys(["\uE014"]);
+        await pause(25);
+        await browser.keys(["\uE014"]);
         await browser.waitUntil(
           async () => (await splitter()).now === 212,
           {
