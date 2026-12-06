@@ -6,17 +6,24 @@
   top: 50%;
   transform: translate(-50%, -50%);
   z-index: 10;
+  /* The bar now spans only the content column, so a viewport-based cap
+     overstates the room: at a 1100px window with the nav at its 420px max the
+     bar is ~648px while 100vw still reads 1100px, and the centred box ran
+     under Minimize. Size against the bar and reserve the window-control stack
+     either side of centre (three 44px buttons plus a gap), so the box can
+     never reach the controls however wide the nav gets. */
+  --local-search-gutter: calc(3 * 44px + 2 * var(--space-2));
+  width: min(480px, calc(100% - 2 * var(--local-search-gutter)));
 }
 
 .title-bar-search {
   position: relative;
   display: flex;
   align-items: center;
-  /* Capped against the viewport width so the centered box can never
-     reach the right-edge stack (import · update · settings · window
-     controls ≈ 256px) or the app title on the left. The 240px floor
-     keeps the input usable even below the app's 800px minimum width. */
-  width: min(480px, 60vw, max(240px, calc(100vw - 640px)));
+  /* The wrap owns the bar-aware cap; the box fills it. Below ~536px of bar
+     this drops under the old 240px floor on purpose: not covering the window
+     controls outranks keeping the field wide. */
+  width: 100%;
   height: 32px;
   padding: 0 var(--space-2) 0 0;
   background: var(--color-surface-elevated);

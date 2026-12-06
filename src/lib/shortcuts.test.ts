@@ -215,6 +215,25 @@ describe("matches with overrides", () => {
     setOverrides({ "open-settings": "Mod+Alt+S" });
     expect(matches(key("S", { ctrl: true, alt: true }), "global")).toBe("open-settings");
   });
+
+  it("a saved override wins over a default added later", () => {
+    // Upgrade case: a user saved Mod+Shift+N for font zoom before toggle-nav
+    // existed. toggle-nav sits earlier in the table, so a single ordered pass
+    // would hand the chord to the nav and silently stop their zoom binding.
+    setOverrides({ "font-zoom-in": "Mod+Shift+N" });
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("font-zoom-in");
+    // The nav toggle keeps its default only while nothing overrides it.
+    expect(resolvedCombo("toggle-nav")).toBe("Mod+Shift+N");
+    setOverrides({});
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("toggle-nav");
+  });
+
+  it("an unparseable override does not outrank another action's default", () => {
+    // Hand-edited config, not the settings pane: the fallback is the default,
+    // so it must not jump the queue ahead of a later default binding.
+    setOverrides({ "font-zoom-in": "Mod" });
+    expect(matches(key("N", { ctrl: true, shift: true }), "global")).toBe("toggle-nav");
+  });
 });
 
 describe("matches on macOS", () => {
@@ -505,7 +524,7 @@ describe("initShortcuts", () => {
 
 describe("SHORTCUT_DEFS", () => {
   it("defaults match the spec table and are unique per id", () => {
-    expect(SHORTCUT_DEFS.length).toBe(14);
+    expect(SHORTCUT_DEFS.length).toBe(15);
     const ids = new Set(SHORTCUT_DEFS.map((d) => d.id));
     expect(ids.size).toBe(SHORTCUT_DEFS.length);
     for (const def of SHORTCUT_DEFS) {
@@ -517,6 +536,14 @@ describe("SHORTCUT_DEFS", () => {
   it("new-connection and disconnect resolve to their spec-table defaults", () => {
     expect(resolvedCombo("new-connection")).toBe("Mod+N");
     expect(resolvedCombo("disconnect")).toBe("Mod+Shift+Q");
+  });
+
+  it("toggle-nav resolves to Mod+Shift+N and is global", () => {
+    const def = SHORTCUT_DEFS.find((d) => d.id === "toggle-nav");
+    expect(def).toBeDefined();
+    expect(def!.scope).toBe("global");
+    expect(resolvedCombo("toggle-nav")).toBe("Mod+Shift+N");
+    expect(reservedComboReason("Mod+Shift+N")).toBeNull();
   });
 
   it("the side panel toggle is terminal-scoped and never Ctrl+W", () => {

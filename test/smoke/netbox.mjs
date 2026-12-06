@@ -102,7 +102,7 @@ async function waitForText(browser, selector, expected) {
 }
 
 async function openNetboxSettings(browser) {
-  await click(browser, "#title-bar-settings");
+  await click(browser, "#nav-settings");
   await click(browser, '.settings-nav-item[data-item-id="netbox"]');
   // The pane's async load re-renders the whole screen, so this wait must not
   // hold a node handle across that render (issue #126).

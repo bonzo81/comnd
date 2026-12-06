@@ -1,15 +1,161 @@
 /* â”€â”€â”€ Left Nav Panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-.app-nav {
-  width: 240px;
-  flex-shrink: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+/* Full-height nav column (issue #287). The 44px top row reserves the title
+   bar's height, so the first nav section starts at the same y as the content
+   column. The column stops above the status bar, which spans the app width
+   (user-adjusted layout). The width lives in --local-nav-width so the resizer
+   can change it and the collapsed rule can zero it without losing the choice. */
+.app-nav-shell {
+  --local-nav-width: 240px;
+  width: var(--local-nav-width);
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--color-surface-primary);
+  border-right: 1px solid var(--color-border);
+  transition: width 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav-top {
+  flex: 0 0 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+}
+
+.nav-collapse-btn,
+.nav-reveal-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.nav-collapse-btn:hover,
+.nav-reveal-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.nav-collapse-btn:focus-visible,
+.nav-reveal-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.nav-collapse-btn svg,
+.nav-reveal-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The reveal control keeps the in-nav toggle's top-left coordinates: shell
+   left 8 + nav padding 8 = 16, top 6. It only exists while collapsed. */
+.nav-reveal-btn {
+  position: fixed;
+  top: var(--space-1-5);
+  left: var(--space-4);
+  z-index: 20;
+  display: none;
+  -webkit-app-region: no-drag;
+}
+
+.nav-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: var(--space-2);
+}
+
+.nav-footer-btn {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.nav-footer-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.nav-footer-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.nav-footer-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.app-nav {
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow-y: auto;
   /* Reading Comfort scales the labels but not the panel, so a long folder or
      host name is revealed by scrolling this box rather than by truncating it
      (ADR 024). Both axes theme their scrollbar from base.css. */
   overflow-x: auto;
+}
+
+/* Collapsed: the shell leaves the flow, the content takes the same 8px frame
+   as the status bar, and the reveal control keeps the top-left slot. */
+.nav-collapsed .app-nav-shell {
+  width: 0;
+  border-right: 0;
+  overflow: hidden;
+}
+
+/* The scroll box clips its own content; the fixed rows must not paint over
+   the content column while the shell is at zero width. */
+.nav-collapsed .nav-top,
+.nav-collapsed .nav-footer {
+  visibility: hidden;
+}
+
+.nav-collapsed .app-body {
+  gap: 0;
+}
+
+.nav-collapsed .nav-resizer {
+  display: none;
+}
+
+.nav-collapsed .nav-reveal-btn {
+  display: flex;
+}
+
+.nav-collapsed .title-bar-title {
+  padding-left: calc(var(--space-4) + var(--space-8) + var(--space-1));
+}
+
+/* The collapse animation is for a state change, not for a drag: a pointer
+   resize must track the pointer without a 160ms width lag. */
+body.nav-resizing .app-nav-shell {
+  transition: none;
 }
 
 /* The rows size to their own text so nothing truncates, then the panel takes
@@ -561,6 +707,7 @@ body.nav-resizing * {
    the duration (not `animation: none`) also keeps the collapse/expand
    keyframes settling on their final state. */
 @media (prefers-reduced-motion: reduce) {
+  .app-nav-shell,
   .app-nav,
   .app-nav *,
   .app-nav *::before,

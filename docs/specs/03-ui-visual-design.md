@@ -145,8 +145,11 @@ Rules that the table implies:
 * **Sidebar min width:** 240px (collapses if dragged smaller)
 * **Sidebar resizable:** yes — drag the divider between terminal and sidebar
 * **Sidebar mode:** push (resizes the terminal, does NOT overlay it)
+* **Nav panel height:** runs from the window's top edge to the top of the status bar. The title bar and content column start at the nav's right edge, so the title bar never crosses the nav side. The status bar is full app width beneath both columns, and the nav stops above it.
 * **Nav panel default width:** 240px
-* **Nav panel resizable:** yes — 180–420px, further capped at 40% of the body row so the content column keeps the larger share; drag the divider or focus it and use ←/→ (Shift: 48px step), Home/End for the limits
+* **Nav panel resizable:** yes — 180–420px, further capped at 40% of the body row so the content column keeps the larger share; drag the divider or focus it and use ←/→ (Shift: 48px step), Home/End for the limits. The divider spans the nav's full height.
+* **Nav panel collapsed:** hidden, with a 32px panel toggle at the top-left of the nav. When collapsed, the reveal control keeps the same top-left slot (it does not drop to the content edge), the content column takes the width, and the toggle exposes `aria-expanded`/`aria-controls`. The state persists in Web Storage (`comnd.nav.collapsed`); `Ctrl+Shift+N` toggles it. Settings is hidden with the nav while collapsed; `Ctrl+,` still opens it.
+* **Nav footer:** Settings sits at the bottom-left of the nav (icon, tooltip "Settings"). The live-sessions control stays in the status bar, which spans the full app width with the current view, Reading Comfort and the shortcuts button.
 * **Nav panel overflow:** folder and host names render in full and the panel scrolls horizontally instead of truncating; rows grow with `--text-scale`, both scrollbars follow the theme (ADR 024)
 * **Dropdown max height:** 8 visible items, scroll indicator if more
 * **Dropdown item height:** 32px
@@ -345,7 +348,7 @@ Cancel button available at all stages. On failure, error overlay with retry butt
 ```
 
 * **Icon rail (left):** one labeled button per page — icon + text: General, Logging, Theme, Terminal, Reading Comfort, LLM API / KB Import, Auth Integrations, NetBox, Shortcuts (icons from `src/lib/icons.ts`). Flat — no borders on items; the active page is a **filled pill** (accent-tint background + accent text), mirroring the nav panel's active sub-item. Keyboard: roving tabindex (`↑`/`↓`/`Home`/`End`, Enter/Space activate) with the standard visible focus ring.
-* **Nav panel:** no Settings section — the entry point is the **title-bar cog** (left of the minimize button, tooltip "Settings"; the conditional update indicator sits left of it). The icon rail is the single page switcher.
+* **Nav panel:** no Settings section — the entry point is the **Settings button in the nav footer** (bottom-left, icon, tooltip "Settings"). The icon rail is the single page switcher. When the nav is collapsed, `Ctrl+,` still opens Settings.
 * **Content pane:** max-width 720px, left-aligned. No per-page title heading — the rail is the title.
 * **SettingRow:** label + short description left, control right-aligned on the same baseline. Wide widgets (log paths, textarea, filter multi-select) use a block variant: label on top, full-width control below.
 * **Group labels:** small, muted, uppercase (`--color-text-tertiary`), separated by whitespace only — no bold section headings, no divider rules.

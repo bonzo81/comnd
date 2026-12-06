@@ -57,6 +57,10 @@ import {
 import { initContextMenu, setToggleState } from "./lib/a11y";
 import { buildControlsMenu, syncControlsMenu } from "./lib/terminal-controls-menu";
 import { tabText } from "./lib/tab-description";
+import { readStorage, writeStorage } from "./lib/storage";
+import {
+  NAV_COLLAPSED_KEY, navCollapsedFromStorage, navCollapsedToStorage,
+} from "./lib/nav-collapse";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
@@ -107,6 +111,14 @@ class App {
   private replayScreen: ReplayScreen | null = null;
   private contentCol: HTMLElement;
   private bodyRow: HTMLElement;
+  /** Content-column stack: title bar, content column, status bar stays in #app. */
+  private appMain: HTMLElement;
+  /** Full-height nav column: top reserve, scroll box and footer. */
+  private navShell: HTMLElement;
+  private navResizer: HTMLElement | null = null;
+  private navCollapseBtn: HTMLButtonElement | null = null;
+  private navRevealBtn: HTMLButtonElement | null = null;
+  private navCollapsed = false;
   private navPanel: NavPanel;
 
   // Session tabs — one per live SSH session, keyed by session id. A host may
@@ -157,6 +169,11 @@ class App {
     this.container = document.getElementById("app")!;
     setAppTheme(getAppTheme());
 
+    // Restore the collapsed nav before the first paint so the title bar never
+    // flashes expanded on a profile that hid the panel.
+    this.navCollapsed = navCollapsedFromStorage(readStorage(NAV_COLLAPSED_KEY));
+    this.container.classList.toggle("nav-collapsed", this.navCollapsed);
+
     // The window-close guard reads live status off the tab map.
     sessionStatesForClose = () =>
       [...this.tabs.values()].map((t) => t.view.connectionStatus);
@@ -193,6 +210,9 @@ class App {
       void emitTo("panel", "comnd:shortcuts", getOverrides()).catch(() => {});
       this.publishPanelPreferences();
       this.updatePanelButtonShortcut();
+      // Overrides load after the nav buttons exist, and a rebind changes the
+      // advertised chord: keep the title and aria-keyshortcuts current.
+      this.syncNavCollapseState();
     });
 
     // Theme and Reading Comfort are per-document: the undocked panel would
@@ -247,11 +267,16 @@ class App {
     this.settingsScreen.onTreeChanged = () => void this.navPanel.refresh();
     void this.settingsScreen.mount(this.settingsWrapper);
 
-    // Body row — nav panel left, content right
+    // Body row — full-height nav column left, content column right. The
+    // status bar stays a direct child of #app so it spans the whole app width
+    // (issue #287, user-adjusted layout).
     this.bodyRow = document.createElement("div");
     this.bodyRow.className = "app-body";
     this.container.appendChild(this.bodyRow);
-    this.bodyRow.appendChild(this.contentCol);
+    this.appMain = document.createElement("div");
+    this.appMain.className = "app-main";
+    this.bodyRow.appendChild(this.appMain);
+    this.appMain.appendChild(this.contentCol);
 
     this.kbScreen = new KbScreen(
       () => this.showView("connections"),
@@ -267,11 +292,24 @@ class App {
     );
     void this.hostScreen.mount(this.hostScreenWrapper);
 
-    // Left nav panel (accordion sections + host tree)
+    // Left nav column — top reserve with the collapse control, the scroll
+    // box (NavPanel owns its innerHTML) and the footer with Settings.
+    this.navShell = document.createElement("div");
+    this.navShell.className = "app-nav-shell";
+    this.navShell.id = "app-nav-shell";
+    this.bodyRow.insertBefore(this.navShell, this.appMain);
+
+    const navTop = document.createElement("div");
+    navTop.className = "nav-top";
+    this.navCollapseBtn = this.createNavToggleButton("nav-collapse-btn", "Collapse navigation");
+    navTop.appendChild(this.navCollapseBtn);
+    this.navShell.appendChild(navTop);
+
     const navContainer = document.createElement("div");
     navContainer.className = "app-nav";
-    this.bodyRow.insertBefore(navContainer, this.contentCol);
-    this.initNavResize(navContainer);
+    navContainer.id = "app-nav-region";
+    this.navShell.appendChild(navContainer);
+    this.initNavResize(this.navShell);
     this.navPanel = new NavPanel(navContainer, {
       onSelectHost: (hostId) => {
         this.showView("connections");
@@ -306,6 +344,26 @@ class App {
     });
     void this.navPanel.mount();
 
+    const navFooter = document.createElement("div");
+    navFooter.className = "nav-footer";
+    const settingsBtn = document.createElement("button");
+    settingsBtn.type = "button";
+    settingsBtn.id = "nav-settings";
+    settingsBtn.className = "nav-footer-btn";
+    settingsBtn.title = "Settings";
+    settingsBtn.setAttribute("aria-label", "Settings");
+    settingsBtn.innerHTML = icons.settings;
+    settingsBtn.addEventListener("click", () => this.showView("settings"));
+    navFooter.appendChild(settingsBtn);
+    this.navShell.appendChild(navFooter);
+
+    // The reveal control keeps the in-nav collapse control's top-left slot.
+    this.navRevealBtn = this.createNavToggleButton("nav-reveal-btn", "Show navigation panel");
+    this.navRevealBtn.addEventListener("click", () => this.setNavCollapsed(false));
+    this.navCollapseBtn.addEventListener("click", () => this.setNavCollapsed(true));
+    this.container.appendChild(this.navRevealBtn);
+    this.syncNavCollapseState();
+
     log.info(LogTag.App, "Initialized");
     void this.syncLogLevel();
     void this.syncLogStatus();
@@ -320,12 +378,93 @@ class App {
     void checkForUpdatesNow();
   }
 
+  private createNavToggleButton(id: string, label: string): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = id;
+    button.className = id === "nav-reveal-btn" ? "nav-reveal-btn" : "nav-collapse-btn";
+    button.setAttribute("aria-controls", "app-nav-region");
+    button.setAttribute("aria-expanded", String(!this.navCollapsed));
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-keyshortcuts", ariaKeyShortcuts("toggle-nav"));
+    button.title = `${label} (${formatCombo(resolvedCombo("toggle-nav"))})`;
+    button.innerHTML = icons.panelLeft;
+    button.style.setProperty("-webkit-app-region", "no-drag");
+    return button;
+  }
+
+  /** Apply the current state without persisting it or moving focus. */
+  private syncNavCollapseState(): void {
+    // A rebind can fire before the shell is built; nothing to paint yet.
+    if (!this.navShell) return;
+    this.container.classList.toggle("nav-collapsed", this.navCollapsed);
+    this.navShell.toggleAttribute("inert", this.navCollapsed);
+    if (this.navCollapsed) this.navShell.setAttribute("aria-hidden", "true");
+    else this.navShell.removeAttribute("aria-hidden");
+
+    const label = this.navCollapsed ? "Expand navigation panel" : "Collapse navigation panel";
+    const hint = formatCombo(resolvedCombo("toggle-nav"));
+    for (const button of [this.navCollapseBtn, this.navRevealBtn]) {
+      if (!button) continue;
+      button.setAttribute("aria-expanded", String(!this.navCollapsed));
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-keyshortcuts", ariaKeyShortcuts("toggle-nav"));
+      button.title = `${label} (${hint})`;
+    }
+
+    // The resizer is display:none while collapsed; when it comes back the
+    // announced value must be the width the user last chose, not 0.
+    if (!this.navCollapsed && this.navResizer) {
+      const width = Number.parseFloat(
+        getComputedStyle(this.navShell).getPropertyValue("--local-nav-width"),
+      );
+      if (Number.isFinite(width)) {
+        this.navResizer.setAttribute("aria-valuenow", String(Math.round(width)));
+      }
+    }
+  }
+
+  /**
+   * Collapse or expand the nav. Focus only moves when it would otherwise be
+   * stranded: collapsing with focus inside the nav, or on its resizer, sends it
+   * to the reveal control, and expanding from the reveal control sends it back
+   * to the in-nav toggle. A shortcut pressed while the terminal has focus
+   * leaves it there.
+   */
+  private setNavCollapsed(collapsed: boolean): void {
+    if (this.navCollapsed === collapsed) {
+      this.syncNavCollapseState();
+      return;
+    }
+    const active = document.activeElement;
+    // The resizer is a sibling of the nav column, so it needs naming too:
+    // collapsing hides it, and a hidden control cannot keep focus.
+    const focusInNav = active instanceof Node && this.navShell.contains(active);
+    const resizerWasFocused = active === this.navResizer;
+    const revealWasFocused = active === this.navRevealBtn;
+
+    this.navCollapsed = collapsed;
+    writeStorage(NAV_COLLAPSED_KEY, navCollapsedToStorage(collapsed));
+    this.syncNavCollapseState();
+
+    if (collapsed && (focusInNav || resizerWasFocused)) this.navRevealBtn?.focus();
+    else if (!collapsed && (revealWasFocused || focusInNav)) this.navCollapseBtn?.focus();
+
+    // The content column changed width; the terminal's ResizeObserver and the
+    // suggestion/ghost overlays already listen for this event. The second
+    // dispatch lands after the 160ms width transition so the resizer's clamp
+    // sees the settled width on a narrow window.
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    window.setTimeout(() => window.dispatchEvent(new Event("resize")), 200);
+  }
+
   /**
    * Drag the boundary between the nav panel and the content column.
    *
-   * The width is session state, exactly like the terminal sidebar's: nothing
-   * is persisted, and the clamp is re-applied on a window resize so a narrow
-   * window never squeezes the content column out. The nav carries the full
+   * The width is session state, exactly like the terminal sidebar's: the width
+   * is not persisted, and the clamp is re-applied on a window resize so a
+   * narrow window never squeezes the content column out. The collapsed state
+   * is persisted separately (`nav-collapse.ts`). The nav carries the full
    * folder and host names (ADR 024), so a wide tree is readable by growing the
    * panel instead of wrapping rows.
    */
@@ -336,7 +475,8 @@ class App {
     resizer.setAttribute("role", "separator");
     resizer.setAttribute("aria-orientation", "vertical");
     resizer.setAttribute("aria-label", "Resize navigation panel");
-    this.bodyRow.insertBefore(resizer, this.contentCol);
+    this.navResizer = resizer;
+    this.bodyRow.insertBefore(resizer, this.appMain);
 
     const MIN_WIDTH = 180;
     const MAX_WIDTH = 420;
@@ -359,12 +499,25 @@ class App {
       });
     };
 
-    const currentWidth = () => nav.getBoundingClientRect().width;
+    // The shell's width transition animates getBoundingClientRect, so a
+    // keyboard step, a drag start or the shrink clamp taken mid-transition
+    // would compute from an intermediate value: Right-then-Left would not
+    // return to the original width and repeat presses would not accumulate
+    // the documented 16px/48px. Read the stored target instead; the CSS
+    // default covers the state before any change.
+    const targetWidth = () => {
+      const stored = Number.parseFloat(
+        getComputedStyle(nav).getPropertyValue("--local-nav-width"),
+      );
+      return Number.isFinite(stored) ? stored : nav.getBoundingClientRect().width;
+    };
 
     const applyWidth = (width: number) => {
       const max = maxWidth();
       const next = Math.round(Math.min(max, Math.max(MIN_WIDTH, width)));
-      nav.style.width = `${next}px`;
+      // The shell reads this property; the collapsed class sets width 0
+      // without destroying the width the user chose.
+      nav.style.setProperty("--local-nav-width", `${next}px`);
       resizer.setAttribute("aria-valuemin", String(MIN_WIDTH));
       resizer.setAttribute("aria-valuemax", String(max));
       resizer.setAttribute("aria-valuenow", String(next));
@@ -373,12 +526,12 @@ class App {
 
     resizer.setAttribute("aria-valuemin", String(MIN_WIDTH));
     resizer.setAttribute("aria-valuemax", String(maxWidth()));
-    resizer.setAttribute("aria-valuenow", String(Math.round(currentWidth())));
+    resizer.setAttribute("aria-valuenow", String(Math.round(targetWidth())));
 
     resizer.addEventListener("pointerdown", (e: PointerEvent) => {
       e.preventDefault();
       const startX = e.clientX;
-      const startWidth = currentWidth();
+      const startWidth = targetWidth();
       resizer.setPointerCapture(e.pointerId);
       resizer.classList.add("active");
       document.body.classList.add("nav-resizing");
@@ -405,8 +558,8 @@ class App {
 
     resizer.addEventListener("keydown", (e: KeyboardEvent) => {
       const step = e.shiftKey ? 48 : 16;
-      if (e.key === "ArrowRight") applyWidth(currentWidth() + step);
-      else if (e.key === "ArrowLeft") applyWidth(currentWidth() - step);
+      if (e.key === "ArrowRight") applyWidth(targetWidth() + step);
+      else if (e.key === "ArrowLeft") applyWidth(targetWidth() - step);
       else if (e.key === "Home") applyWidth(MIN_WIDTH);
       else if (e.key === "End") applyWidth(Number.MAX_SAFE_INTEGER);
       else return;
@@ -417,7 +570,7 @@ class App {
       const max = maxWidth();
       // Only take the width back when the window shrank past the clamp; a
       // plain resize must not undo a width the user chose.
-      if (currentWidth() > max) applyWidth(max);
+      if (targetWidth() > max) applyWidth(max);
       else resizer.setAttribute("aria-valuemax", String(max));
     });
   }
@@ -483,23 +636,9 @@ class App {
     makeBtn("□", () => void getCurrentWindow().toggleMaximize(), "Maximize");
     makeBtn("×", () => void getCurrentWindow().close(), "Close");
 
-    // Settings cog — permanently left of the minimize window button (first
-    // child of the controls group). The conditional update indicator is
-    // inserted left of the controls group (see initUpdateIndicator), so the
-    // final right-edge order is: import · update · cog · minimize/max/close.
-    const settingsBtn = document.createElement("button");
-    settingsBtn.className = "title-bar-btn";
-    settingsBtn.id = "title-bar-settings";
-    settingsBtn.style.setProperty("-webkit-app-region", "no-drag");
-    settingsBtn.innerHTML = icons.settings;
-    settingsBtn.title = "Settings";
-    settingsBtn.setAttribute("aria-label", "Settings");
-    settingsBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.showView("settings");
-    });
-    controls.insertBefore(settingsBtn, controls.firstChild);
-
+    // The Settings entry point now lives in the nav footer (issue #287). The
+    // conditional import and update indicators still sit left of the window
+    // controls: import · update · minimize/max/close.
     bar.appendChild(title);
 
     // Global search — centered in the title bar (absolute, relative to the bar)
@@ -518,7 +657,7 @@ class App {
     bar.appendChild(searchWrap);
 
     bar.appendChild(controls);
-    this.container.insertBefore(bar, this.container.firstChild);
+    this.appMain.insertBefore(bar, this.contentCol);
     this.initImportIndicator(bar);
     this.initUpdateIndicator(bar);
   }
@@ -1887,6 +2026,12 @@ class App {
           }
           return;
         }
+
+        // Ctrl+Shift+N — hide/expand the nav column (issue #287).
+        case "toggle-nav":
+          e.preventDefault();
+          this.setNavCollapsed(!this.navCollapsed);
+          return;
 
         // Ctrl+N — new connection, the same seam as the nav panel's
         // New Connection button (spec 11 "Also decided").

@@ -368,6 +368,11 @@
   color: var(--color-accent);
   cursor: pointer;
   -webkit-app-region: no-drag;
+  /* Conditional chrome inside the always-present right-hand stack: paint above
+     the centred search wrap (z-index 10) so a narrow bar never lets the search
+     swallow a click on this button. */
+  position: relative;
+  z-index: 11;
 }
 .title-import-indicator[hidden] { display: none; }
 .title-import-indicator:hover { background: var(--color-surface-hover); }
@@ -387,6 +392,9 @@
   color: var(--color-warning);
   cursor: pointer;
   -webkit-app-region: no-drag;
+  /* Same reason as .title-import-indicator: keep clicks off the search wrap. */
+  position: relative;
+  z-index: 11;
 }
 .title-update-indicator[hidden] { display: none; }
 .title-update-indicator:hover { background: var(--color-surface-hover); }
