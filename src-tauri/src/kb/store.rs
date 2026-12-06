@@ -97,7 +97,7 @@ impl KbStore {
         }
 
         // Sort alphabetically by name
-        commands.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        commands.sort_by_key(|cmd| cmd.name.to_lowercase());
 
         // Validate tokens — log warnings, never fail the load (a single typo
         // should not brick the app). See docs/plans/plan-kb-token-engine.md § 1.1.
@@ -151,8 +151,7 @@ impl KbStore {
             }
         }
         // Re-sort after merge
-        self.commands
-            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        self.commands.sort_by_key(|cmd| cmd.name.to_lowercase());
     }
 }
 
