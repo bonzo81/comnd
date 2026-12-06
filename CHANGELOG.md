@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.10.0](https://github.com/bonzo81/comnd/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Features
+
+* **nav:** full-height nav with settings at its foot ([#299](https://github.com/bonzo81/comnd/issues/299)) ([f26690d](https://github.com/bonzo81/comnd/commit/f26690da3359e97a05f8bbc480326e6d468eae3c)), closes [#287](https://github.com/bonzo81/comnd/issues/287)
+* **terminal:** add an event explorer with native overview ruler marks ([#294](https://github.com/bonzo81/comnd/issues/294)) ([d4573e9](https://github.com/bonzo81/comnd/commit/d4573e9e4896df41a4bed058cfb03ba1f4297dfc))
+
+
+### Bug Fixes
+
+* **panel:** own the undocked panel from the main window on Windows ([#295](https://github.com/bonzo81/comnd/issues/295)) ([043c36a](https://github.com/bonzo81/comnd/commit/043c36ad4213f56552acc527b839237a0d562f05))
+* **suggestions:** accept the highlighted row on Enter and refocus on click ([#289](https://github.com/bonzo81/comnd/issues/289)) ([83160ed](https://github.com/bonzo81/comnd/commit/83160edf67329e74c3811b5f7cd79057df074d27))
+* **suggestions:** fail open when the CLI mode is unconfirmed ([#288](https://github.com/bonzo81/comnd/issues/288)) ([24ac5d5](https://github.com/bonzo81/comnd/commit/24ac5d532176150e4ff7f5cbe36b6756c0a134cb))
+* **suggestions:** float repeatable flags before required positionals ([#297](https://github.com/bonzo81/comnd/issues/297)) ([52e717b](https://github.com/bonzo81/comnd/commit/52e717bcd145181765d5bc69890daed2132e5d9b))
+* **suggestions:** suppress suggestions in pagers and full-screen tools ([#293](https://github.com/bonzo81/comnd/issues/293)) ([2c83796](https://github.com/bonzo81/comnd/commit/2c83796b8c2d91660bc55e6956038358c5130e25))
+* **terminal:** keep scrollback on reconnect and make the banner opaque ([#292](https://github.com/bonzo81/comnd/issues/292)) ([9a93d60](https://github.com/bonzo81/comnd/commit/9a93d605212216225c9d17d62fdbfd88c6e59a75))
+* **terminal:** make output highlighting reversible ([#298](https://github.com/bonzo81/comnd/issues/298)) ([7d74563](https://github.com/bonzo81/comnd/commit/7d745630e327100a75515879dda1c216c9bb308a))
+
+
+### Dependencies
+
+* **deps:** bump base64 from 0.22.1 to 0.23.1 in /src-tauri ([#302](https://github.com/bonzo81/comnd/issues/302)) ([1f93f2e](https://github.com/bonzo81/comnd/commit/1f93f2e7c379c0a83e67886f228814fe88b7d8e4))
+* **deps:** bump chrono from 0.4.44 to 0.4.45 in /src-tauri ([#305](https://github.com/bonzo81/comnd/issues/305)) ([30eee4b](https://github.com/bonzo81/comnd/commit/30eee4bdb457bdda9d037d1df1908d6f13f29095))
+* **deps:** bump dirs from 6.0.0 to 7.0.0 in /src-tauri ([#310](https://github.com/bonzo81/comnd/issues/310)) ([ff51697](https://github.com/bonzo81/comnd/commit/ff516970676a411b65979ac94dc98bf90675979a))
+* **deps:** bump scraper from 0.19.1 to 0.29.0 in /src-tauri ([#300](https://github.com/bonzo81/comnd/issues/300)) ([a94d949](https://github.com/bonzo81/comnd/commit/a94d949f333f1f79743309dbc863a85d380ecbb0))
+* **deps:** bump serde from 1.0.228 to 1.0.229 in /src-tauri ([#308](https://github.com/bonzo81/comnd/issues/308)) ([911a98a](https://github.com/bonzo81/comnd/commit/911a98a531c384976061c95cde756b953da3fca0))
+* **deps:** bump tauri from 2.12.5 to 2.12.7 in /src-tauri ([#303](https://github.com/bonzo81/comnd/issues/303)) ([ec35910](https://github.com/bonzo81/comnd/commit/ec35910eb811082fc92206b7d78460a12272cc67))
+* **deps:** bump uuid from 1.21.0 to 1.29.3 in /src-tauri ([#311](https://github.com/bonzo81/comnd/issues/311)) ([1b1580a](https://github.com/bonzo81/comnd/commit/1b1580ac30365b2401149d76e1efe10b3ff2b274))
+* **deps:** bump zip from 9.8.2 to 9.9.0 in /src-tauri ([#309](https://github.com/bonzo81/comnd/issues/309)) ([0159ff3](https://github.com/bonzo81/comnd/commit/0159ff3c553a9b070f724609422f5dcbf3549c87))
+* **deps:** keep the tauri set on 2.12/2.8 and take the rest of the group ([#307](https://github.com/bonzo81/comnd/issues/307)) ([fe8470c](https://github.com/bonzo81/comnd/commit/fe8470c29365f37a5d11bee8dd4481dfedb451b9))
+
 ## [0.9.0](https://github.com/bonzo81/comnd/compare/v0.8.0...v0.9.0) (2026-12-02)
 
 
