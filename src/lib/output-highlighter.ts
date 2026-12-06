@@ -79,12 +79,13 @@ export class OutputHighlighter {
       if (char === "\n") breaks++;
     }
     // The first break completes a line an earlier chunk started.
-    if (this.partialLine && breaks > 0) breaks--;
+    const completed = this.partialLine && breaks > 0 ? breaks - 1 : breaks;
 
     const unterminated = text.length > 0 && !text.endsWith("\n");
-    // A chunk that opens a line no earlier chunk started adds one.
-    const opensLine = unterminated && !this.partialLine;
+    // An unterminated tail opens a line unless it merely extends the one an
+    // earlier chunk left open.
+    const opensLine = unterminated && (breaks > 0 || !this.partialLine);
     this.partialLine = unterminated;
-    return breaks + (opensLine ? 1 : 0);
+    return completed + (opensLine ? 1 : 0);
   }
 }

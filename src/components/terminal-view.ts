@@ -82,7 +82,7 @@ import {
 import { getAutoCopyEnabled, setAutoCopyEnabled } from "../lib/auto-copy";
 import { OutputHighlighter } from "../lib/output-highlighter";
 import { rulesForPlatform, type HighlightRule } from "../lib/highlight-rules";
-import { RetroHighlighter, RetroHighlightScheduler, leadingLineBreaks } from "../lib/retro-highlight";
+import { RetroHighlighter, RetroHighlightScheduler, forwardPaintStart } from "../lib/retro-highlight";
 import { getOutputHighlightEnabled, setOutputHighlightEnabled } from "../lib/output-highlight";
 import { initContextMenu } from "../lib/a11y";
 import { readStorage, writeStorage } from "../lib/storage";
@@ -1067,15 +1067,22 @@ export class TerminalView {
             const b = this.terminal?.buffer.active;
             if (!b) return;
             const end = b.baseY + b.cursorY;
-            const start = this.writeStartMarker && !this.writeStartMarker.isDisposed
-              ? this.writeStartMarker.line
-              : lineBefore;
+            const marker = this.writeStartMarker;
+            const startRow = marker && !marker.isDisposed ? marker.line : null;
             this.anchorWriteStart();
             this.timestampGutter?.onWrite(lineBefore, end);
             // A chunk already in flight when the toggle turned off must not
             // repaint the cells it was going to decorate.
             if (!getOutputHighlightEnabled()) return;
-            const first = start + leadingLineBreaks(text);
+            const first = forwardPaintStart({
+              startRow,
+              lineBefore,
+              endRow: end,
+              text,
+              startRowText: startRow !== null && startRow >= 0
+                ? b.getLine(startRow)?.translateToString(true) ?? null
+                : null,
+            });
             if (first < 0 || first >= b.length) return;
             if (paint) {
               this.retroHighlighter?.decorateRows(this.highlightRules, first, end);

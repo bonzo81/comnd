@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { IBuffer, IBufferCell, IBufferLine, IDecoration, IMarker, IDecorationOptions } from "@xterm/xterm";
 import type { HighlightRule } from "./highlight-rules";
 import {
+  forwardPaintStart,
   leadingLineBreaks,
   planRetroWindow,
   RETRO_WINDOW_MAX_CHARS,
@@ -205,6 +206,61 @@ describe("leadingLineBreaks", () => {
     expect(leadingLineBreaks("a\r\nb")).toBe(0);
     expect(leadingLineBreaks("\r\nabc")).toBe(1);
     expect(leadingLineBreaks("\r\n\r\nabc\r\n")).toBe(2);
+  });
+});
+
+describe("forwardPaintStart", () => {
+  const base = { lineBefore: 40, endRow: 42, startRowText: null };
+
+  it("starts on the marker row when the chunk opens a fresh line", () => {
+    expect(forwardPaintStart({
+      ...base,
+      startRow: 40,
+      text: "10.0.0.1\r\n",
+      startRowText: "10.0.0.1",
+    })).toBe(40);
+  });
+
+  it("skips the row a chunk's leading newline terminated", () => {
+    // That row may be the echoed command the user just submitted, and colouring
+    // echo is out of scope, so a match completed only by this newline stays
+    // plain until a retro pass repaints it.
+    expect(forwardPaintStart({ ...base, startRow: 40, text: "\r\n" })).toBe(41);
+    expect(forwardPaintStart({ ...base, startRow: 40, text: "\r\n\r\n" })).toBe(42);
+  });
+
+  it("skips a row the chunk appended to", () => {
+    // The last echoed character can be coalesced with the device's reply, so
+    // the chunk begins on the prompt row. Its first segment is a tail, not the
+    // whole line, and rescanning the row would colour the echoed command.
+    expect(forwardPaintStart({
+      ...base,
+      startRow: 40,
+      text: "a\r\n10.0.0.1\r\n",
+      startRowText: "user@host:~$ x localhost-a",
+    })).toBe(41);
+  });
+
+  it("falls back to the chunk's own row span when the marker was disposed", () => {
+    expect(forwardPaintStart({
+      ...base,
+      startRow: null,
+      lineBefore: 40,
+      endRow: 42,
+      text: "a\r\nb\r\n",
+    })).toBe(40);
+  });
+
+  it("clamps a stale enqueue row when the marker was disposed", () => {
+    // The rows the chunk could not have reached are dropped, so a trimmed
+    // marker cannot paint output far above the write.
+    expect(forwardPaintStart({
+      ...base,
+      startRow: null,
+      lineBefore: 900,
+      endRow: 42,
+      text: "a\r\nb\r\n",
+    })).toBe(42);
   });
 });
 

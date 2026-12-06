@@ -64,14 +64,16 @@ describe("OutputHighlighter.shouldDecorate", () => {
     }
   });
 
-  it("counts a line split across chunks once", () => {
+  it("counts each line when the chunks split at the newline", () => {
     const highlighter = new OutputHighlighter("linux-bash");
 
-    // One logical line delivered in 499 fragments plus its newline: a
-    // segment-per-chunk count would report 500 lines and trip the threshold.
-    for (let index = 0; index < 499; index++) {
-      expect(highlighter.shouldDecorate("x")).toBe(true);
+    // "a" opens a line; each "\na" closes it and opens the next, so every
+    // chunk is one line. 501 lines in the window crosses the 500-line mark.
+    expect(highlighter.shouldDecorate("a")).toBe(true);
+    let decorated = 0;
+    for (let index = 0; index < 500; index++) {
+      if (highlighter.shouldDecorate("\na")) decorated++;
     }
-    expect(highlighter.shouldDecorate("x\n")).toBe(true);
+    expect(decorated).toBe(499);
   });
 });

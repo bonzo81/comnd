@@ -91,6 +91,66 @@ export function leadingLineBreaks(text: string): number {
   return match[0].split("\n").length - 1;
 }
 
+export interface ForwardPaintInput {
+  /** Row the next write starts on, or null when the marker was disposed. */
+  startRow: number | null;
+  /** Cursor row captured when the chunk was enqueued. */
+  lineBefore: number;
+  /** Cursor row after the chunk parsed. */
+  endRow: number;
+  text: string;
+  /** Text of `startRow` after parsing, or null when it could not be read. */
+  startRowText: string | null;
+}
+
+/** The chunk's text up to its first newline, without the `\r`. */
+function firstSegment(text: string): string {
+  const breakAt = text.indexOf("\n");
+  const head = breakAt < 0 ? text : text.slice(0, breakAt);
+  return head.endsWith("\r") ? head.slice(0, -1) : head;
+}
+
+/**
+ * First row a forward paint pass should scan.
+ *
+ * A chunk that opens with newlines terminated the line above it, and that row
+ * is skipped: it may be the echoed command the user just submitted, and
+ * colouring echo is out of scope.
+ *
+ * A chunk that begins mid-row can be either new output (a blank row, or a
+ * partial line this chunk finishes) or the tail of an echoed command, which
+ * happens whenever the last echoed character is coalesced with the device's
+ * reply. The two are told apart by the row itself: if it still ends with the
+ * chunk's own first segment and is longer than it, the row carried earlier
+ * content, so this chunk only appended to a line that is not ours.
+ *
+ * With the marker gone (its line trimmed, or the alternate buffer cleared it)
+ * the range falls back to the rows this chunk could have written, never above
+ * the row the chunk was enqueued on.
+ */
+export function forwardPaintStart({
+  startRow,
+  lineBefore,
+  endRow,
+  text,
+  startRowText,
+}: ForwardPaintInput): number {
+  if (startRow === null) {
+    return Math.min(
+      endRow,
+      Math.max(lineBefore, endRow - text.split("\n").length),
+    );
+  }
+
+  const leading = leadingLineBreaks(text);
+  if (leading > 0) return startRow + leading;
+
+  const head = firstSegment(text);
+  const row = startRowText ?? "";
+  if (row.length > head.length && row.endsWith(head)) return startRow + 1;
+  return startRow;
+}
+
 /**
  * Plan a bottom-anchored window that ends above the cursor row (the prompt or
  * input line) and includes whole rows until either cap binds.

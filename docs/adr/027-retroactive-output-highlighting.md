@@ -111,7 +111,14 @@ leaving `ERROR` or `WARNING` completely plain.
   recolours rows whether or not we paint them.
 - Harder: the forward pass needs the row an output chunk starts on. A saved row goes stale when
   scrollback is full and rows are trimmed, and when a column reflow renumbers them, so the start is
-  a marker re-registered after each parsed write: markers follow their line through trim and reflow.
+  a marker re-registered after each parsed write: markers follow their line through trim, insert,
+  delete and reflow.
+- Harder: the forward pass cannot tell an echoed command row from device output. It skips the row a
+  chunk's leading newline terminated, and it skips the row a chunk merely appended to (the row is
+  longer than the chunk's first segment), which is how a coalesced echo stays plain. A match
+  completed only when a later chunk supplies the newline therefore stays plain until a retro pass
+  repaints it, which is the gap the ANSI transform had. Colouring echo was the alternative and is
+  out of scope.
 - Harder: the forward pass reads the buffer back after each write and registers a decoration per
   match instead of splicing bytes. The burst fallback (500 lines in 1,000 ms, counted by line rather
   than by chunk, 500 ms cooldown) and the live-decoration cap bound that cost.

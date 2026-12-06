@@ -3836,12 +3836,13 @@ async function main() {
             rows: rows.length,
             plain: rows.every((row) => [...row.querySelectorAll("span")]
               .every((span) => span.style.color !== yellow)),
+            text: rows.map((row) => (row.textContent ?? "").slice(0, 40)),
           };
         });
         assert(echoRows.rows >= 2,
           `Output highlight: expected both echoed commands on screen, saw ${echoRows.rows} row(s)`);
         assert(echoRows.plain,
-          "Output highlight: an echoed command row was painted");
+          `Output highlight: an echoed command row was painted ${JSON.stringify(echoRows.text)}`);
 
         // Fill the viewport so the scroll-position check is meaningful.
         for (let index = 0; index < 24; index++) await runCommand("fill");
@@ -3936,6 +3937,13 @@ async function main() {
           interval: 100,
           timeoutMsg: "Output highlight: a resize while on did not replace the window's decorations",
         });
+        // The replacements must actually paint: a repaint that registered
+        // decorations over the wrong columns would pass the check above.
+        await browser.execute(() => window.__comndTerminal.scrollToBottom());
+        await waitFor(browser, () =>
+          [...document.querySelectorAll(".xterm-rows span")]
+            .some((element) => element.style.color === "rgb(255, 215, 0)"),
+        "Output highlight: the repaint after a resize coloured no visible cell");
 
         await setHighlight(false);
         await waitFor(browser, () =>

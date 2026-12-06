@@ -442,6 +442,14 @@ markers plus decorations.
   passthrough, a host with no rules) still sweeps its rows for device colour and
   drops any highlight there. The device owns those cells, and a recolour that
   keeps the same characters cannot be caught by text validation.
+- **Known gap (echo):** the row a chunk's first newline terminates is never
+  painted, and a chunk that begins mid-row is not painted on that row either
+  when the row already carried earlier content (detected by comparing the row
+  with the chunk's first segment). The second path is how the echoed command
+  stays plain when the device coalesces it with the reply. The cost is that a
+  match completed only when a later chunk delivers its newline stays plain
+  until a retro pass (toggling on, or a column resize) repaints it, which is the
+  same gap the ANSI transform had.
 - **Bold rule:** the `bold` rule was removed from the rule sets, and
   `matchLine` drops any bold rule, because decorations cannot bold and the rule
   would otherwise claim a line that a colour rule should win.
