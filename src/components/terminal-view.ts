@@ -1082,6 +1082,7 @@ export class TerminalView {
               startRowText: startRow !== null && startRow >= 0
                 ? b.getLine(startRow)?.translateToString(true) ?? null
                 : null,
+              cols: this.terminal?.cols ?? 80,
             });
             if (first < 0 || first >= b.length) return;
             if (paint) {

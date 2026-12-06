@@ -101,6 +101,8 @@ export interface ForwardPaintInput {
   text: string;
   /** Text of `startRow` after parsing, or null when it could not be read. */
   startRowText: string | null;
+  /** Terminal width, used to estimate the rows a chunk wrapped onto. */
+  cols: number;
 }
 
 /** The chunk's text up to its first newline, without the `\r`. */
@@ -127,8 +129,10 @@ function firstSegment(text: string): string {
  * With the marker gone (its line trimmed, or the alternate buffer cleared it)
  * the range falls back to the newest rows this chunk could have written. That
  * matters at full scrollback, where the cursor row does not advance: there
- * `lineBefore` equals `endRow`, so it cannot bound the write and the newline
- * count has to.
+ * `lineBefore` equals `endRow`, so it cannot bound the write and the estimate
+ * has to. The estimate adds the rows the text could have soft-wrapped onto,
+ * because only the buffer shows where wraps landed and starting inside a
+ * wrapped line would miss the rows above it.
  */
 export function forwardPaintStart({
   startRow,
@@ -136,12 +140,12 @@ export function forwardPaintStart({
   endRow,
   text,
   startRowText,
+  cols,
 }: ForwardPaintInput): number {
   if (startRow === null) {
     if (lineBefore < endRow) return lineBefore;
-    // Soft-wrapped rows are not counted, so this can start later than the
-    // chunk's first row; it never starts after `endRow`.
-    return Math.max(0, endRow - text.split("\n").length);
+    const wrapped = Math.ceil(text.length / Math.max(1, cols));
+    return Math.max(0, endRow - (text.split("\n").length + wrapped));
   }
 
   const leading = leadingLineBreaks(text);

@@ -210,7 +210,7 @@ describe("leadingLineBreaks", () => {
 });
 
 describe("forwardPaintStart", () => {
-  const base = { lineBefore: 40, endRow: 42, startRowText: null };
+  const base = { lineBefore: 40, endRow: 42, startRowText: null, cols: 80 };
 
   it("starts on the marker row when the chunk opens a fresh line", () => {
     expect(forwardPaintStart({
@@ -251,17 +251,17 @@ describe("forwardPaintStart", () => {
     })).toBe(40);
   });
 
-  it("uses the newline span when the cursor row did not advance", () => {
+  it("estimates the rows when the cursor row did not advance", () => {
     // At full scrollback the cursor row stays put, so a stale `lineBefore`
-    // points at the blank row below the output and the newline count has to
-    // find the rows the chunk wrote.
+    // points at the blank row below the output and the estimate has to find the
+    // rows the chunk wrote: three newlines plus one wrapped row at 80 columns.
     expect(forwardPaintStart({
       ...base,
       startRow: null,
       lineBefore: 42,
       endRow: 42,
       text: "\r\nERROR\r\n",
-    })).toBe(39);
+    })).toBe(38);
   });
 
   it("clamps a stale enqueue row when the marker was disposed", () => {
@@ -273,7 +273,21 @@ describe("forwardPaintStart", () => {
       lineBefore: 900,
       endRow: 42,
       text: "a\r\nb\r\n",
-    })).toBe(39);
+    })).toBe(38);
+  });
+
+  it("estimates the rows a chunk soft-wrapped onto", () => {
+    // Three newlines plus 240 characters at 80 columns: the newline count alone
+    // would start inside the wrapped line and miss the rows above it.
+    const text = `\r\nERROR\r\n${"x".repeat(240)}\r\n`;
+    const start = forwardPaintStart({
+      ...base,
+      startRow: null,
+      lineBefore: 42,
+      endRow: 42,
+      text,
+    });
+    expect(start).toBe(42 - (4 + 4));
   });
 });
 
@@ -643,6 +657,40 @@ describe("RetroHighlighter.decorateRows", () => {
 
     expect(highlighter.releaseDeviceColored(0, 0)).toBe(0);
     expect(fake.registrations).toHaveLength(0);
+  });
+
+  it("paints output above a wrapped line when the marker was disposed", () => {
+    // A write that scrolled over a soft-wrapped line: "\r\nERROR\r\n" plus a
+    // line that wraps. The rows are the ERROR row, the wrapped line's four
+    // rows, and the prompt; the estimate must start above the wrapped line.
+    const wrapped = fakeLine([..."x".repeat(240)].map((ch) => ({ chars: ch })), {
+      wrapped: true,
+    });
+    const fake = fakeTerminal(fakeBuffer(
+      [
+        textLine("ERROR"),
+        textLine("x".repeat(80)),
+        wrapped,
+        textLine("x".repeat(80)),
+        textLine("x".repeat(78)),
+        textLine("Router#"),
+      ],
+      { cursorY: 5 },
+    ));
+    const text = `\r\nERROR\r\n${"x".repeat(240)}\r\n`;
+    const start = forwardPaintStart({
+      startRow: null,
+      lineBefore: 5,
+      endRow: 5,
+      text,
+      startRowText: null,
+      cols: 80,
+    });
+
+    expect(start).toBe(0);
+    const highlighter = new RetroHighlighter(fake.terminal);
+    expect(highlighter.decorateRows(RULES, start, 5)).toBe(1);
+    expect(fake.registrations[0].offset).toBe(-5);
   });
 });
 
