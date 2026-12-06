@@ -14,7 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2.11", features = [] }
-tauri-plugin-dialog = "2"
+# 2.9 raises the MSRV to rustc 1.94 and needs tauri 2.13 (rfd 0.18 / gtk 0.19);
+# hold at 2.8 until rust-toolchain.toml moves.
+tauri-plugin-dialog = "~2.8"
 # P1.4 — in-app updater (minisign) + relaunch after install (ADR-006)
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"

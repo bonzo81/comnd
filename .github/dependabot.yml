@@ -6,11 +6,34 @@ updates:
     directory: "/src-tauri"
     schedule:
       interval: "weekly"
+    # Tauri is one release train across both ecosystems: the tauri CLI aborts a
+    # build when the npm packages and the crates disagree on major.minor, and
+    # tauri 2.13 needs tauri-plugin-dialog 2.9 (rfd 0.18 / gtk 0.19), which raises
+    # the MSRV to rustc 1.94. Until rust-toolchain.toml moves, take patch
+    # updates only and bump tauri, its CLI and its plugins as one manual set.
+    ignore:
+      - dependency-name: "tauri"
+        update-types:
+          - "version-update:semver-minor"
+      - dependency-name: "tauri-plugin-dialog"
+        update-types:
+          - "version-update:semver-minor"
 
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Same Tauri release train as the cargo entry above; see the note there.
+    ignore:
+      - dependency-name: "@tauri-apps/api"
+        update-types:
+          - "version-update:semver-minor"
+      - dependency-name: "@tauri-apps/cli"
+        update-types:
+          - "version-update:semver-minor"
+      - dependency-name: "@tauri-apps/plugin-dialog"
+        update-types:
+          - "version-update:semver-minor"
     groups:
       # vitest and its coverage provider share one release train:
       # @vitest/coverage-v8 peer-requires an exact match on vitest, so separate
