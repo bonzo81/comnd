@@ -1,36 +1,36 @@
 /**
- * Output Highlighter — line-buffered transform that injects ANSI color codes
- * into streamed command output for network/Unix contexts.
+ * Forward output-highlight gate.
  *
- * Pipeline: SSH output text → [transform] → string with injected ANSI → xterm
+ * Output highlighting no longer rewrites the byte stream: both the forward and
+ * retro passes paint spans with buffer decorations (see retro-highlight.ts), so
+ * turning the feature off can dispose every highlight. This module keeps the
+ * one decision the forward path still owns: whether a chunk should be painted,
+ * including the burst-rate fallback that leaves large dumps plain.
  *
  * Gating is enforced by the CALLER (terminal-view.ts):
- *   - Only active when receivingOutput === true (command output, not echo)
+ *   - Only active for real output (command output, not echo)
  *   - Only active when tracker.isPassthrough === false (not vi/more/top)
- *   - Only active when feature flag is on
+ *   - Only active when the feature flag is on
  *   - Only active when outputHighlighter !== null
  *
- * This module is purely the transform. It does NOT decide WHEN to run.
- *
- * See docs/plans/plan-terminal-output-highlighting.md.
+ * See docs/plans/014-plan-terminal-output-highlighting.md and
+ * docs/adr/027-retroactive-output-highlighting.md.
  */
 
 import { HighlightRule, rulesForPlatform } from "./highlight-rules";
-import { ANSI_CODES, ANSI_RESET } from "./highlight-palette";
-import { matchLine } from "./highlight-spans";
 
-const ANSI_DETECT = /\x1b\[/;
 const BURST_LINE_THRESHOLD = 500;
 const BURST_WINDOW_MS = 1000;
 const BURST_COOLDOWN_MS = 500;
 
 export class OutputHighlighter {
   private rules: HighlightRule[] = [];
-  private lineBuffer = "";
   private burstMode = false;
   private lineCount = 0;
   private windowStart = 0;
   private lastBurstLine = 0;
+  /** A previous chunk ended mid-line, so this chunk continues that line. */
+  private partialLine = false;
 
   constructor(platform: string) {
     this.setPlatform(platform);
@@ -39,34 +39,19 @@ export class OutputHighlighter {
   /** Update platform rules (e.g. on reconnect to a different host type). */
   setPlatform(platform: string): void {
     this.rules = rulesForPlatform(platform);
-    this.lineBuffer = "";
+    this.burstMode = false;
+    this.lineCount = 0;
+    this.partialLine = false;
   }
 
   /**
-   * Transform a chunk of output text. Splits on newlines and applies rules
-   * to each line (including the trailing partial line). Returns a string
-   * (possibly with injected ANSI) to write to xterm.
+   * Whether a chunk of output should be painted. Large dumps pass through
+   * undecorated while the line rate stays above the threshold; the flag clears
+   * after a quiet window.
    */
-  transform(text: string): string {
-    if (this.rules.length === 0) return text;
+  shouldDecorate(text: string): boolean {
+    if (this.rules.length === 0) return false;
 
-    this.lineBuffer += text;
-    const lines = this.lineBuffer.split("\n");
-    this.lineBuffer = "";
-
-    let out = "";
-    for (let i = 0; i < lines.length; i++) {
-      if (i > 0) out += "\n";
-      if (lines[i]) out += this.transformLine(lines[i]);
-    }
-    return out;
-  }
-
-  private transformLine(line: string): string {
-    // Skip lines with existing ANSI — device already colored it
-    if (ANSI_DETECT.test(line)) return line;
-
-    // Burst-rate fallback — pass through during large dumps
     const now = Date.now();
     if (now - this.windowStart > BURST_WINDOW_MS) {
       this.windowStart = now;
@@ -75,28 +60,32 @@ export class OutputHighlighter {
         this.burstMode = false;
       }
     }
-    this.lineCount++;
+    this.lineCount += this.countLines(text);
     if (this.lineCount > BURST_LINE_THRESHOLD) {
       this.burstMode = true;
       this.lastBurstLine = now;
     }
-    if (this.burstMode) return line;
+    return !this.burstMode;
+  }
 
-    // Apply rules, tracking claimed spans to avoid overlap (first rule wins)
-    const spans = matchLine(line, this.rules);
-    if (spans.length === 0) return line;
-
-    // Build output by splicing ANSI codes around matched spans
-    let result = "";
-    let pos = 0;
-    for (const span of spans) {
-      result += line.substring(pos, span.start);
-      result += `\x1b[${ANSI_CODES[span.color]}m`;
-      result += line.substring(span.start, span.start + span.length);
-      result += ANSI_RESET;
-      pos = span.start + span.length;
+  /**
+   * Lines this chunk adds. Counting chunk segments would double every line the
+   * device terminates, so a stream of single-line chunks would trip the burst
+   * threshold at half the line count the threshold is named for.
+   */
+  private countLines(text: string): number {
+    let breaks = 0;
+    for (const char of text) {
+      if (char === "\n") breaks++;
     }
-    result += line.substring(pos);
-    return result;
+    // The first break completes a line an earlier chunk started.
+    const completed = this.partialLine && breaks > 0 ? breaks - 1 : breaks;
+
+    const unterminated = text.length > 0 && !text.endsWith("\n");
+    // An unterminated tail opens a line unless it merely extends the one an
+    // earlier chunk left open.
+    const opensLine = unterminated && (breaks > 0 || !this.partialLine);
+    this.partialLine = unterminated;
+    return completed + (opensLine ? 1 : 0);
   }
 }

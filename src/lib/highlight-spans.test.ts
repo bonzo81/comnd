@@ -30,4 +30,15 @@ describe("matchLine", () => {
     expect(matchLine("up up", rules)).toHaveLength(2);
     expect(matchLine("up up", rules)).toHaveLength(2);
   });
+
+  it("ignores a bold rule so it cannot claim a colour rule's span", () => {
+    // The bold rule ran first by priority and claimed the whole line, which
+    // starved the red rule and left `ERROR` completely plain.
+    const rules: HighlightRule[] = [
+      { pattern: /^[A-Z][A-Z ]+$/, color: "bold", priority: 5 },
+      { pattern: /(?:^|[^A-Za-z0-9])error(?=$|[^A-Za-z0-9])/gi, color: "red", priority: 20 },
+    ];
+
+    expect(matchLine("ERROR", rules)).toEqual([{ start: 0, length: 5, color: "red" }]);
+  });
 });

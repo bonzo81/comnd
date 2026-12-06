@@ -26,10 +26,11 @@ timestamps feature) does not write the buffer, so it cannot change cell
 attributes — but in xterm 6 `IDecorationOptions` accepts `foregroundColor` and
 `backgroundColor` (`#RRGGBB`) together with `x`, `width` and `layer`, and the
 DOM renderer (which this app uses; no WebGL addon is loaded) applies those as
-cell colour overrides. That is the mechanism the retroactive window uses; it is
-not a substitute for the byte-stream transform on the forward path.
-Writing a custom renderer addon would mean reimplementing the WebGL/DOM renderer
-— massive overkill for color injection.
+cell colour overrides. Both paint paths use that mechanism: the retro pass paints
+the recent window, and the forward pass paints the cells a chunk just wrote. The
+colour is therefore a decoration rather than bytes, so turning the toggle off can
+dispose it. Writing a custom renderer addon would mean reimplementing the
+WebGL/DOM renderer — massive overkill for decoration painting.
 
 **Code highlighters** (highlight.js, shiki, prismjs):
 
@@ -105,36 +106,48 @@ ssh-output event
 ```
 ssh-output event
   → decode base64 bytes → text
-  → if highlighter.enabled AND receivingOutput AND NOT promptDetector.passthrough:
-      transformed = highlighter.transform(text, platform)
-      terminal.write(transformed)     // string with injected ANSI
-  else:
-      terminal.write(bytes)           // raw bytes, unchanged
-  → promptDetector.feed(text)          // ALWAYS original text, never transformed
+  → terminal.write(bytes)              // raw bytes, unchanged
+  → if highlighter.enabled AND text carries a newline AND NOT promptDetector.passthrough:
+      after the write parses, paint the rows it touched with decorations
+  → promptDetector.feed(text)          // ALWAYS original text
   → (receivingOutput flag logic unchanged)
 ```
 
+The forward path does not rewrite the byte stream. It re-reads, in the write
+callback, the buffer rows the chunk wrote and registers one `foregroundColor`
+decoration per match. The start row is a marker re-registered after every parsed
+write, because a saved row goes stale when scrollback is full and rows are
+trimmed, and when a column reflow renumbers them. Turning the feature off
+disposes every decoration, so the cells render plain without a rewrite.
+
 **Critical invariant:** `promptDetector.feed()` always receives the ORIGINAL
-text, never the transformed text. Injected ANSI codes would corrupt the prompt
-regex matching (see `src/lib/prompt-detector.ts:39` — patterns use `^...$` anchors
-on ANSI-stripped text; injecting ANSI before the strip would break matches).
+text. The detector must see exactly what the device sent: a synthetic colour
+escape would corrupt the prompt regex matching (see
+`src/lib/prompt-detector.ts:39` — patterns use `^...$` anchors on ANSI-stripped
+text).
 
-### Why gate on `receivingOutput`
+### Why the gate is a newline, not `receivingOutput`
 
-`receivingOutput` (tracked in `terminal-view.ts:119`, set at line 668) is the
-existing signal that distinguishes command output from keystroke echo. It
-becomes `true` when output contains a newline, and resets to `false` 300ms after
-the last newline-bearing chunk.
+The paint pass reads whole lines back from the buffer, not the chunk, so a chunk
+that carries no newline is either keystroke echo or a half-written line. Matching
+it would colour the command the user is typing: `receivingOutput` stays `true`
+for 300ms after real output, so typing straight after a command would be painted.
 
-- **Echo** (single chars, no newline) → `receivingOutput === false` → passthrough.
-  We must NOT color echo: the remote device owns echo, and recoloring it would
-  require local echo (forbidden by `docs/specs/02-technical-architecture.md`).
-- **Command output** (multi-line, contains newlines) → `receivingOutput === true`
-  → highlighter applies rules line-by-line.
-- **First output chunk** (the one that flips the flag via its newline) is written
-  BEFORE the flag is set (line 652 write, line 668 flag set). That chunk passes
-  through untransformed. This is correct and desirable — that chunk is typically
-  the echoed command line, not result output.
+- **Echo** (single chars, no newline) → no newline → no paint. We must NOT colour
+  echo: the remote device owns echo, and recolouring it would require local echo
+  (forbidden by `docs/specs/02-technical-architecture.md`).
+- **Command output** (contains newlines) → painted, from the first row the chunk
+  wrote; the row a leading newline terminated is skipped, so the echoed command
+  above is not rescanned.
+- **First output chunk** is painted too: the gate no longer depends on a flag
+  that is set after the write.
+- **Partial output line** is painted each time a chunk starts writing on its
+  row, so the part that is a complete match is coloured as it arrives. A match
+  that only completes when a *later* chunk supplies its text or its newline is
+  not recovered here: that chunk either appends to a row that already held
+  content, or terminates a row, and both are skipped because they may be the
+  echoed command. The retro pass (toggling highlighting, or a column resize)
+  picks those lines up. See the known gap in the retro window section.
 
 ### Interactive-app bypass (`vi`, `more`, `top`)
 
@@ -170,7 +183,7 @@ heuristic safety valve, not a precise throttle — correctness over smoothness.
 Track in `OutputHighlighter`:
 - `private lineCount = 0`
 - `private windowStart = 0` (timestamp)
-- On each `transform()` call that processes lines: increment, check window,
+- On each `shouldDecorate()` call that processes a chunk: count its lines, check window,
   set `burstMode` if exceeded, reset window.
 
 ## Highlighting rules
@@ -192,19 +205,16 @@ Platform keys match `knowledge-base/` directory names exactly:
 
 ### Rule application algorithm (per line)
 
-1. If line contains existing ANSI escape sequences (`/\x1b\[/` test) → SKIP
-   the line entirely. The device already colored it; injecting more would
-   double-color or conflict. Use the existing `stripAnsi` from `src/lib/ansi.ts`
-   to detect, not to strip.
+1. If the logical line's cells already carry a non-default foreground or
+   background, SKIP it entirely. The device already coloured it; painting over
+   it would double-colour or conflict.
 2. Sort rules by `priority` (default 0).
 3. For each rule, find all matches in the line. Track match spans
    `[start, end)`.
 4. If a new match overlaps an already-claimed span, skip it (first rule wins).
-5. Build the output line by splicing ANSI color codes around each claimed span:
-   `\x1b[<color>m<matched-text>\x1b[0m`. Reset to default foreground after each
-   span (use `\x1b[39m` to reset only foreground, not `\x1b[0m` which resets
-   everything — preserves any device bold/underline that preceded it). Actually
-   use `\x1b[0m` for safety since we already skipped lines with existing ANSI.
+5. Register one decoration per claimed span at the matched cell columns, with
+   `foregroundColor` from `DECORATION_COLORS`. Decorations cannot bold text, so
+   the `bold` rule is skipped.
 
 ### Rule source — MobaXterm reference
 
@@ -252,7 +262,7 @@ line). This is more permissive than `\b` and correctly handles Cisco output like
 |---|---|---|
 | File path: `/(?:[a-zA-Z0-9._-]+/)+[a-zA-Z0-9._-]+` | blue | `/etc/...`, `/var/log/...` |
 | `~/...` paths | blue | |
-| Man page section header: `^[A-Z][A-Z ]+$` (short uppercase lines) | bold | Use bold ANSI (`\x1b[1m`) |
+| Man page section header: `^[A-Z][A-Z ]+$` (short uppercase lines) | — | Removed: decorations cannot express bold, and the rule claimed the whole line at priority 5, so `ERROR`/`WARNING` lost their red/orange. `matchLine` drops any bold rule for the same reason. |
 | (inherits Common rules) | | |
 
 **`cisco-iosxe` and `cisco-nxos` (share rules — duplicate intentionally per AGENTS.md; derived from MobaXterm reference):**
@@ -285,10 +295,11 @@ rules like "color all numbers" — specificity is the design constraint.
 
 ## Color palette
 
-`src/lib/highlight-palette.ts` — maps semantic color names to ANSI SGR codes.
-ANSI 256-color codes chosen to match the existing design token semantics from
-`docs/specs/03-ui-visual-design.md` (these are FIXED constants, not CSS vars — ANSI
-codes go into the byte stream, not the DOM):
+`src/lib/highlight-palette.ts` — maps semantic colour names to fixed xterm
+256-colour indexes chosen to match the existing design token semantics from
+`docs/specs/03-ui-visual-design.md` (these are FIXED constants, not CSS vars).
+`DECORATION_COLORS` derives #RRGGBB equivalents from the same indexes, so both
+paint paths share one palette:
 
 ```ts
 export type AnsiColor =
@@ -313,7 +324,7 @@ export const ANSI_CODES: Record<AnsiColor, string> = {
 };
 ```
 
-Injection format: `\x1b[${ANSI_CODES[color]}m${text}\x1b[0m`.
+Decoration colour: `DECORATION_COLORS[color]` (#RRGGBB).
 
 These are tuned for the dark terminal theme (`#0F172A` background). A future
 enhancement could swap palettes for the light terminal theme, but for v1 both
@@ -379,9 +390,10 @@ The buffer is read-only (`IBufferLine` has no setter), so the retro pass does
 not rewrite, clear or reset it. It highlights the recent scrollback with
 markers plus decorations.
 
-- **Trigger:** only the off -> on transition of `comnd:output-highlight`,
-  per session. Nothing runs on output, nothing runs when the toggle is already
-  on, and turning the toggle off is a no-op.
+- **Trigger:** the retro pass runs only on the off -> on transition of
+  `comnd:output-highlight`, per session, and never when the toggle is already
+  on. The forward pass runs on output while the feature is on. Turning the
+  toggle off disposes every decoration, forward paint included.
 - **Scope:** the active session applies immediately; any other open session
   keeps the pass pending and applies it the next time it is the shown tab. A
   session opened after the toggle was enabled has no earlier output.
@@ -402,8 +414,8 @@ markers plus decorations.
   0-based cell column and `width` is a cell count; character offsets are mapped
   through `getCell().getWidth()` / `getChars()` so wide characters are covered.
 - **Shared matcher:** the overlap/priority logic lives in
-  `src/lib/highlight-spans.ts` and is used by both the forward transform and
-  the retro pass.
+  `src/lib/highlight-spans.ts` and is used by both the forward and retro
+  passes.
 - **Overwrites:** a decoration re-checks its source cells when it paints and
   disposes itself if the text changed, so a write over highlighted cells cannot
   colour unrelated text.
@@ -411,13 +423,41 @@ markers plus decorations.
   debounce and re-applies them to the reflowed window when the feature is still
   on. Markers track rows, not character columns, so the old coordinates cannot
   be reused.
-- **Idempotence:** a row that already has a live retro decoration is skipped,
-  so repeated off -> on does not stack spans. Disabling leaves existing
-  decorations in place.
+- **Idempotence:** a span whose cells are already covered by live decorations is
+  skipped, so the forward and retro passes — and repeated off -> on — do not
+  stack spans. A match that grows over an existing decoration replaces it,
+  because a decoration's width is fixed at registration and the new cells would
+  otherwise stay plain. Disabling disposes every decoration and its marker.
+- **Device recolour:** a logical line carrying a non-default foreground or
+  background is skipped, and any highlight already on its rows is dropped — the
+  device now owns those cells, and an unchanged-text recolour would otherwise
+  be hidden behind our colour.
 - **Cancellation:** disabling before a hidden tab is shown clears its pending
   pass, so the tab does not highlight when it is later shown.
-- **Known gap:** the `bold` rule (`^[A-Z][A-Z ]+$`) has no decoration
-  equivalent, so the retro pass skips it rather than inventing a colour.
+- **Forward paint (issue #283):** after each output write the rows the chunk
+  touched are re-read and matched. The start row is a marker re-registered after
+  every parsed write, not a saved row: a marker follows its line through
+  scrollback trim and a column reflow, and writes queue and parse later, so a
+  marker registered at enqueue time would point at an earlier queued chunk's
+  row. A partial line is painted as it stands; when it grows, the next pass adds
+  the new cells, replacing a decoration the match has outgrown. Live decorations
+  across both paths are capped at `MAX_LIVE_DECORATIONS` (4,000), oldest evicted
+  first.
+- **Skipped chunks:** a chunk written without painting (burst fallback,
+  passthrough, a host with no rules) still sweeps its rows for device colour and
+  drops any highlight there. The device owns those cells, and a recolour that
+  keeps the same characters cannot be caught by text validation.
+- **Known gap (echo):** the row a chunk's first newline terminates is never
+  painted, and a chunk that begins mid-row is not painted on that row either
+  when the row already carried earlier content (detected by comparing the row
+  with the chunk's first segment). The second path is how the echoed command
+  stays plain when the device coalesces it with the reply. The cost is that a
+  match completed only when a later chunk delivers its newline stays plain
+  until a retro pass (toggling on, or a column resize) repaints it, which is the
+  same gap the ANSI transform had.
+- **Bold rule:** the `bold` rule was removed from the rule sets, and
+  `matchLine` drops any bold rule, because decorations cannot bold and the rule
+  would otherwise claim a line that a colour rule should win.
 
 See `docs/adr/027-retroactive-output-highlighting.md` for the decision and its
 consequences.
@@ -426,9 +466,10 @@ consequences.
 
 | File | Action | Lines (est.) |
 |---|---|---|
-| `src/lib/output-highlighter.ts` | **New** — line-buffered transform, gating, burst fallback, rule application | ~150 |
+| `src/lib/output-highlighter.ts` | **New** — forward paint gate + burst fallback | ~60 |
+| `src/lib/retro-highlight.ts` | **New** (issue #256) — decoration painter for the retro window and forward output | ~420 |
 | `src/lib/highlight-rules.ts` | **New** — per-platform rule sets + `HighlightRule` interface | ~120 |
-| `src/lib/highlight-palette.ts` | **New** — `AnsiColor` type + `ANSI_CODES` map | ~25 |
+| `src/lib/highlight-palette.ts` | **New** — `AnsiColor` type + colour-index map (`DECORATION_COLORS` derives the hex table) | ~25 |
 | `src/lib/output-highlight.ts` | **New** — feature flag get/set + window event (toggle module) | ~15 |
 | `src/lib/prompt-detector.ts` | **Modify** — add `passthrough` flag + 2s timeout + `isPassthrough` getter | +25 |
 | `src/components/terminal-view.ts` | **Modify** — wire highlighter into `ssh-output` handler, add toolbar button, `syncHighlight()`, cleanup | +40 |
@@ -441,6 +482,10 @@ Highlighting is pure frontend. No new Tauri commands, no Rust deps, no IPC. Per
 AGENTS.md, latency-critical paths stay in the frontend.
 
 ## Integration details for `terminal-view.ts`
+
+> Superseded 2026-12-04 by issue #283: the write block now writes raw bytes and
+> paints decorations in the write callback. The sketch below records the original
+> ANSI-injection wiring; ADR 027 is the current decision.
 
 ### 1. New imports
 
@@ -568,6 +613,10 @@ selector lists (lines 399-413) to include `.tv-highlight-btn`:
 No new CSS file. The button inherits `.tv-topbar .btn-text` pill styles (line 395).
 
 ## `OutputHighlighter` class — detailed design
+
+> Superseded 2026-12-04 by issue #283: `OutputHighlighter` is now a
+> `shouldDecorate()` gate; matching and painting live in `retro-highlight.ts`.
+> The sketch below is the original ANSI-splicing design.
 
 `src/lib/output-highlighter.ts`:
 
@@ -793,10 +842,10 @@ Before marking complete, the implementing agent MUST run and pass:
 | Risk | Mitigation |
 |---|---|
 | Breaks interactive apps (`vi`, `more`, `top`) | `promptDetector.isPassthrough` gate + `receivingOutput` gate |
-| Double-colors device-emitted ANSI | Skip lines containing `\x1b\[` (existing-ANSI detection) |
-| Latency on large output (`show tech-support`) | Line buffer is per-line; burst-rate fallback at 500 lines/sec |
+| Double-colours device-emitted ANSI | Skip logical lines whose cells carry a non-default foreground/background |
+| Latency on large output (`show tech-support`) | Burst-rate fallback at 500 lines/sec, plus the live-decoration cap |
 | False positives (colors "up" in prose) | Conservative rules with word boundaries + context patterns |
 | Corrupts prompt detection | `promptDetector.feed()` ALWAYS receives original (untransformed) text |
 | Breaks copy/paste | xterm selection reads buffer cells; verify ANSI is handled correctly on selection — test in QA |
-| Line-buffer delay (partial line held until newline) | Acceptable — matches standard colorizer behavior; 64KB cap prevents stalls |
-| `\r\n` confuses regex matching | Patterns use word boundaries; `\r` preserved in output. Verify in QA. |
+| Partial-line paint | The pass re-reads the buffer after each write; a growing line adds only the cells not already covered |
+| `\r\n` confuses regex matching | Patterns use word boundaries; the buffer text has no `\r`. Verify in QA. |

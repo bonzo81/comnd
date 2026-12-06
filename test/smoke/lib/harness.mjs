@@ -613,15 +613,20 @@ const headlessWebkitEnv = () => (process.platform === "linux"
   }
   : {});
 
-// Windows keeps WebView2's user-data folder (cookies, localStorage) outside
-// `COMND_DATA_DIR`, so a pooled run would share one profile between scenarios:
-// the app process trees are linked through it, and one scenario's stored state
-// can change another's results. WebView2 reads this variable at startup, and
-// the folder lives inside the scenario's data directory, so it is removed with
-// it. The Linux equivalent, the Xvfb display, is per boot for the same reason.
+// WebView2 on Windows keeps its user-data folder (cookies, localStorage)
+// outside `COMND_DATA_DIR`, so a pooled run would share one profile between
+// scenarios: the app process trees are linked through it, and one scenario's
+// stored state can change another's results. WebView2 reads this variable at
+// startup, and the folder lives inside the scenario's data directory, so it is
+// removed with it. WebKitGTK on Linux has the same problem through
+// `XDG_DATA_HOME` (its localStorage lives there, and a concurrent write can
+// fail outright), so both platforms get a per-boot store here. The Linux cache
+// stays shared, so the font cache is still warmed once.
 const webviewProfileEnv = (dataDir) => (process.platform === "win32"
   ? { WEBVIEW2_USER_DATA_FOLDER: path.join(dataDir, "webview2") }
-  : {});
+  : process.platform === "linux"
+    ? { XDG_DATA_HOME: path.join(dataDir, "webview-data") }
+    : {});
 
 export async function startDriver(dataDir, extraEnv = {}) {
   const port = await freePort();
