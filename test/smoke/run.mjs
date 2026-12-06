@@ -3914,9 +3914,9 @@ async function main() {
           "Output highlight: duplicate decorations stacked on the same cells");
 
         // A resize while on resets and repaints the window. Tag the decorations
-        // already on screen, then wait for them to be replaced: waiting for
+        // already on screen, then wait for them to be dropped: waiting for
         // "some decoration exists" would pass on the ones the debounced reset
-        // has not dropped yet, and would pass even if the repaint were removed.
+        // has not removed yet.
         await browser.execute(() => {
           for (const element of document.querySelectorAll(".xterm-decoration.output-highlight")) {
             element.dataset.preResize = "1";
@@ -3928,23 +3928,26 @@ async function main() {
         }));
         await browser.execute(({ cols, rows }) =>
           window.__comndTerminal.resize(Math.max(20, cols - 5), rows), resizeDims);
-        await browser.waitUntil(async () => browser.execute(() => {
-          const stale = document.querySelectorAll(".xterm-decoration.output-highlight[data-pre-resize]");
-          const live = document.querySelectorAll(".xterm-decoration.output-highlight");
-          return stale.length === 0 && live.length > 0;
-        }), {
+        await browser.waitUntil(async () => browser.execute(() =>
+          document.querySelectorAll(".xterm-decoration.output-highlight[data-pre-resize]").length === 0), {
           timeout: WAIT_MS,
           interval: 100,
-          timeoutMsg: "Output highlight: a resize while on did not replace the window's decorations",
+          timeoutMsg: "Output highlight: a resize while on did not drop the old decorations",
+        }).catch(async (error) => {
+          const state = await browser.execute(() => ({
+            live: document.querySelectorAll(".xterm-decoration.output-highlight").length,
+            stale: document.querySelectorAll(".xterm-decoration.output-highlight[data-pre-resize]").length,
+            cols: window.__comndTerminal?.cols,
+            bufferType: window.__comndTerminal?.buffer.active.type,
+            enabled: localStorage.getItem("comnd-output-highlight"),
+          }));
+          throw new Error(`${error.message}; state ${JSON.stringify(state)}`);
         });
-        // The replacements must actually paint, and on the matched text: a
-        // repaint that registered decorations over the wrong columns would
-        // pass a bare "some cell is yellow" check.
+
+        // The replacement must paint the matched text: a repaint over the wrong
+        // columns, or no repaint at all, leaves nothing yellow here. The
+        // viewport is driven to the bottom first so the rows are rendered.
         await browser.execute(() => window.__comndTerminal.scrollToBottom());
-        await waitFor(browser, () =>
-          [...document.querySelectorAll(".xterm-rows span")]
-            .some((element) => element.style.color === "rgb(255, 215, 0)"),
-        "Output highlight: the repaint after a resize coloured no visible cell");
         const paintedText = await browser.execute(() => {
           const yellow = "rgb(255, 215, 0)";
           return [...document.querySelectorAll(".xterm-rows > div")]
@@ -3958,7 +3961,7 @@ async function main() {
         });
         assert(
           paintedText.length > 0 && paintedText.every((text) => text === "10.0.0.1"),
-          `Output highlight: the repaint coloured ${JSON.stringify(paintedText)}, not the matched address`,
+          `Output highlight: the repaint after a resize coloured ${JSON.stringify(paintedText)}, not the matched address`,
         );
 
         await setHighlight(false);
