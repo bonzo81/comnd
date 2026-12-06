@@ -106,10 +106,15 @@ leaving `ERROR` or `WARNING` completely plain.
   decoration already on screen replaces it, since a decoration's width is fixed at registration.
 - Harder: a cell-level check skips a line the device coloured, and it also drops the highlights on
   that line: the device has repainted those cells, and validation only compares characters, so an
-  unchanged-text recolour would otherwise hide the device's colour behind ours.
+  unchanged-text recolour would otherwise hide the device's colour behind ours. The same sweep runs
+  for a chunk the paint pass skipped (burst fallback, passthrough, no rules), because the device
+  recolours rows whether or not we paint them.
+- Harder: the forward pass needs the row an output chunk starts on. A saved row goes stale when
+  scrollback is full and rows are trimmed, and when a column reflow renumbers them, so the start is
+  a marker re-registered after each parsed write: markers follow their line through trim and reflow.
 - Harder: the forward pass reads the buffer back after each write and registers a decoration per
-  match instead of splicing bytes. The burst fallback (500 lines/1000 ms, 500 ms cooldown) and the
-  live-decoration cap bound that cost.
+  match instead of splicing bytes. The burst fallback (500 lines in 1,000 ms, counted by line rather
+  than by chunk, 500 ms cooldown) and the live-decoration cap bound that cost.
 - Harder: forward paint is disposable state, so it is lost when the feature is turned off, and a
   column reflow resets every decoration and re-applies only the retro window — output older than the
   window stays plain. That is the price of not baking colour into the buffer.

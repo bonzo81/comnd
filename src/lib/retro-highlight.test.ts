@@ -511,6 +511,70 @@ describe("RetroHighlighter.decorateRows", () => {
 
     expect(markers.every((marker) => marker.isDisposed)).toBe(true);
   });
+
+  it("does not let a stale decoration suppress its replacement", () => {
+    let text = "down";
+    const fake = fakeTerminal(
+      fakeBuffer([mutableLine(() => text), textLine("Router#")], { cursorY: 1 }),
+    );
+    const highlighter = new RetroHighlighter(fake.terminal);
+    const statusRules: HighlightRule[] = [
+      { pattern: /\bdown\b/, color: "red", priority: 1 },
+      { pattern: /\bup\b/, color: "green", priority: 2 },
+    ];
+
+    expect(highlighter.decorateRows(statusRules, 0, 0)).toBe(1);
+    // The device repaints the same width with a different word, and the write
+    // callback runs before render validation would drop the old decoration.
+    text = "up  ";
+
+    expect(highlighter.decorateRows(statusRules, 0, 0)).toBe(1);
+    const live = fake.decorations.filter((decoration) => !decoration.isDisposed);
+    expect(live).toHaveLength(1);
+    expect(fake.registrations[fake.registrations.length - 1].options.foregroundColor)
+      .toBe("#00AF00");
+  });
+
+  it("replaces coverage that carries a different colour", () => {
+    const fake = fakeTerminal(rows(["error here", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    highlighter.decorateRows([{ pattern: /error/, color: "red", priority: 1 }], 0, 0);
+    expect(highlighter.decorateRows([{ pattern: /error/, color: "green", priority: 1 }], 0, 0))
+      .toBe(1);
+
+    const live = fake.decorations.filter((decoration) => !decoration.isDisposed);
+    expect(live).toHaveLength(1);
+    expect(fake.registrations[fake.registrations.length - 1].options.foregroundColor)
+      .toBe("#00AF00");
+  });
+
+  it("drops a highlight on a skipped chunk the device recoloured", () => {
+    let colored = false;
+    const fake = fakeTerminal(
+      fakeBuffer([mutableLine(() => "10.0.0.1", () => colored), textLine("Router#")], {
+        cursorY: 1,
+      }),
+    );
+    const highlighter = new RetroHighlighter(fake.terminal);
+    highlighter.decorateRows(RULES, 0, 0);
+    expect(highlighter.hasDecorations()).toBe(true);
+
+    // The chunk that recoloured the line was written without painting (burst,
+    // passthrough, no rules), so only the sweep runs for it.
+    colored = true;
+    expect(highlighter.releaseDeviceColored(0, 0)).toBe(1);
+    expect(highlighter.hasDecorations()).toBe(false);
+    expect(fake.decorations[0].marker.isDisposed).toBe(true);
+  });
+
+  it("adds nothing when a skipped chunk is not device coloured", () => {
+    const fake = fakeTerminal(rows(["10.0.0.1", "Router#"]));
+    const highlighter = new RetroHighlighter(fake.terminal);
+
+    expect(highlighter.releaseDeviceColored(0, 0)).toBe(0);
+    expect(fake.registrations).toHaveLength(0);
+  });
 });
 
 describe("RetroHighlightScheduler", () => {

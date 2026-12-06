@@ -107,16 +107,18 @@ ssh-output event
 ssh-output event
   → decode base64 bytes → text
   → terminal.write(bytes)              // raw bytes, unchanged
-  → if highlighter.enabled AND receivingOutput AND NOT promptDetector.passthrough:
+  → if highlighter.enabled AND text carries a newline AND NOT promptDetector.passthrough:
       after the write parses, paint the rows it touched with decorations
   → promptDetector.feed(text)          // ALWAYS original text
   → (receivingOutput flag logic unchanged)
 ```
 
-The forward path does not rewrite the byte stream. It registers a marker before
-the write and, in the write callback, re-reads the buffer rows the chunk wrote
-and registers one `foregroundColor` decoration per match. Turning the feature
-off disposes every decoration, so the cells render plain without a rewrite.
+The forward path does not rewrite the byte stream. It re-reads, in the write
+callback, the buffer rows the chunk wrote and registers one `foregroundColor`
+decoration per match. The start row is a marker re-registered after every parsed
+write, because a saved row goes stale when scrollback is full and rows are
+trimmed, and when a column reflow renumbers them. Turning the feature off
+disposes every decoration, so the cells render plain without a rewrite.
 
 **Critical invariant:** `promptDetector.feed()` always receives the ORIGINAL
 text. The detector must see exactly what the device sent: a synthetic colour
@@ -124,22 +126,23 @@ escape would corrupt the prompt regex matching (see
 `src/lib/prompt-detector.ts:39` — patterns use `^...$` anchors on ANSI-stripped
 text).
 
-### Why gate on `receivingOutput`
+### Why the gate is a newline, not `receivingOutput`
 
-`receivingOutput` (tracked in `terminal-view.ts:119`, set at line 668) is the
-existing signal that distinguishes command output from keystroke echo. It
-becomes `true` when output contains a newline, and resets to `false` 300ms after
-the last newline-bearing chunk.
+The paint pass reads whole lines back from the buffer, not the chunk, so a chunk
+that carries no newline is either keystroke echo or a half-written line. Matching
+it would colour the command the user is typing: `receivingOutput` stays `true`
+for 300ms after real output, so typing straight after a command would be painted.
 
-- **Echo** (single chars, no newline) → `receivingOutput === false` → passthrough.
-  We must NOT color echo: the remote device owns echo, and recoloring it would
-  require local echo (forbidden by `docs/specs/02-technical-architecture.md`).
-- **Command output** (multi-line, contains newlines) → `receivingOutput === true`
-  → highlighter applies rules line-by-line.
-- **First output chunk** (the one that flips the flag via its newline) is written
-  BEFORE the flag is set (line 652 write, line 668 flag set). That chunk passes
-  through untransformed. This is correct and desirable — that chunk is typically
-  the echoed command line, not result output.
+- **Echo** (single chars, no newline) → no newline → no paint. We must NOT colour
+  echo: the remote device owns echo, and recolouring it would require local echo
+  (forbidden by `docs/specs/02-technical-architecture.md`).
+- **Command output** (contains newlines) → painted, from the first row the chunk
+  wrote; leading newlines are skipped so the echoed command row above is not
+  rescanned.
+- **First output chunk** is painted too: the gate no longer depends on a flag
+  that is set after the write.
+- **Partial output line** is painted once its newline arrives, which is when the
+  line is complete in the buffer.
 
 ### Interactive-app bypass (`vi`, `more`, `top`)
 
@@ -427,13 +430,18 @@ markers plus decorations.
 - **Cancellation:** disabling before a hidden tab is shown clears its pending
   pass, so the tab does not highlight when it is later shown.
 - **Forward paint (issue #283):** after each output write the rows the chunk
-  touched are re-read and matched. The start row is the previous parsed write's
-  end row, corrected by `onWriteParsed` for writes outside this path: writes
-  queue and parse later, so a marker registered at enqueue time would point at
-  a row an earlier queued chunk is about to write. A partial line is painted as
-  it stands; when it grows, the next pass adds the new cells, replacing a
-  decoration the match has outgrown. Live decorations across both paths are
-  capped at `MAX_LIVE_DECORATIONS` (4,000), oldest evicted first.
+  touched are re-read and matched. The start row is a marker re-registered after
+  every parsed write, not a saved row: a marker follows its line through
+  scrollback trim and a column reflow, and writes queue and parse later, so a
+  marker registered at enqueue time would point at an earlier queued chunk's
+  row. A partial line is painted as it stands; when it grows, the next pass adds
+  the new cells, replacing a decoration the match has outgrown. Live decorations
+  across both paths are capped at `MAX_LIVE_DECORATIONS` (4,000), oldest evicted
+  first.
+- **Skipped chunks:** a chunk written without painting (burst fallback,
+  passthrough, a host with no rules) still sweeps its rows for device colour and
+  drops any highlight there. The device owns those cells, and a recolour that
+  keeps the same characters cannot be caught by text validation.
 - **Bold rule:** the `bold` rule was removed from the rule sets, and
   `matchLine` drops any bold rule, because decorations cannot bold and the rule
   would otherwise claim a line that a colour rule should win.

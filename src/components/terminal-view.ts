@@ -4,6 +4,7 @@
  * Wires xterm.js to SSH data stream via Tauri events.
  */
 
+import type { IMarker } from "@xterm/xterm";
 import { Terminal } from "@xterm/xterm";
 import { TERMINAL_THEMES, getTerminalTheme, setTerminalTheme, nextTerminalTheme, TerminalTheme } from "../lib/theme";
 import { getTerminalFontSize, getTerminalScrollback } from "../lib/terminal-prefs";
@@ -271,12 +272,13 @@ export class TerminalView {
   private retroColumns: number | null = null;
   private retroResizeTimer: number | null = null;
   /**
-   * Absolute buffer row where the next parsed output write starts. Write
-   * callbacks fire in parse order, and `onWriteParsed` corrects this after any
-   * write that does not come through the output path, so it stays exact where
-   * a marker registered before the write would point at a queued chunk's row.
+   * Row where the next parsed output write starts, tracked by a marker rather
+   * than a saved number: scrollback trim and a column reflow renumber rows, and
+   * a marker moves with the line it tracks. Writes queue and parse later, so a
+   * marker registered at enqueue time would point at an earlier queued chunk's
+   * row; this one is re-registered after each parsed write.
    */
-  private parsedRow: number | null = null;
+  private writeStartMarker: IMarker | null = null;
   /** xterm buffer/write-parsed listeners that drive interactive suppression. */
   private bufferChangeSubscription: { dispose: () => void } | null = null;
   private writeParsedSubscription: { dispose: () => void } | null = null;
@@ -375,8 +377,7 @@ export class TerminalView {
     this.timestampGutter = new TimestampGutter(this.terminal);
     this.retroHighlighter = new RetroHighlighter(this.terminal);
     this.retroColumns = this.terminal.cols;
-    this.parsedRow =
-      this.terminal.buffer.active.baseY + this.terminal.buffer.active.cursorY;
+    this.anchorWriteStart();
     this.retroScheduler = new RetroHighlightScheduler(
       () => this.applyRetroHighlight(),
       () => this.clearHighlights(),
@@ -450,8 +451,7 @@ export class TerminalView {
     this.writeParsedSubscription = this.terminal.onWriteParsed(() => {
       // Also covers writes that do not come through the output path (auth
       // banner, reconnect separator), so the next chunk's start row is exact.
-      const active = this.terminal?.buffer.active;
-      if (active) this.parsedRow = active.baseY + active.cursorY;
+      this.anchorWriteStart();
       this.schedulePagerCheck();
     });
     const viewport = termContainer.querySelector(".xterm-viewport");
@@ -462,6 +462,8 @@ export class TerminalView {
 
     // xterm.js resize event → send PTY resize to remote
     this.terminal.onResize(({ cols, rows }) => {
+      // A reflow renumbers rows; re-anchor so the next chunk starts here.
+      this.anchorWriteStart();
       this.handleRetroResize(cols);
       if (this.sidebarResizing) return;
       if (this.channel.state === "connected" && this.channel.sessionId) {
@@ -1045,36 +1047,42 @@ export class TerminalView {
           const buf = this.terminal!.buffer.active;
           const lineBefore = buf.baseY + buf.cursorY;
 
-          // Output highlighting — gate on "this chunk is real output". The
-          // receivingOutput flag is set AFTER the write below, so the first
-          // output chunk (which flips the flag) would otherwise pass through
-          // raw. Use text.includes("\n") as the same output signal that sets
-          // the flag, so the first chunk is painted too.
-          const receivingOutput = this.controller.isReceivingOutput;
+          // Output highlighting — the paint pass reads whole lines back from
+          // the buffer, so a chunk without a newline is echo or a half-written
+          // line: matching it would colour the command the user is typing
+          // (`receivingOutput` stays true for a moment after real output, so it
+          // cannot separate the two). A chunk that carries output has a
+          // newline, which also covers the first output chunk.
           const highlightOn = getOutputHighlightEnabled()
-            && (receivingOutput || text.includes("\n"))
+            && text.includes("\n")
             && !this.tracker.isPassthrough
             && this.outputHighlighter !== null;
           // Paint after the write parses instead of baking ANSI into the
           // bytes, so turning the feature off can dispose the colour. The
-          // start row comes from the previous parsed write, not from a marker
-          // registered here: writes are queued and parsed later, so a marker
-          // would point at a row an earlier queued chunk is about to write.
+          // start row is a marker re-registered after every parsed write, so a
+          // queued chunk starts where the previous one ended.
           const paint = highlightOn && this.outputHighlighter!.shouldDecorate(text);
 
           this.terminal?.write(decoded.bytes, () => {
             const b = this.terminal?.buffer.active;
             if (!b) return;
             const end = b.baseY + b.cursorY;
-            const start = this.parsedRow ?? lineBefore;
-            this.parsedRow = end;
+            const start = this.writeStartMarker && !this.writeStartMarker.isDisposed
+              ? this.writeStartMarker.line
+              : lineBefore;
+            this.anchorWriteStart();
             this.timestampGutter?.onWrite(lineBefore, end);
             // A chunk already in flight when the toggle turned off must not
             // repaint the cells it was going to decorate.
-            if (!paint || !getOutputHighlightEnabled()) return;
+            if (!getOutputHighlightEnabled()) return;
             const first = start + leadingLineBreaks(text);
-            if (first >= 0 && first < b.length) {
+            if (first < 0 || first >= b.length) return;
+            if (paint) {
               this.retroHighlighter?.decorateRows(this.highlightRules, first, end);
+            } else {
+              // Nothing is painted here (burst, passthrough, no rules), but a
+              // device recolour still has to clear any highlight it replaced.
+              this.retroHighlighter?.releaseDeviceColored(first, end);
             }
           });
           // Cursor-escape desync guard: remote showed the cursor while ghost
@@ -2002,6 +2010,14 @@ export class TerminalView {
     this.retroHighlighter?.reset();
   }
 
+  /** Point the next output write's start row at the current cursor row. */
+  private anchorWriteStart(): void {
+    if (!this.terminal) return;
+    this.writeStartMarker?.dispose();
+    const marker = this.terminal.registerMarker(0);
+    this.writeStartMarker = marker.isDisposed ? null : marker;
+  }
+
   /**
    * A column reflow moves text within the buffer. Markers follow the row but
    * not the character column, so an old decoration can point at different
@@ -2225,7 +2241,8 @@ export class TerminalView {
       this.retroResizeTimer = null;
     }
     this.retroColumns = null;
-    this.parsedRow = null;
+    this.writeStartMarker?.dispose();
+    this.writeStartMarker = null;
     this.retroHighlighter?.dispose();
     this.retroHighlighter = null;
     this.retroScheduler?.dispose();

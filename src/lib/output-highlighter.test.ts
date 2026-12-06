@@ -40,4 +40,38 @@ describe("OutputHighlighter.shouldDecorate", () => {
     vi.advanceTimersByTime(1001);
     expect(highlighter.shouldDecorate("x\n".repeat(299))).toBe(true);
   });
+
+  it("counts lines rather than chunks", () => {
+    const highlighter = new OutputHighlighter("linux-bash");
+
+    // 251 one-line chunks are 251 lines, not the 502 a split-per-chunk count
+    // produced, so they must not trip the 500-line threshold.
+    let decorated = 0;
+    for (let index = 0; index < 251; index++) {
+      if (highlighter.shouldDecorate("10.0.0.1\r\n")) decorated++;
+    }
+    expect(decorated).toBe(251);
+  });
+
+  it("counts the same output the same way however it is chunked", () => {
+    const oneChunk = new OutputHighlighter("linux-bash");
+    const manyChunks = new OutputHighlighter("linux-bash");
+    const lines = 300;
+
+    expect(oneChunk.shouldDecorate("10.0.0.1\r\n".repeat(lines))).toBe(true);
+    for (let index = 0; index < lines; index++) {
+      expect(manyChunks.shouldDecorate("10.0.0.1\r\n")).toBe(true);
+    }
+  });
+
+  it("counts a line split across chunks once", () => {
+    const highlighter = new OutputHighlighter("linux-bash");
+
+    // One logical line delivered in 499 fragments plus its newline: a
+    // segment-per-chunk count would report 500 lines and trip the threshold.
+    for (let index = 0; index < 499; index++) {
+      expect(highlighter.shouldDecorate("x")).toBe(true);
+    }
+    expect(highlighter.shouldDecorate("x\n")).toBe(true);
+  });
 });

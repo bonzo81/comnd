@@ -72,6 +72,7 @@ interface DecorationRecord {
   x: number;
   width: number;
   expected: string;
+  color: DecorationColor;
 }
 
 interface DecorationEntry {
@@ -240,8 +241,8 @@ export class RetroHighlighter {
    * [startRow, endRow] (inclusive).
    *
    * Reading the buffer back means a partial line is matched as it stands. A
-   * later pass only registers spans whose cells are not already covered, so a
-   * line that grows colours the new part without stacking duplicates.
+   * later pass only registers cells that are not already covered, so a line
+   * that grows colours the new part without stacking duplicates.
    */
   decorateRows(rules: readonly HighlightRule[], startRow: number, endRow: number): number {
     if (rules.length === 0) return 0;
@@ -249,17 +250,53 @@ export class RetroHighlighter {
     const buffer = this.terminal.buffer.active;
     if (buffer.type === "alternate") return 0;
 
-    const end = Math.min(endRow + 1, buffer.length);
-    if (end <= 0) return 0;
+    const range = this.outputRange(buffer, startRow, endRow);
+    if (!range) return 0;
 
-    // A marker can land mid-way through a wrapped logical line; walk back to
-    // its first row so a token split at the wrap point is still matched.
+    const cursorRow = buffer.baseY + buffer.cursorY;
+    return this.paintLogicalLines(rules, buffer, range.start, range.end, cursorRow);
+  }
+
+  /**
+   * Drop highlights on rows the device has since recoloured, without adding
+   * any. Used for a chunk the paint pass skipped (burst, passthrough, no
+   * rules): the device owns those cells either way, and a recolour that keeps
+   * the same characters would otherwise stay hidden behind a stale decoration,
+   * which validation cannot catch because it only compares text.
+   */
+  releaseDeviceColored(startRow: number, endRow: number): number {
+    const buffer = this.terminal.buffer.active;
+    if (buffer.type === "alternate") return 0;
+
+    const range = this.outputRange(buffer, startRow, endRow);
+    if (!range) return 0;
+
+    const scratch = buffer.getNullCell();
+    let dropped = 0;
+    for (const logical of buildLogicalLines(buffer, range.start, range.end, this.terminal.cols)) {
+      if (!logical.text) continue;
+      if (!logical.segments.some((segment) => lineHasDeviceColor(segment.line, scratch))) continue;
+      dropped += this.discardRows(logical.segments.map((segment) => segment.row));
+    }
+    return dropped;
+  }
+
+  /**
+   * Rows to scan for one output write, walking back over wrapped rows so a
+   * token split at the wrap point is still matched.
+   */
+  private outputRange(
+    buffer: IBuffer,
+    startRow: number,
+    endRow: number,
+  ): { start: number; end: number } | null {
+    const end = Math.min(endRow + 1, buffer.length);
+    if (end <= 0) return null;
+
     let start = Math.max(0, Math.min(startRow, end - 1));
     const floor = Math.max(0, start - RETRO_WINDOW_MAX_LINES);
     while (start > floor && buffer.getLine(start)?.isWrapped) start--;
-
-    const cursorRow = buffer.baseY + buffer.cursorY;
-    return this.paintLogicalLines(rules, buffer, start, end, cursorRow);
+    return { start, end };
   }
 
   /** True when at least one highlight decoration is still live. */
@@ -271,7 +308,7 @@ export class RetroHighlighter {
 
   /** Drop every highlight decoration, e.g. after turning the feature off. */
   reset(): void {
-    for (const { decoration } of this.decorations) {
+    for (const { decoration } of [...this.decorations]) {
       if (!decoration.isDisposed) decoration.dispose();
     }
     this.decorations = [];
@@ -339,7 +376,10 @@ export class RetroHighlighter {
    * An identical span adds nothing. A span that now covers more than the
    * existing decoration (a URL that arrived in pieces, an address that grew a
    * digit) replaces it, because a decoration's width is fixed at registration
-   * and the uncovered cells would otherwise stay plain forever.
+   * and the uncovered cells would otherwise stay plain forever. Coverage only
+   * counts when the records still describe the cells and carry the same colour:
+   * a stale record would be dropped by render validation after the new span had
+   * been suppressed, leaving the cells plain.
    */
   private paintSpan(
     row: number,
@@ -356,11 +396,26 @@ export class RetroHighlighter {
       && cells.x + cells.width > record.x);
 
     if (overlapping.length > 0) {
-      if (this.covers(overlapping, cells)) return false;
-      for (const entry of overlapping) this.release(entry);
+      const current: DecorationEntry[] = [];
+      for (const entry of overlapping) {
+        if (this.isCurrent(entry)) current.push(entry);
+        else this.release(entry);
+      }
+      const sameColor = current.every((entry) => entry.record.color === color);
+      if (sameColor && this.covers(current, cells)) return false;
+      for (const entry of current) this.release(entry);
     }
 
     return this.register(row, cursorRow, cells, color, expected);
+  }
+
+  /** Whether an entry's decoration still describes the cells under it. */
+  private isCurrent(entry: DecorationEntry): boolean {
+    if (entry.decoration.isDisposed || entry.decoration.marker.isDisposed) return false;
+    const line = this.terminal.buffer.active.getLine(entry.decoration.marker.line);
+    if (!line) return false;
+    const { record } = entry;
+    return line.translateToString(false, record.x, record.x + record.width) === record.expected;
   }
 
   /** Whether the union of `entries` covers every cell of `cells`. */
@@ -381,12 +436,16 @@ export class RetroHighlighter {
   }
 
   /** Drop every decoration on a row the device has since recoloured. */
-  private discardRows(rows: readonly number[]): void {
+  private discardRows(rows: readonly number[]): number {
     const stale = new Set(rows);
+    let dropped = 0;
     for (const entry of [...this.decorations]) {
       if (entry.decoration.isDisposed || entry.decoration.marker.isDisposed) continue;
-      if (stale.has(entry.decoration.marker.line)) this.release(entry);
+      if (!stale.has(entry.decoration.marker.line)) continue;
+      this.release(entry);
+      dropped++;
     }
+    return dropped;
   }
 
   /** Dispose one entry and forget it. */
@@ -423,7 +482,7 @@ export class RetroHighlighter {
       return false;
     }
 
-    const record: DecorationRecord = { x: cells.x, width: cells.width, expected };
+    const record: DecorationRecord = { x: cells.x, width: cells.width, expected, color };
     // Overwriting cells does not dispose their marker, so re-check the source
     // text whenever the decoration paints and drop it if the cells changed.
     decoration.onRender((element) => {

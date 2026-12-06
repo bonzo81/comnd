@@ -29,6 +29,8 @@ export class OutputHighlighter {
   private lineCount = 0;
   private windowStart = 0;
   private lastBurstLine = 0;
+  /** A previous chunk ended mid-line, so this chunk continues that line. */
+  private partialLine = false;
 
   constructor(platform: string) {
     this.setPlatform(platform);
@@ -39,6 +41,7 @@ export class OutputHighlighter {
     this.rules = rulesForPlatform(platform);
     this.burstMode = false;
     this.lineCount = 0;
+    this.partialLine = false;
   }
 
   /**
@@ -57,11 +60,31 @@ export class OutputHighlighter {
         this.burstMode = false;
       }
     }
-    this.lineCount += text.split("\n").length;
+    this.lineCount += this.countLines(text);
     if (this.lineCount > BURST_LINE_THRESHOLD) {
       this.burstMode = true;
       this.lastBurstLine = now;
     }
     return !this.burstMode;
+  }
+
+  /**
+   * Lines this chunk adds. Counting chunk segments would double every line the
+   * device terminates, so a stream of single-line chunks would trip the burst
+   * threshold at half the line count the threshold is named for.
+   */
+  private countLines(text: string): number {
+    let breaks = 0;
+    for (const char of text) {
+      if (char === "\n") breaks++;
+    }
+    // The first break completes a line an earlier chunk started.
+    if (this.partialLine && breaks > 0) breaks--;
+
+    const unterminated = text.length > 0 && !text.endsWith("\n");
+    // A chunk that opens a line no earlier chunk started adds one.
+    const opensLine = unterminated && !this.partialLine;
+    this.partialLine = unterminated;
+    return breaks + (opensLine ? 1 : 0);
   }
 }

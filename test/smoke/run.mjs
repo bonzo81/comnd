@@ -3814,13 +3814,14 @@ async function main() {
         });
 
         // Two commands issued back to back: the second write can queue behind
-        // the first, so a start row taken from an enqueue-time marker would
-        // rescan rows the first chunk wrote. The echoed command rows must stay
-        // plain whichever way the queue falls.
+        // the first, so a start row taken from an enqueue-time position would
+        // rescan rows the first chunk wrote. Both commands carry a token the
+        // rules match (`localhost`), so a wrongly included echo row would be
+        // painted yellow and the assertion below would fail.
         const queuedBefore = await ipCount();
-        await sendKeys(browser, "fastA");
+        await sendKeys(browser, "x localhost-a");
         await sendKeys(browser, "\uE007");
-        await sendKeys(browser, "fastB");
+        await sendKeys(browser, "x localhost-b");
         await sendKeys(browser, "\uE007");
         await browser.waitUntil(async () => (await ipCount()) >= queuedBefore + 2, {
           timeout: WAIT_MS,
@@ -3830,7 +3831,7 @@ async function main() {
         const echoRows = await browser.execute(() => {
           const yellow = "rgb(255, 215, 0)";
           const rows = [...document.querySelectorAll(".xterm-rows > div")]
-            .filter((row) => /fast[AB]/.test(row.textContent ?? ""));
+            .filter((row) => /localhost-[ab]/.test(row.textContent ?? ""));
           return {
             rows: rows.length,
             plain: rows.every((row) => [...row.querySelectorAll("span")]
@@ -3911,18 +3912,29 @@ async function main() {
         assert.equal(positions.unique, positions.total,
           "Output highlight: duplicate decorations stacked on the same cells");
 
-        // A resize while on resets and repaints the window.
+        // A resize while on resets and repaints the window. Tag the decorations
+        // already on screen, then wait for them to be replaced: waiting for
+        // "some decoration exists" would pass on the ones the debounced reset
+        // has not dropped yet, and would pass even if the repaint were removed.
+        await browser.execute(() => {
+          for (const element of document.querySelectorAll(".xterm-decoration.output-highlight")) {
+            element.dataset.preResize = "1";
+          }
+        });
         const resizeDims = await browser.execute(() => ({
           cols: window.__comndTerminal.cols,
           rows: window.__comndTerminal.rows,
         }));
         await browser.execute(({ cols, rows }) =>
           window.__comndTerminal.resize(Math.max(20, cols - 5), rows), resizeDims);
-        await browser.waitUntil(async () =>
-          (await paintState()).decorations > 0, {
+        await browser.waitUntil(async () => browser.execute(() => {
+          const stale = document.querySelectorAll(".xterm-decoration.output-highlight[data-pre-resize]");
+          const live = document.querySelectorAll(".xterm-decoration.output-highlight");
+          return stale.length === 0 && live.length > 0;
+        }), {
           timeout: WAIT_MS,
           interval: 100,
-          timeoutMsg: "Output highlight: a resize while on did not repaint the window",
+          timeoutMsg: "Output highlight: a resize while on did not replace the window's decorations",
         });
 
         await setHighlight(false);
