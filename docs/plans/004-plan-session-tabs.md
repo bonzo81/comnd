@@ -3,7 +3,7 @@
 Decisions (user-confirmed):
 - One tab per host — connecting to a host with an open session switches to existing tab.
 - Tab strip lives in terminal view only.
-- Close confirmation always shown.
+- Close confirmation shown only while the session is live (`connecting` or `connected`); a dropped (`disconnected`) or failed (`error`) session closes without a prompt.
 
 ## 1. Backend (`src-tauri`) — enable concurrent sessions
 
