@@ -12,3 +12,12 @@ export type PasteDecision = "direct" | "confirm";
 export function decidePaste(text: string): PasteDecision {
   return /[\r\n]/.test(text) ? "confirm" : "direct";
 }
+
+/**
+ * The bytes a paste puts on the wire. xterm frames every paste while the
+ * remote has bracketed-paste mode enabled; the shadow buffer always mirrors
+ * the unframed text.
+ */
+export function framePaste(text: string, bracketed: boolean): string {
+  return bracketed ? `\x1b[200~${text}\x1b[201~` : text;
+}

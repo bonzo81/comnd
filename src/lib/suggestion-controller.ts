@@ -733,6 +733,7 @@ export class SuggestionController {
     const dd = this.deps.dropdown();
     const selected = dd?.getSelected();
     if (!selected) return;
+    const line = currentLine(this.shadowBuffer.content);
     // In choice mode the dropdown hands back a ready-made payload for the
     // selected option; rebuilding from the top command would ghost a
     // different option, so Tab would send something the preview never showed.
@@ -740,10 +741,10 @@ export class SuggestionController {
     if (payload) {
       // The preview is deferred like the top match: this choice remainder has
       // no correct cell until the echo of the keystroke that produced it lands.
-      this.showGhost(payload, 0, this.shadowBuffer.content);
+      this.showGhost(payload, 0, line);
       return;
     }
-    this.applyTopMatch(selected, this.shadowBuffer.content, 0);
+    this.applyTopMatch(selected, line, 0);
   }
 
   /**
@@ -756,7 +757,8 @@ export class SuggestionController {
     const dd = this.deps.dropdown();
     const selected = dd?.getSelected();
     if (!selected) return;
-    const payload = dd?.getSelectedPayload() ?? this.ghostPayloadForTop(selected, this.shadowBuffer.content);
+    const payload = dd?.getSelectedPayload()
+      ?? this.ghostPayloadForTop(selected, currentLine(this.shadowBuffer.content));
     this.acceptFromDropdown(selected.command, payload);
     dd?.hide();
   }
@@ -773,7 +775,7 @@ export class SuggestionController {
     this.cancelPendingQuery();
     const text = payload
       ? ghostPayloadAcceptText(payload)
-      : this.remainderFor(cmd.name, this.shadowBuffer.content);
+      : this.remainderFor(cmd.name, currentLine(this.shadowBuffer.content));
     if (text) {
       this.deps.send(text);
       this.keepAcceptedLine(text);
@@ -784,7 +786,7 @@ export class SuggestionController {
   private openDropdown(results: SuggestionResult[]) {
     // show() reports the selected row, which rebuilds the ghost via
     // onDropdownSelectionChange().
-    this.deps.dropdown()?.show(results, this.shadowBuffer.content);
+    this.deps.dropdown()?.show(results, currentLine(this.shadowBuffer.content));
   }
 
   dispose(): void {

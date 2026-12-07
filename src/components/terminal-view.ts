@@ -36,7 +36,8 @@ import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
 import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
 import { SuggestionController } from "../lib/suggestion-controller";
-import { decidePaste } from "../lib/paste-gate";
+import { decidePaste, framePaste } from "../lib/paste-gate";
+import { capturePasteSink, pasteSinkHolds, type PasteContext, type PasteSink } from "../lib/paste-sink";
 import { confirmPasteText } from "../lib/paste-confirm-dialog";
 import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
@@ -107,13 +108,6 @@ declare global {
 interface XtermCoreSeam {
   _core?: { _charSizeService?: { measure(): void } };
 }
-
-/**
- * Input context captured when a paste starts (ADR-031). Send re-checks that
- * the same context still owns the line, so text pasted at a secret or auth
- * prompt can never be delivered as ordinary command input.
- */
-type PasteSink = "command" | "secret" | "auth";
 
 // Secret provider display names (connect progress, chunk 10)
 const PROVIDER_NAMES: Record<string, string> = { proton: "Proton Pass" };
@@ -684,8 +678,10 @@ export class TerminalView {
    * any CR or LF opens the editable confirmation modal. Send transmits the
    * box contents exactly as they stand, edited or not.
    */
-  private routePaste(text: string) {
-    const sink = this.pasteSink();
+  private routePaste(
+    text: string,
+    sink: PasteSink | null = capturePasteSink(this.pasteContext()),
+  ) {
     if (decidePaste(text) === "direct") {
       this.sendPastedText(text, sink);
       return;
@@ -706,48 +702,34 @@ export class TerminalView {
   }
 
   /**
-   * The input context at paste time. It is captured when the paste starts
-   * because the remote can move from a secret or auth prompt to a shell
-   * prompt while the confirmation is open.
+   * The input context right now. It is captured when the paste starts because
+   * the remote can move from a secret or auth prompt to a shell prompt while
+   * the clipboard read or the confirmation is in flight.
    */
-  private pasteSink(): PasteSink | null {
-    if (this.channel.state === "connected" && this.channel.sessionId) {
-      return this.controller.isSecretInputActive ? "secret" : "command";
-    }
-    return this.authInteractive ? "auth" : null;
+  private pasteContext(): PasteContext {
+    return {
+      connected: this.channel.state === "connected" && this.channel.sessionId != null,
+      secret: this.controller.isSecretInputActive,
+      auth: this.authInteractive,
+    };
   }
 
   /** The decision's transmit step: the only sink either paste route reaches. */
   private sendPastedText(text: string, sink: PasteSink | null) {
+    // No sink means nothing accepts input; keep the historical silent no-op.
+    if (sink === null) return;
+    if (!pasteSinkHolds(sink, this.pasteContext())) {
+      this.discardStalePaste();
+      return;
+    }
     if (sink === "auth") {
-      if (this.authInteractive) this.authKeyIn(text);
-      else this.discardStalePaste();
+      this.authKeyIn(text);
       return;
     }
-    if (sink === "secret") {
-      if (this.channel.state === "connected" && this.channel.sessionId
-        && this.controller.isSecretInputActive) {
-        this.controller.paste(text);
-      } else {
-        this.discardStalePaste();
-      }
-      return;
-    }
-    if (sink === "command") {
-      if (this.channel.state === "connected" && this.channel.sessionId
-        && !this.controller.isSecretInputActive) {
-        this.sendCommandPaste(text);
-      } else {
-        this.discardStalePaste();
-      }
-    }
-  }
-
-  /** Shell paste: framed when the remote enabled bracketed paste. */
-  private sendCommandPaste(text: string) {
-    const wire = this.terminal?.modes?.bracketedPasteMode
-      ? `\x1b[200~${text}\x1b[201~`
-      : text;
+    // xterm framed every paste this way; framing is transport-level, so the
+    // shadow buffer still receives the plain text. A secret prompt is framed
+    // by the same rule and the controller still skips buffering it.
+    const wire = framePaste(text, this.terminal?.modes?.bracketedPasteMode === true);
     this.controller.paste(text, wire);
   }
 
@@ -786,9 +768,12 @@ export class TerminalView {
 
   /** Read the clipboard and route it through the paste gate. */
   private pasteClipboard() {
+    // Capture the sink before the asynchronous read: the prompt can change
+    // while it is in flight, and Send must not reclassify the text.
+    const sink = capturePasteSink(this.pasteContext());
     void navigator.clipboard.readText().then((text) => {
       if (!text) return;
-      this.routePaste(text);
+      this.routePaste(text, sink);
     });
   }
 

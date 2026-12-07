@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePaste } from "./paste-gate";
+import { decidePaste, framePaste } from "./paste-gate";
 
 describe("decidePaste", () => {
   it("confirms for a carriage return", () => {
@@ -17,5 +17,15 @@ describe("decidePaste", () => {
   it("passes single-line text straight through", () => {
     expect(decidePaste("show version")).toBe("direct");
     expect(decidePaste("")).toBe("direct");
+  });
+});
+
+describe("framePaste", () => {
+  it("frames with bracketed-paste markers when the remote enabled the mode", () => {
+    expect(framePaste("show version", true)).toBe("\x1b[200~show version\x1b[201~");
+  });
+
+  it("leaves the text unframed on hosts without the mode", () => {
+    expect(framePaste("show version", false)).toBe("show version");
   });
 });
