@@ -567,3 +567,272 @@ mod tests {
         );
     }
 }
+
+/// CI-only rules for the bundled catalog (issue #320): command names must be
+/// unique per platform (case-insensitive, across modes and files) and every
+/// `mode` must be declared by the platform index. Load-time validation stays in
+/// `validate_platform`; this reads the YAML directly because `KbStore::load`
+/// flattens and sorts commands, losing the file each came from.
+#[cfg(test)]
+mod bundled_catalog {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
+
+    use serde::Deserialize;
+
+    use crate::fixtures::{get_kb_path, TempDir, INDEX_YAML};
+    use crate::kb::schema::{Command, PlatformIndex};
+
+    const PLATFORMS: [&str; 5] = [
+        "cisco-iosxe",
+        "cisco-nxos",
+        "f5-tmos",
+        "juniper-junos",
+        "linux-bash",
+    ];
+
+    #[derive(Deserialize)]
+    struct CommandFile {
+        commands: Vec<Command>,
+    }
+
+    struct Entry {
+        /// `commands/<file>.yaml` — forward slashes on every OS.
+        file: String,
+        cmd: Command,
+    }
+
+    fn read_platform(platform_dir: &Path) -> (PlatformIndex, Vec<Entry>) {
+        let index_path = platform_dir.join("index.yaml");
+        let index_text = std::fs::read_to_string(&index_path)
+            .unwrap_or_else(|e| panic!("read {}: {}", index_path.display(), e));
+        let index: PlatformIndex = yaml_serde::from_str(&index_text)
+            .unwrap_or_else(|e| panic!("parse {}: {}", index_path.display(), e));
+
+        let commands_dir = platform_dir.join("commands");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&commands_dir)
+            .unwrap_or_else(|e| panic!("read {}: {}", commands_dir.display(), e))
+            .map(|entry| entry.expect("read commands dir entry").path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("yaml"))
+            .collect();
+        files.sort();
+
+        let mut entries = Vec::new();
+        for path in files {
+            let file = format!(
+                "commands/{}",
+                path.file_name()
+                    .expect("yaml file has a name")
+                    .to_string_lossy()
+            );
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
+            let parsed: CommandFile = yaml_serde::from_str(&text)
+                .unwrap_or_else(|e| panic!("parse {}: {}", path.display(), e));
+            entries.extend(parsed.commands.into_iter().map(|cmd| Entry {
+                file: file.clone(),
+                cmd,
+            }));
+        }
+        (index, entries)
+    }
+
+    /// `prompt_patterns` keys ∪ `{default_mode}` ∪ every `prefix_commands.*.unlocks`.
+    fn declared_modes(index: &PlatformIndex) -> BTreeSet<String> {
+        let mut modes: BTreeSet<String> = index
+            .prompt_patterns
+            .keys()
+            .map(|mode| mode.to_lowercase())
+            .collect();
+        modes.insert(index.default_mode.to_lowercase());
+        for prefix in index.prefix_commands.values() {
+            modes.extend(prefix.unlocks.iter().map(|mode| mode.to_lowercase()));
+        }
+        modes
+    }
+
+    fn check_catalog(platform: &str, index: &PlatformIndex, entries: &[Entry]) -> Vec<String> {
+        let declared = declared_modes(index);
+        let mut failures = Vec::new();
+        let mut seen: BTreeMap<String, (&str, &str)> = BTreeMap::new();
+
+        for entry in entries {
+            let name = entry.cmd.name.as_str();
+            if let Some((other_name, other_file)) = seen.get(&name.to_lowercase()) {
+                failures.push(format!(
+                    "platform '{}': {}: command '{}' duplicates command '{}' in {} \
+                     (rule: duplicate command name)",
+                    platform, entry.file, name, other_name, other_file
+                ));
+            } else {
+                seen.insert(name.to_lowercase(), (name, entry.file.as_str()));
+            }
+
+            let mode = entry.cmd.mode.as_str();
+            if !declared.contains(&mode.to_lowercase()) {
+                failures.push(format!(
+                    "platform '{}': {}: command '{}' declares mode '{}' which platform '{}' \
+                     does not declare (rule: undeclared mode)",
+                    platform, entry.file, name, mode, platform
+                ));
+            }
+        }
+        failures
+    }
+
+    fn check_platform(kb_path: &Path, platform: &str) -> Vec<String> {
+        let (index, entries) = read_platform(&kb_path.join(platform));
+        check_catalog(platform, &index, &entries)
+    }
+
+    fn write_platform(root: &Path, index_yaml: &str, files: &[(&str, &str)]) {
+        let commands = root.join("test-plat/commands");
+        std::fs::create_dir_all(&commands).unwrap();
+        std::fs::write(root.join("test-plat/index.yaml"), index_yaml).unwrap();
+        for (file, body) in files {
+            std::fs::write(commands.join(file), body).unwrap();
+        }
+    }
+
+    fn commands_yaml(items: &[(&str, &str)]) -> String {
+        let mut yaml = String::from("commands:\n");
+        for (name, mode) in items {
+            yaml.push_str(&format!(
+                "  - name: {name}\n    syntax: {name}\n    description: test\n    \
+                 category: test\n    mode: {mode}\n"
+            ));
+        }
+        yaml
+    }
+
+    #[test]
+    fn bundled_catalog_has_unique_names_and_declared_modes() {
+        let kb_path = get_kb_path();
+        for platform in PLATFORMS {
+            let failures = check_platform(&kb_path, platform);
+            assert!(
+                failures.is_empty(),
+                "bundled catalog rule failures:\n{}",
+                failures.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_name_ignoring_case_is_rejected() {
+        let dir = TempDir::new("kb-dup-case");
+        write_platform(
+            dir.path(),
+            INDEX_YAML,
+            &[(
+                "system.yaml",
+                &commands_yaml(&[("show version", "default"), ("Show Version", "default")]),
+            )],
+        );
+
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 1, "failures: {failures:#?}");
+        let msg = &failures[0];
+        assert!(msg.contains("platform 'test-plat'"), "{msg}");
+        assert!(msg.contains("commands/system.yaml"), "{msg}");
+        assert!(msg.contains("'Show Version'"), "{msg}");
+        assert!(msg.contains("'show version'"), "{msg}");
+        assert!(msg.contains("rule: duplicate command name"), "{msg}");
+    }
+
+    #[test]
+    fn duplicate_name_across_files_names_both_files() {
+        let dir = TempDir::new("kb-dup-files");
+        write_platform(
+            dir.path(),
+            INDEX_YAML,
+            &[
+                (
+                    "system.yaml",
+                    &commands_yaml(&[("show version", "default")]),
+                ),
+                (
+                    "routing.yaml",
+                    &commands_yaml(&[("show version", "default")]),
+                ),
+            ],
+        );
+
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 1, "failures: {failures:#?}");
+        let msg = &failures[0];
+        assert!(msg.contains("platform 'test-plat'"), "{msg}");
+        assert!(msg.contains("commands/routing.yaml"), "{msg}");
+        assert!(msg.contains("commands/system.yaml"), "{msg}");
+        assert!(msg.contains("'show version'"), "{msg}");
+        assert!(msg.contains("rule: duplicate command name"), "{msg}");
+    }
+
+    #[test]
+    fn duplicate_name_across_modes_is_rejected() {
+        const TWO_MODE_INDEX: &str = "id: test-plat\nname: Test\ndescription: \"\"\n\
+             reference_url: \"\"\nversions: []\nprompt_patterns:\n  privileged-exec: '^#'\n  \
+             routing-config: '^x'\ndefault_mode: privileged-exec\n";
+        let dir = TempDir::new("kb-dup-modes");
+        write_platform(
+            dir.path(),
+            TWO_MODE_INDEX,
+            &[(
+                "routing.yaml",
+                &commands_yaml(&[
+                    ("network", "privileged-exec"),
+                    ("network", "routing-config"),
+                ]),
+            )],
+        );
+
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 1, "failures: {failures:#?}");
+        let msg = &failures[0];
+        assert!(msg.contains("platform 'test-plat'"), "{msg}");
+        assert!(msg.contains("commands/routing.yaml"), "{msg}");
+        assert!(msg.contains("'network'"), "{msg}");
+        assert!(msg.contains("rule: duplicate command name"), "{msg}");
+    }
+
+    #[test]
+    fn undeclared_mode_is_rejected() {
+        let dir = TempDir::new("kb-mode-undeclared");
+        write_platform(
+            dir.path(),
+            INDEX_YAML,
+            &[(
+                "tmsh-ltm.yaml",
+                &commands_yaml(&[("list ltm virtual", "ltm")]),
+            )],
+        );
+
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 1, "failures: {failures:#?}");
+        let msg = &failures[0];
+        assert!(msg.contains("platform 'test-plat'"), "{msg}");
+        assert!(msg.contains("commands/tmsh-ltm.yaml"), "{msg}");
+        assert!(msg.contains("'list ltm virtual'"), "{msg}");
+        assert!(msg.contains("'ltm'"), "{msg}");
+        assert!(msg.contains("rule: undeclared mode"), "{msg}");
+    }
+
+    #[test]
+    fn modes_match_case_insensitively_and_through_prefix_unlocks() {
+        const PREFIX_INDEX: &str = "id: test-plat\nname: Test\ndescription: \"\"\n\
+             reference_url: \"\"\nversions: []\nprompt_patterns: {}\ndefault_mode: shell\n\
+             prefix_commands:\n  sudo:\n    unlocks: [root-mode]\n";
+        let dir = TempDir::new("kb-mode-derivation");
+        write_platform(
+            dir.path(),
+            PREFIX_INDEX,
+            &[(
+                "system.yaml",
+                &commands_yaml(&[("pwd", "SHELL"), ("whoami", "root-mode")]),
+            )],
+        );
+
+        let failures = check_platform(dir.path(), "test-plat");
+        assert!(failures.is_empty(), "failures: {failures:#?}");
+    }
+}
