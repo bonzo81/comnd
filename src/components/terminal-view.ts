@@ -9,6 +9,7 @@ import { Terminal } from "@xterm/xterm";
 import { TERMINAL_THEMES, getTerminalTheme, setTerminalTheme, nextTerminalTheme, TerminalTheme } from "../lib/theme";
 import { getTerminalFontSize, getTerminalScrollback } from "../lib/terminal-prefs";
 import { bindTerminalScrollback, buildTerminalOptions } from "../lib/terminal-options";
+import { consumeOsc52 } from "../lib/osc52";
 import { getReadingComfortState } from "../lib/reading-comfort";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -354,6 +355,8 @@ export class TerminalView {
       scrollback: getTerminalScrollback(),
       theme: TERMINAL_THEMES[getTerminalTheme()],
     }));
+    // Before any addon: remote output must never write the clipboard.
+    consumeOsc52(this.terminal);
 
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);
