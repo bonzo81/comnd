@@ -35,11 +35,19 @@ makes are user-initiated: `copySelection` and the auto-copy-on-select path in
 ## Decision
 
 Every terminal registers `terminal.parser.registerOscHandler(52, () => true)`
-at creation, before any addon loads (`src/lib/osc52.ts`, called from
-`initTerminal`). Returning `true` marks the sequence handled, so xterm neither
-acts on it nor forwards it to a clipboard backend an addon or future code might
-install. Registering first keeps the guard ahead of addon handlers in the
-chain.
+after its addons load (`src/lib/osc52.ts`, called from `initTerminal`).
+Returning `true` marks the sequence handled, so xterm neither acts on it nor
+forwards it to a clipboard backend an addon or future code might install.
+
+xterm probes the OSC handlers for one identifier newest-first and stops at the
+first that returns `true`. Registering last therefore makes the guard the first
+handler probed, so an addon's handler never sees the sequence. The ordering is
+a load-path rule the code cannot enforce through xterm's public API: no addon
+or later feature may register a handler for identifier 52 after the guard. A
+test registers a handler before the guard and proves it is suppressed, a
+control proves the same handler would receive the sequence without the guard,
+and a third test pins xterm's newest-first order so a change in dispatch order
+fails the suite.
 
 The handler covers the write form and the read/query form. The block is silent:
 no toast, no log line, no UI. Clipboard writes stay limited to user actions,
@@ -50,8 +58,9 @@ and a test creates a terminal with the handler registered, feeds
 
 - Easier: the no-remote-clipboard-write property is stated in code and tested,
   so an xterm upgrade or a new clipboard addon cannot silently remove it.
-- Harder: nothing for users — the sequence is already discarded, so no visible
-  behaviour changes.
+- Harder: the guard's position in the load path matters. An addon or feature
+  that registers OSC 52 after `consumeOsc52` would run first and defeat the
+  guard, so that rule needs review whenever terminal setup changes.
 - Rules out: remote-driven clipboard writes and clipboard reads for any future
   feature that would otherwise rely on OSC 52. Such a feature must not
   reintroduce the sequence and needs its own review.

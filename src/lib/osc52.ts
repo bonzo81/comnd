@@ -6,8 +6,13 @@
  * `cat`ed file, a login script or a crafted prompt could otherwise replace the
  * clipboard with text the user did not copy. Returning `true` marks the
  * sequence handled, so xterm neither acts on it nor passes it to a clipboard
- * backend an addon or a future feature might install. Registering before any
- * addon loads keeps the guard first in the handler chain.
+ * backend.
+ *
+ * xterm probes the OSC handlers for one identifier newest-first and stops at
+ * the first that returns `true`, so this registration must come after every
+ * addon loads, and no addon or feature may register a handler for identifier
+ * 52 afterwards. With that ordering the guard is probed first and an addon's
+ * handler never sees the sequence.
  *
  * The read/query form is consumed by the same handler. The block is silent by
  * design: a device that probes the clipboard produces nothing the user can act

@@ -355,9 +355,6 @@ export class TerminalView {
       scrollback: getTerminalScrollback(),
       theme: TERMINAL_THEMES[getTerminalTheme()],
     }));
-    // Before any addon: remote output must never write the clipboard.
-    consumeOsc52(this.terminal);
-
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.loadAddon(new WebLinksAddon((_event, uri) => {
@@ -370,6 +367,9 @@ export class TerminalView {
     this.searchAddon.onDidChangeResults(({ resultCount }) => {
       for (const cb of this.searchSubscribers) cb(resultCount);
     });
+    // After every addon: xterm probes OSC handlers newest-first, so this must
+    // be the last registration to keep remote output off the clipboard.
+    consumeOsc52(this.terminal);
 
     const termContainer = this.$(".tv-terminal")!;
     this.terminal.open(termContainer);
