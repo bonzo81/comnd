@@ -53,13 +53,15 @@ describe("readClipboardForPaste", () => {
     async (text) => {
       const clipboard = deferred();
       const routed: Array<{ text: string; sink: string | null }> = [];
+      // The prompt owns the line when the paste starts; capture must read this.
+      const state = { ...secret };
       const run = readClipboardForPaste({
-        // Captured at the key press, while the secret prompt owns the line.
-        capture: () => capturePasteSink(secret),
+        capture: () => capturePasteSink(state),
         read: () => clipboard.promise,
         route: (pasted, sink) => routed.push({ text: pasted, sink }),
       });
       // The remote prints a normal prompt before the read resolves.
+      state.secret = false;
       clipboard.resolve(text);
       await run;
       expect(routed).toEqual([{ text, sink: "secret" }]);
