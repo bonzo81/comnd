@@ -182,3 +182,27 @@ Why: the template copies the gate list from this file, and the copy has already
 drifted: it lists four `--mutation=` categories while this file lists six. The
 session that wrote it flagged the duplication, but nothing in AGENTS.md told a
 later agent to keep the two in step.
+
+## 2026-12-07 (weekly session audit)
+
+Source: weekly session audit. Two independent sessions hit the same Windows
+noise: the Rust fixture module work (#183, PR #217) after a plain `cargo check`,
+and the terminal scrollback preference (#194) after `npm run smoke`.
+
+### Verification Requirements
+
+Changed:
+
+> On Windows, `npm run smoke` rewrites line endings in `src-tauri/Cargo.toml`
+> and `src-tauri/gen/schemas/*.json`, and a plain `cargo check` in
+> `src-tauri/` rewrites the same four schema files the same way (LF to CRLF)
+> with no content change, so `git status` lists them as modified while
+> `git diff` shows nothing.
+
+Why: the bullet named only `npm run smoke`, so the fixture-module session saw
+four dirty schema files after `cargo check` alone and had to work out from the
+empty diff that they were the known noise rather than something its own change
+had produced. The handling advice was already right; only the list of commands
+that trigger it was too narrow. It now names both, and the four files are
+counted so an agent can tell this apart from a real schema regeneration.
+
