@@ -43,6 +43,15 @@ Both the old and new fingerprints are displayed side by side. You must explicitl
 
 **Known hosts storage:** Host keys are stored in the app data directory as JSON, separate from the system `known_hosts` file. This avoids interfering with other SSH tools on your machine.
 
+## Clipboard
+
+Only your own actions write to the clipboard: copying a selection, or the
+optional auto-copy-on-select setting. A program running on a remote device
+cannot write your clipboard. Comnd ignores the terminal escape sequence (OSC
+52) that some terminals use for remote clipboard writes, and ignores the
+matching read request too. This is silent by design — a device probing your
+clipboard produces nothing for you to act on.
+
 ## Network & Privacy
 
 **No telemetry.** Comnd sends zero usage data, crash reports, or analytics anywhere. There is nothing to opt out of because there is no tracking built in.

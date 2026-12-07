@@ -9,6 +9,7 @@ import { Terminal } from "@xterm/xterm";
 import { TERMINAL_THEMES, getTerminalTheme, setTerminalTheme, nextTerminalTheme, TerminalTheme } from "../lib/theme";
 import { getTerminalFontSize, getTerminalScrollback } from "../lib/terminal-prefs";
 import { bindTerminalScrollback, buildTerminalOptions } from "../lib/terminal-options";
+import { consumeOsc52 } from "../lib/osc52";
 import { getReadingComfortState } from "../lib/reading-comfort";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -354,7 +355,6 @@ export class TerminalView {
       scrollback: getTerminalScrollback(),
       theme: TERMINAL_THEMES[getTerminalTheme()],
     }));
-
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);
     this.terminal.loadAddon(new WebLinksAddon((_event, uri) => {
@@ -367,6 +367,9 @@ export class TerminalView {
     this.searchAddon.onDidChangeResults(({ resultCount }) => {
       for (const cb of this.searchSubscribers) cb(resultCount);
     });
+    // After every addon: xterm probes OSC handlers newest-first, so this must
+    // be the last registration to keep remote output off the clipboard.
+    consumeOsc52(this.terminal);
 
     const termContainer = this.$(".tv-terminal")!;
     this.terminal.open(termContainer);

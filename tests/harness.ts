@@ -429,6 +429,7 @@ export const TERMINAL_MEMBERS = [
   "onWriteParsed",
   "open",
   "options",
+  "parser",
   "registerDecoration",
   "registerMarker",
   "scrollToBottom",
@@ -683,6 +684,9 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
     },
     get element(): HTMLElement | undefined {
       return root ?? undefined;
+    },
+    parser: {
+      registerOscHandler: () => ({ dispose: () => {} }),
     },
     write,
     open,

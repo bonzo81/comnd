@@ -184,6 +184,7 @@ describe("terminal fake", () => {
       "onWriteParsed",
       "open",
       "options",
+      "parser",
       "registerDecoration",
       "registerMarker",
       "rows",
