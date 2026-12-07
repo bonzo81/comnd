@@ -84,6 +84,16 @@ const LINE_EDIT = new Set([
 
 const ALT_ARROW_RIGHT = ["\x1b[1;3C", "\x1b\x1b[C", "\x1b\x1b[1;3C"];
 
+/**
+ * The remote's current input line: everything after the mirror's last CR or
+ * LF. A multi-line paste leaves earlier lines in the mirror, but suggestions
+ * only ever describe the line the cursor is on.
+ */
+function currentLine(text: string): string {
+  const cut = Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r"));
+  return cut >= 0 ? text.slice(cut + 1) : text;
+}
+
 function routeKeystroke(
   data: string,
   view: {
@@ -252,6 +262,11 @@ export class SuggestionController {
     return this.shadowBuffer;
   }
 
+  /** True while a detected secret prompt owns the input line. */
+  get isSecretInputActive(): boolean {
+    return this.secretInputActive;
+  }
+
   // â”€â”€â”€ Keystrokes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   keyIn(data: string): void {
@@ -336,12 +351,13 @@ export class SuggestionController {
   }
 
   /**
-   * Clipboard paste after the gate's decision: forward the text and mirror
-   * exactly what was sent — line breaks included — into the shadow buffer.
-   * A secret prompt still forwards without buffering.
+   * Clipboard paste after the gate's decision. `text` is the plain content
+   * mirrored into the shadow buffer; `wire` is what goes to the SSH channel,
+   * which carries bracketed-paste framing when the remote enabled it. A secret
+   * prompt still forwards without buffering.
    */
-  paste(text: string): void {
-    this.deps.send(text);
+  paste(text: string, wire: string = text): void {
+    this.deps.send(wire);
     if (!this.secretInputActive) {
       this.shadowBuffer.appendText(text);
       if (this.cursorMoved) this.unEchoedInput += text;
@@ -605,7 +621,11 @@ export class SuggestionController {
   private showSuggestions(text: string) {
     if (this.secretInputActive) return;
     if (this.deps.tracker.isSuggestionSuppressed) return;
-    const results = this.engine.query(text);
+    // The mirror can hold previous lines after a multi-line paste; suggestions
+    // describe only the remote's current line, so query the text after the
+    // last line break and give the same string to the ghost and the dropdown.
+    const line = currentLine(text);
+    const results = this.engine.query(line);
 
     if (results.length === 0) {
       this.deps.ghost()?.hide();
@@ -618,14 +638,14 @@ export class SuggestionController {
 
     // Show ghost text for top match
     const top = results[0];
-    this.applyTopMatch(top, text, results.length - 1);
+    this.applyTopMatch(top, line, results.length - 1);
 
     // Auto-show dropdown when enabled; keep in sync while open
     const dd = this.deps.dropdown();
     if (this.suggestionsEnabled && dd) {
       const reports = this.selectionReportSeq;
       if (dd.isVisible()) {
-        dd.updateResults(results, text);
+        dd.updateResults(results, line);
       } else {
         this.openDropdown(results);
       }

@@ -594,6 +594,24 @@ describe("SuggestionController — keyIn routing", () => {
     expect(ctx.c.input).toBe(edited);
   });
 
+  it("sends bracketed-paste wire text while mirroring only the plain text", () => {
+    const ctx = makeController();
+    const text = "show version\n";
+    const wire = `\x1b[200~${text}\x1b[201~`;
+    ctx.c.paste(text, wire);
+    expect(ctx.sendSpy).toHaveBeenCalledWith(wire);
+    expect(ctx.c.input).toBe(text);
+  });
+
+  it("suggests only for the text after the last line break", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.buffer.appendText("show ip\nshow inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
   it("unrecognized control forwards without buffer mutation", () => {
     const ctx = makeController();
     ctx.c.keyIn("\x02");

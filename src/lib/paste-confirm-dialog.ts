@@ -8,6 +8,8 @@
 
 import { openModal } from "./modal";
 
+let pasteDialogSeq = 0;
+
 export interface PasteConfirmOptions {
   /** Clipboard text, already known to contain CR or LF. */
   text: string;
@@ -19,10 +21,11 @@ export interface PasteConfirmOptions {
 
 /** Returns a close function for callers that must force-teardown the dialog. */
 export function confirmPasteText(opts: PasteConfirmOptions): () => void {
+  const titleId = `paste-confirm-title-${++pasteDialogSeq}`;
   const handle = openModal({
     panelClass: "paste-confirm modal-panel-wide",
     content: `
-      <h3>Send pasted text?</h3>
+      <h3 id="${titleId}">Send pasted text?</h3>
       <p class="modal-intro">This text contains line breaks. The device runs each line as it arrives. Check it, edit it if needed, then choose Send.</p>
       <textarea class="form-input paste-confirm-text" rows="10" spellcheck="false" aria-label="Pasted text"></textarea>
       <div class="form-actions">
@@ -33,6 +36,7 @@ export function confirmPasteText(opts: PasteConfirmOptions): () => void {
     initialFocus: ".paste-confirm-text",
     onDismiss: () => opts.onCancel?.(),
   });
+  handle.panel.setAttribute("aria-labelledby", titleId);
 
   const area = handle.panel.querySelector<HTMLTextAreaElement>(".paste-confirm-text")!;
   area.value = opts.text;

@@ -176,6 +176,7 @@ describe("terminal fake", () => {
       "focus",
       "getSelection",
       "loadAddon",
+      "modes",
       "onData",
       "onRender",
       "onResize",

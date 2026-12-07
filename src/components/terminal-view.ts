@@ -108,6 +108,13 @@ interface XtermCoreSeam {
   _core?: { _charSizeService?: { measure(): void } };
 }
 
+/**
+ * Input context captured when a paste starts (ADR-031). Send re-checks that
+ * the same context still owns the line, so text pasted at a secret or auth
+ * prompt can never be delivered as ordinary command input.
+ */
+type PasteSink = "command" | "secret" | "auth";
+
 // Secret provider display names (connect progress, chunk 10)
 const PROVIDER_NAMES: Record<string, string> = { proton: "Proton Pass" };
 
@@ -287,6 +294,8 @@ export class TerminalView {
   private pagerCheckTimer: number | null = null;
   /** Teardown for an open first-connect host-key (TOFU) confirm dialog. */
   private tofuDialogClose: (() => void) | null = null;
+  /** Teardown for the multi-line paste confirmation, if one is open. */
+  private pasteDialogClose: (() => void) | null = null;
 
   // Right-click context menu (terminal area)
   private ctxMenuEl: HTMLDivElement | null = null;
@@ -676,24 +685,85 @@ export class TerminalView {
    * box contents exactly as they stand, edited or not.
    */
   private routePaste(text: string) {
+    const sink = this.pasteSink();
     if (decidePaste(text) === "direct") {
-      this.sendPastedText(text);
+      this.sendPastedText(text, sink);
       return;
     }
-    confirmPasteText({
+    // The dialog owns the only paste in flight; a second confirmed paste
+    // replaces it rather than stacking dialogs.
+    this.closePasteDialog();
+    this.pasteDialogClose = confirmPasteText({
       text,
-      onSend: (edited) => this.sendPastedText(edited),
+      onSend: (edited) => {
+        this.pasteDialogClose = null;
+        this.sendPastedText(edited, sink);
+      },
+      onCancel: () => {
+        this.pasteDialogClose = null;
+      },
     });
   }
 
-  /** The decision's transmit step: the only sink either paste route reaches. */
-  private sendPastedText(text: string) {
+  /**
+   * The input context at paste time. It is captured when the paste starts
+   * because the remote can move from a secret or auth prompt to a shell
+   * prompt while the confirmation is open.
+   */
+  private pasteSink(): PasteSink | null {
     if (this.channel.state === "connected" && this.channel.sessionId) {
-      this.controller.paste(text);
-    } else if (this.authInteractive) {
-      // No SSH channel exists yet; the collector crosses IPC on submit.
-      this.authKeyIn(text);
+      return this.controller.isSecretInputActive ? "secret" : "command";
     }
+    return this.authInteractive ? "auth" : null;
+  }
+
+  /** The decision's transmit step: the only sink either paste route reaches. */
+  private sendPastedText(text: string, sink: PasteSink | null) {
+    if (sink === "auth") {
+      if (this.authInteractive) this.authKeyIn(text);
+      else this.discardStalePaste();
+      return;
+    }
+    if (sink === "secret") {
+      if (this.channel.state === "connected" && this.channel.sessionId
+        && this.controller.isSecretInputActive) {
+        this.controller.paste(text);
+      } else {
+        this.discardStalePaste();
+      }
+      return;
+    }
+    if (sink === "command") {
+      if (this.channel.state === "connected" && this.channel.sessionId
+        && !this.controller.isSecretInputActive) {
+        this.sendCommandPaste(text);
+      } else {
+        this.discardStalePaste();
+      }
+    }
+  }
+
+  /** Shell paste: framed when the remote enabled bracketed paste. */
+  private sendCommandPaste(text: string) {
+    const wire = this.terminal?.modes?.bracketedPasteMode
+      ? `\x1b[200~${text}\x1b[201~`
+      : text;
+    this.controller.paste(text, wire);
+  }
+
+  /** The prompt or session changed while the dialog was open: send nothing. */
+  private discardStalePaste() {
+    showToast(
+      "Paste discarded: the session or prompt changed while the dialog was open.",
+      "error",
+      6000,
+    );
+  }
+
+  private closePasteDialog() {
+    if (!this.pasteDialogClose) return;
+    this.pasteDialogClose();
+    this.pasteDialogClose = null;
   }
 
   private handlePasteEvent(e: ClipboardEvent) {
@@ -1241,6 +1311,8 @@ export class TerminalView {
       }
 
       case "disconnected": {
+        // The session ended, so a paste awaiting confirmation has no sink.
+        this.closePasteDialog();
         this.clearOutputBuffer();
         this.controller.setConnected(false);
         log.info(LogTag.Terminal, `SSH disconnected event: ${e.reason}`);
@@ -1288,6 +1360,7 @@ export class TerminalView {
 
       case "connect-failed": {
         log.error(LogTag.Terminal, `SSH connect failed: ${e.reason}`);
+        this.closePasteDialog();
         this.showError(`Connection dropped during setup (${e.reason})`);
         break;
       }
@@ -2249,6 +2322,8 @@ export class TerminalView {
       this.tofuDialogClose();
       this.tofuDialogClose = null;
     }
+    // A paste confirmation has no sink once the session is gone.
+    this.closePasteDialog();
     this.channel.dispose();
     this.outputDecoder.reset();
 

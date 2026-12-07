@@ -26,6 +26,14 @@ describe("confirmPasteText", () => {
     expect(document.activeElement).toBe(area());
   });
 
+  it("names the dialog from its heading", () => {
+    open("show run\nshow version\n");
+    const panel = overlay()!.querySelector<HTMLDivElement>(".modal-panel")!;
+    const id = panel.getAttribute("aria-labelledby");
+    expect(id).toBeTruthy();
+    expect(panel.querySelector(`#${id}`)?.textContent).toBe("Send pasted text?");
+  });
+
   it("sends the edited text as it stands", () => {
     const edited = "show run\nno show version\n";
     const { onSend } = open("show run\nshow version\n");
