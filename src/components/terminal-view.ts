@@ -37,7 +37,7 @@ import { LineTracker } from "../lib/line-tracker";
 import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
 import { SuggestionController } from "../lib/suggestion-controller";
 import { decidePaste, framePaste } from "../lib/paste-gate";
-import { capturePasteSink, pasteSinkHolds, type PasteContext, type PasteSink } from "../lib/paste-sink";
+import { capturePasteSink, pasteSinkHolds, readClipboardForPaste, type PasteContext, type PasteSink } from "../lib/paste-sink";
 import { confirmPasteText } from "../lib/paste-confirm-dialog";
 import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
@@ -768,12 +768,12 @@ export class TerminalView {
 
   /** Read the clipboard and route it through the paste gate. */
   private pasteClipboard() {
-    // Capture the sink before the asynchronous read: the prompt can change
-    // while it is in flight, and Send must not reclassify the text.
-    const sink = capturePasteSink(this.pasteContext());
-    void navigator.clipboard.readText().then((text) => {
-      if (!text) return;
-      this.routePaste(text, sink);
+    void readClipboardForPaste({
+      // Captured at the key press: the prompt can change while the read is
+      // in flight, and Send must not reclassify the text.
+      capture: () => capturePasteSink(this.pasteContext()),
+      read: () => navigator.clipboard.readText(),
+      route: (text, sink) => this.routePaste(text, sink),
     });
   }
 

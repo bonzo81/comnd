@@ -30,3 +30,28 @@ export function pasteSinkHolds(sink: PasteSink | null, ctx: PasteContext): boole
   if (sink === "command") return ctx.connected && !ctx.secret;
   return false;
 }
+
+export interface ClipboardPasteOptions {
+  /** Captures the context before the read starts. */
+  capture: () => PasteSink | null;
+  /** The asynchronous clipboard read. */
+  read: () => Promise<string>;
+  /** Receives the text and the sink captured before the read. */
+  route: (text: string, sink: PasteSink | null) => void;
+}
+
+/**
+ * Read the clipboard without letting the prompt move the paste's sink. The
+ * context is captured before the read starts, so a secret or auth prompt that
+ * ends while the read is in flight cannot reclassify the text.
+ */
+export async function readClipboardForPaste(opts: ClipboardPasteOptions): Promise<void> {
+  const sink = opts.capture();
+  let text = "";
+  try {
+    text = await opts.read();
+  } catch {
+    return;
+  }
+  if (text) opts.route(text, sink);
+}

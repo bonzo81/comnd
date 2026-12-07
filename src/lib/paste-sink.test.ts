@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capturePasteSink, pasteSinkHolds, type PasteContext } from "./paste-sink";
+import { capturePasteSink, pasteSinkHolds, readClipboardForPaste, type PasteContext } from "./paste-sink";
 
 const command: PasteContext = { connected: true, secret: false, auth: false };
 const secret: PasteContext = { connected: true, secret: true, auth: false };
@@ -37,4 +37,34 @@ describe("pasteSinkHolds", () => {
     expect(pasteSinkHolds("command", secret)).toBe(false);
     expect(pasteSinkHolds("command", idle)).toBe(false);
   });
+});
+
+describe("readClipboardForPaste", () => {
+  function deferred() {
+    let resolve!: (text: string) => void;
+    const promise = new Promise<string>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it.each(["show run", "show run\nshow version\n"])(
+    "keeps the secret sink across a delayed read for %j",
+    async (text) => {
+      const clipboard = deferred();
+      const routed: Array<{ text: string; sink: string | null }> = [];
+      const run = readClipboardForPaste({
+        // Captured at the key press, while the secret prompt owns the line.
+        capture: () => capturePasteSink(secret),
+        read: () => clipboard.promise,
+        route: (pasted, sink) => routed.push({ text: pasted, sink }),
+      });
+      // The remote prints a normal prompt before the read resolves.
+      clipboard.resolve(text);
+      await run;
+      expect(routed).toEqual([{ text, sink: "secret" }]);
+      // The view then re-checks the captured sink and discards the paste.
+      expect(pasteSinkHolds("secret", command)).toBe(false);
+    },
+  );
 });
