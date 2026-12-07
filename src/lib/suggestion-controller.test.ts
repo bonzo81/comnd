@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { SuggestionController } from "./suggestion-controller";
+import { confirmPasteText } from "./paste-confirm-dialog";
 import { LineTracker } from "./line-tracker";
 import { GhostText } from "./ghost-text";
 import { Dropdown } from "./dropdown";
@@ -74,6 +75,7 @@ type Ctx = ReturnType<typeof makeController>;
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
+  document.querySelectorAll("body > .modal-backdrop").forEach((el) => el.remove());
   vi.useRealTimers();
 });
 
@@ -576,6 +578,20 @@ describe("SuggestionController — keyIn routing", () => {
     ctx.c.keyIn("a\x01b");
     expect(ctx.sent).toEqual(["a\x01b"]);
     expect(ctx.c.input).toBe("ab");
+  });
+
+  it("a modal Send forwards the edited text and mirrors it exactly into the shadow buffer", () => {
+    const ctx = makeController();
+    const clipboard = "show run\nshow version\n";
+    const edited = "show run\nno show version\n";
+    confirmPasteText({ text: clipboard, onSend: (text) => ctx.c.paste(text) });
+    const overlay = document.querySelector<HTMLDivElement>("body > .modal-backdrop")!;
+    const area = overlay.querySelector<HTMLTextAreaElement>(".paste-confirm-text")!;
+    expect(area.value).toBe(clipboard);
+    area.value = edited;
+    overlay.querySelector<HTMLButtonElement>(".paste-confirm-send")!.click();
+    expect(ctx.sendSpy).toHaveBeenCalledWith(edited);
+    expect(ctx.c.input).toBe(edited);
   });
 
   it("unrecognized control forwards without buffer mutation", () => {

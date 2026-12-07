@@ -113,6 +113,8 @@ Terminal selection copies to the clipboard automatically — no `Ctrl+C` needed.
 
 If `Ctrl+Shift+V` is not pasting, another application or your window manager can be intercepting the key combination.
 
+Pasting text that contains a line break opens a **Send pasted text?** dialog with the text in an editable box. Check or edit it, then choose **Send** — nothing reaches the device until you do. **Cancel**, `Escape` or clicking outside the dialog discards the paste. This applies to pasted passwords too: the text is visible in the box. Text without a line break is pasted straight through, with no dialog.
+
 ### Side panel will not open
 
 Click the **≡** button at the right end of the session tab bar to open the side panel, or press `Ctrl+Shift+B` to cycle it open, undocked and docked. `Escape` closes it if already open and returns focus to the terminal. If the panel is open but shows no command details, nothing is highlighted yet — type in the terminal or open the dropdown with `Ctrl+Space` to pick a command first.

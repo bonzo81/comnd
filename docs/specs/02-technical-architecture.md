@@ -104,7 +104,7 @@ This is the core technical challenge. The app must observe user input to power s
    * `Ctrl+Z` (suspend) — clears shadow buffer
    * `Ctrl+D` (EOF)
    * Arrow keys when dropdown is NOT open (remote history navigation — the shadow buffer is re-synced from the echo, since we can't track remote history)
-7. **Paste handling**: pasted text is sent to the SSH channel and added to shadow buffer in full. Suggestion engine runs against the final buffer state.
+7. **Paste handling**: every paste route passes one gate before anything reaches the SSH channel. A capture-phase `paste` listener on the terminal element covers `Ctrl+V`, `Ctrl+Shift+V`, middle-click and any OS paste; `dragover` and `drop` cover drag-and-drop; the `Ctrl+V` key handler routes into the same gate. The gesture is stopped before xterm can transmit. Text with no CR or LF is sent unchanged. Text containing either opens a confirmation modal holding the paste in an editable textarea, with **Send** and **Cancel**: Send transmits the text exactly as it stands in the box and mirrors that same text into the shadow buffer, newlines included; Cancel sends nothing and leaves the buffer untouched. The line-break test runs once, on the clipboard text, and is never re-applied to the edited text. Auth-prompt and secret-prompt pastes use the same modal (ADR-031).
 
 **Edge cases:**
 

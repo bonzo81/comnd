@@ -276,6 +276,12 @@ select.form-input {
   color: var(--color-text-primary);
 }
 
+/* ─── Multi-line paste confirmation (ADR-031) ──────────────────────── */
+.paste-confirm-text {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
 /* ─── Duplicate-session dialog ──────────────────────────────────── */
 .duplicate-session-remember-row {
   display: flex;

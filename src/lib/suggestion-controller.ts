@@ -335,11 +335,15 @@ export class SuggestionController {
     }
   }
 
-  /** Clipboard paste: forward the text and mirror it into the shadow buffer. */
+  /**
+   * Clipboard paste after the gate's decision: forward the text and mirror
+   * exactly what was sent — line breaks included — into the shadow buffer.
+   * A secret prompt still forwards without buffering.
+   */
   paste(text: string): void {
     this.deps.send(text);
     if (!this.secretInputActive) {
-      this.shadowBuffer.appendAll(text);
+      this.shadowBuffer.appendText(text);
       if (this.cursorMoved) this.unEchoedInput += text;
     }
   }

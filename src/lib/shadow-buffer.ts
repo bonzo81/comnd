@@ -50,6 +50,17 @@ export class ShadowBuffer {
     this.onUpdate(this.buffer);
   }
 
+  /**
+   * Append a paste verbatim, line breaks included, with one update for the
+   * whole chunk. The remote receives exactly these bytes, so the mirror must
+   * keep them (ADR-031).
+   */
+  appendText(text: string) {
+    if (!text) return;
+    this.buffer += text;
+    this.onUpdate(this.buffer);
+  }
+
   /** Append every printable char of a string (test convenience). */
   appendAll(text: string) {
     for (const ch of text) {
