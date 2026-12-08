@@ -583,13 +583,28 @@ mod bundled_catalog {
     use crate::fixtures::{get_kb_path, TempDir, INDEX_YAML};
     use crate::kb::schema::{Command, PlatformIndex};
 
-    const PLATFORMS: [&str; 5] = [
-        "cisco-iosxe",
-        "cisco-nxos",
-        "f5-tmos",
-        "juniper-junos",
-        "linux-bash",
-    ];
+    /// Every bundled platform dir carrying an `index.yaml` — the same criterion
+    /// packaging and `PlatformRegistry::scan_root` use, so a newly added platform
+    /// is checked without editing a list here.
+    fn bundled_platforms(kb_path: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(kb_path)
+            .unwrap_or_else(|e| panic!("read {}: {}", kb_path.display(), e));
+        let mut platforms = Vec::new();
+        for entry in entries {
+            let entry = entry.unwrap_or_else(|e| panic!("read {}: {}", kb_path.display(), e));
+            let path = entry.path();
+            if path.is_dir() && path.join("index.yaml").exists() {
+                platforms.push(entry.file_name().to_string_lossy().to_string());
+            }
+        }
+        platforms.sort();
+        assert!(
+            !platforms.is_empty(),
+            "no bundled platforms found under {}",
+            kb_path.display()
+        );
+        platforms
+    }
 
     #[derive(Deserialize)]
     struct CommandFile {
@@ -708,8 +723,11 @@ mod bundled_catalog {
     #[test]
     fn bundled_catalog_has_unique_names_and_declared_modes() {
         let kb_path = get_kb_path();
-        for platform in PLATFORMS {
-            let failures = check_platform(&kb_path, platform);
+        let platforms = bundled_platforms(&kb_path);
+        // The five MVP platforms ship today; discovery keeps a sixth covered.
+        assert!(platforms.len() >= 5, "bundled platforms: {platforms:?}");
+        for platform in platforms {
+            let failures = check_platform(&kb_path, &platform);
             assert!(
                 failures.is_empty(),
                 "bundled catalog rule failures:\n{}",
