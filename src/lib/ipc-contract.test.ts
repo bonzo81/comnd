@@ -174,6 +174,12 @@ const cases: WrapperCase[] = [
     args: { enabled: false },
   },
   { name: "setSessionLogDir", cmd: "set_session_log_dir", run: () => api.setSessionLogDir(null), args: { dir: null } },
+  {
+    name: "setAutoReconnect",
+    cmd: "set_auto_reconnect",
+    run: () => api.setAutoReconnect(false),
+    args: { enabled: false },
+  },
   { name: "setLogFilePath", cmd: "set_log_file_path", run: () => api.setLogFilePath(null), args: { path: null } },
   { name: "getLogStatus", cmd: "get_log_status", run: () => api.getLogStatus() },
   {

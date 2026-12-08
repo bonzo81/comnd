@@ -355,6 +355,8 @@ export interface AppConfig {
   session_logging: boolean;
   session_log_timestamps: boolean;
   session_log_dir: string | null;
+  /** Reconnect a session that dropped for a network reason (issue #329). */
+  auto_reconnect: boolean;
   /** User shortcut overrides (docs/specs/11): action id -> canonical combo. */
   shortcuts?: Record<string, string>;
   /** Side panel home and geometry (docs/plans/066). */
@@ -406,6 +408,10 @@ export async function setSessionLogging(enabled: boolean): Promise<void> {
 
 export async function setSessionLogTimestamps(enabled: boolean): Promise<void> {
   return invoke<void>("set_session_log_timestamps", { enabled });
+}
+
+export async function setAutoReconnect(enabled: boolean): Promise<void> {
+  return invoke<void>("set_auto_reconnect", { enabled });
 }
 
 export async function setSessionLogDir(dir: string | null): Promise<void> {

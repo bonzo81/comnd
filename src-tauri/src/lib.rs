@@ -220,17 +220,45 @@ async fn test_smoke_server(
     mute_output: bool,
     state: tauri::State<'_, AppState>,
 ) -> Result<u16, String> {
-    let (port, handle, received, closed, pty_sizes) =
-        test_server::start_smoke_mock_server(reject_auth, mute_output).await;
-    let mut mgr = state.ssh.lock().await;
-    if let Some(previous) = mgr.take_test_server_handle() {
-        previous.abort();
+    start_smoke_server(&state, 0, reject_auth, mute_output).await
+}
+
+/// Restart the smoke host on `port` (0 = ephemeral). The auto-reconnect
+/// scenario stops the host and brings it back on the same port, so the saved
+/// host still points at it.
+#[cfg(debug_assertions)]
+#[tauri::command]
+async fn test_smoke_server_at(
+    port: u16,
+    reject_auth: bool,
+    mute_output: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<u16, String> {
+    start_smoke_server(&state, port, reject_auth, mute_output).await
+}
+
+#[cfg(debug_assertions)]
+async fn start_smoke_server(
+    state: &tauri::State<'_, AppState>,
+    port: u16,
+    reject_auth: bool,
+    mute_output: bool,
+) -> Result<u16, String> {
+    // Free the old listener before rebinding the same port.
+    {
+        let mut mgr = state.ssh.lock().await;
+        if let Some(previous) = mgr.take_test_server_handle() {
+            previous.abort();
+        }
     }
+    let (bound, handle, received, closed, pty_sizes) =
+        test_server::start_smoke_mock_server_on(port, reject_auth, mute_output).await;
+    let mut mgr = state.ssh.lock().await;
     mgr.set_test_server_handle(handle);
     mgr.set_test_server_received(received);
     mgr.set_test_server_closed(closed);
     mgr.set_test_server_pty_sizes(pty_sizes);
-    Ok(port)
+    Ok(bound)
 }
 
 /// The active smoke mutation category, or `None`. The frontend reads this at
@@ -642,6 +670,7 @@ pub fn run() {
                 config::set_session_log_dir,
                 config::set_session_logging,
                 config::set_session_log_timestamps,
+                config::set_auto_reconnect,
                 config::set_log_file_path,
                 config::get_log_status,
                 config::log_frontend,
@@ -703,6 +732,8 @@ pub fn run() {
                 test_mock_server,
                 #[cfg(debug_assertions)]
                 test_smoke_server,
+                #[cfg(debug_assertions)]
+                test_smoke_server_at,
                 #[cfg(debug_assertions)]
                 test_smoke_received,
                 #[cfg(debug_assertions)]

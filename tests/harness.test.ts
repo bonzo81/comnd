@@ -75,6 +75,7 @@ describe("test harness", () => {
       "session_log_dir",
       "session_log_timestamps",
       "session_logging",
+      "auto_reconnect",
     ];
     expect(Object.keys(h.fixtures.appConfig()).sort()).toEqual(expectedConfigKeys.sort());
     expect(h.fixtures.host().platform).toBe("linux-bash");

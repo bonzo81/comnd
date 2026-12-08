@@ -182,6 +182,7 @@ export function appConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     session_logging: true,
     session_log_timestamps: false,
     session_log_dir: null,
+    auto_reconnect: true,
     ...overrides,
   };
 }

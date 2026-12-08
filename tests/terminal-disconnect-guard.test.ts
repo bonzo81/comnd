@@ -310,3 +310,104 @@ describe("dropped connection", () => {
     teardown();
   });
 });
+
+/**
+ * Issue #329 review follow-ups: what the retry loop may not do to the view's
+ * own UI — hide the banner under the connect overlay, keep retrying after the
+ * setting turns off, or leave the tab claiming "connecting" between attempts.
+ */
+describe("automatic reconnect UI", () => {
+  beforeEach(() => __resetSidePanel());
+  afterEach(() => __resetSidePanel());
+
+  async function droppedView() {
+    const made = makeView();
+    await made.view.connect(host);
+    const ch = channelOf(made.view);
+    await emitTauri("ssh-connected", { reason: "ok", session_id: ch.sessionId });
+    await tick();
+    await emitTauri("ssh-disconnected", { reason: "connection_lost", session_id: ch.sessionId });
+    await tick();
+    return { ...made, ch };
+  }
+
+  const bannerText = (root: HTMLElement) =>
+    root.querySelector(".tv-banner-msg")?.textContent ?? "";
+  const overlayHidden = (root: HTMLElement) =>
+    root.querySelector(".tv-overlay")?.classList.contains("hidden") ?? false;
+
+  it("reports the wait in the banner and stops claiming the tab is connecting", async () => {
+    const { view, root, ch, teardown } = await droppedView();
+
+    expect(bannerText(root)).toMatch(/reconnecting to the host in 1s \(attempt 1\/6\)/);
+    // No attempt is running during the backoff, so the tab must say disconnected.
+    expect(view.connectionStatus).toBe("disconnected");
+
+    ch.dispose();
+    teardown();
+  });
+
+  it("keeps the connect overlay down while an automatic attempt runs", async () => {
+    const { root, ch, teardown } = await droppedView();
+    expect(overlayHidden(root)).toBe(true);
+
+    // Let the 1s timer fire and the attempt start.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+
+    expect(overlayHidden(root)).toBe(true);
+    expect(root.querySelector(".tv-banner")?.classList.contains("hidden")).toBe(false);
+
+    ch.dispose();
+    teardown();
+  });
+
+  it("stops the pending retry when the setting is turned off", async () => {
+    const { view, root, ch, teardown } = await droppedView();
+    const sessionBefore = ch.sessionId;
+
+    window.dispatchEvent(new CustomEvent("comnd:auto-reconnect", { detail: false }));
+    expect(bannerText(root)).toBe("Connection lost — network dropped or host unreachable");
+
+    // The 1s attempt must never happen, and no new session id is minted.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(channelOf(view).sessionId).toBe(sessionBefore);
+
+    ch.dispose();
+    teardown();
+  });
+
+  it("raises the login overlay for an auth URL that arrives on an automatic attempt", async () => {
+    const { view, root, ch, teardown } = await droppedView();
+    // Let the 1s timer fire: the attempt runs with the overlay kept down.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(overlayHidden(root)).toBe(true);
+
+    // Browser auth arrives on the attempt's own session id, with no
+    // ssh-auth-interactive event first.
+    await emitTauri("ssh-auth-url", {
+      url: "https://login.example/device",
+      session_id: channelOf(view).sessionId,
+    });
+    await tick();
+
+    expect(overlayHidden(root)).toBe(false);
+    expect(root.querySelector(".tv-open-auth")?.textContent).toBe("Open login page");
+    expect(bannerText(root)).toMatch(/Automatic reconnect to the host stopped/);
+
+    ch.dispose();
+    teardown();
+  });
+
+  it("does not open a session when the view is torn down during the settings read", async () => {
+    const { view, teardown } = makeView();
+    const pending = view.connect(host);
+    // Teardown while the setting read / platform-index load is still pending.
+    (view as unknown as { cleanup(): void }).cleanup();
+    await pending;
+
+    expect(channelOf(view).state).toBe("idle");
+    expect(channelOf(view).sessionId).toBeNull();
+
+    teardown();
+  });
+});

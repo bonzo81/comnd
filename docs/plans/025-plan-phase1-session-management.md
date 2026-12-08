@@ -58,6 +58,8 @@ Settings introduced — global only, no host overrides:
 
 ## Item 2 — Auto-reconnect with backoff
 
+> **Superseded by [#329](https://github.com/bonzo81/comnd/issues/329).** Its "no config" and "reset on `ssh-connected`" choices are replaced by a global default-on setting and a 15-second stability budget.
+
 **Goal:** On `connection_lost` (unexpected drop only), retry automatically instead of requiring the Reconnect button click.
 
 **Existing:** `showDisconnectBanner()` path in `terminal-view.ts` (reason `connection_lost`). Manual `reconnect()` works. `channel_closed`/`channel_eof` = clean end — must NOT auto-reconnect.

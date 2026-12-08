@@ -54,6 +54,10 @@ pub struct AppConfig {
     /// Custom session log directory. `None` = default `<data_dir>/session-logs`.
     #[serde(default)]
     pub session_log_dir: Option<String>,
+    /// Reconnect a session that dropped for a network reason (`connection_lost`).
+    /// Global; defaults to on. See issue #329.
+    #[serde(default = "default_true")]
+    pub auto_reconnect: bool,
     /// Per-provider settings (chunk 6+). Key = provider id, value =
     /// provider-specific JSON parsed by that provider. Secrets never live
     /// here — they go in the OS keychain (`comnd_provider_<id>`).
@@ -224,6 +228,7 @@ impl Default for AppConfig {
             session_logging: false,
             session_log_timestamps: true,
             session_log_dir: None,
+            auto_reconnect: true,
             providers: Default::default(),
             host_sources: Default::default(),
             shortcuts: Default::default(),
@@ -521,6 +526,11 @@ impl ConfigStore {
         self.apply_and_persist(|config| config.session_log_dir = dir)
     }
 
+    /// Update automatic reconnect on a lost session (issue #329).
+    pub fn save_auto_reconnect(&mut self, enabled: bool) -> Result<(), String> {
+        self.apply_and_persist(|config| config.auto_reconnect = enabled)
+    }
+
     // ─── Provider config (chunk 6) ─────────────────────────────────
 
     /// Non-secret provider config for `id` (None when unset).
@@ -662,18 +672,33 @@ fn load_config_from_file(path: &Path) -> AppConfig {
 
 /// Reads the config under its lock, then probes the keychain for the LLM key
 /// (the key is never in config.json).
-fn get_app_config_impl(state: &AppState) -> Result<serde_json::Value, String> {
-    let config = state.config.lock().map_err(|e| e.to_string())?;
-    let mut v = serde_json::to_value(config.get())
-        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+/// Serialize the config with the keychain-held LLM key injected. The keychain
+/// probe is best-effort: a locked or unavailable keyring must not fail the whole
+/// read, because callers also read non-secret settings (auto-reconnect, session
+/// logging) from this payload and would otherwise fall back to their defaults.
+fn config_with_llm_key(
+    config: &AppConfig,
+    probe: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<serde_json::Value, String> {
+    let mut v =
+        serde_json::to_value(config).map_err(|e| format!("Failed to serialize config: {}", e))?;
     // API key lives in the OS keychain, not in config.json.
+    let api_key = match probe() {
+        Ok(key) => key,
+        Err(error) => {
+            log::warn!("LLM API key unavailable from the keychain: {}", error);
+            None
+        }
+    };
     if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "llm_api_key".to_string(),
-            serde_json::Value::from(get_llm_api_key()?),
-        );
+        obj.insert("llm_api_key".to_string(), serde_json::Value::from(api_key));
     }
     Ok(v)
+}
+
+fn get_app_config_impl(state: &AppState) -> Result<serde_json::Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    config_with_llm_key(config.get(), get_llm_api_key)
 }
 
 #[tauri::command]
@@ -832,6 +857,16 @@ pub async fn set_session_log_dir(
 }
 
 #[tauri::command]
+pub async fn set_auto_reconnect(
+    enabled: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    config.save_auto_reconnect(enabled)?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_log_status(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
     let status = state.log_status.lock().map_err(|e| e.to_string())?;
     Ok(status.clone())
@@ -924,7 +959,28 @@ mod tests {
         assert_eq!(config.log_max_size_mb, 10);
         assert!(config.log_file_path.is_none());
         assert!(!config.session_logging);
+        assert!(config.auto_reconnect);
         assert_eq!(config.duplicate_session_policy, "ask");
+    }
+
+    #[test]
+    fn test_auto_reconnect_defaults_on_and_round_trips() {
+        // A config file written before issue #329 has no field and must load
+        // with auto-reconnect on, without rewriting the file.
+        let legacy: AppConfig = serde_json::from_str(r#"{"log_level":"info"}"#).unwrap();
+        assert!(legacy.auto_reconnect);
+
+        let dir = TempDir::new("auto-reconnect");
+        let path = dir.join("config.json");
+        let mut store = ConfigStore::new_with_path(path.clone()).unwrap();
+        store.save_auto_reconnect(false).unwrap();
+        assert!(!store.get().auto_reconnect);
+        assert!(
+            !ConfigStore::new_with_path(path)
+                .unwrap()
+                .get()
+                .auto_reconnect
+        );
     }
 
     #[test]
@@ -1255,6 +1311,20 @@ mod tests {
         )
         .unwrap();
         assert!(v.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn config_payload_survives_a_keychain_failure() {
+        // Issue #329 review: an unavailable keyring must not hide the rest of
+        // the config, or a saved `auto_reconnect: false` never reaches the UI.
+        let config = AppConfig {
+            auto_reconnect: false,
+            ..AppConfig::default()
+        };
+        let v = config_with_llm_key(&config, || Err("keyring locked".to_string())).unwrap();
+        assert_eq!(v["auto_reconnect"], serde_json::json!(false));
+        assert!(v["llm_api_key"].is_null());
+        assert_eq!(v["log_level"], serde_json::json!("info"));
     }
 
     // ─── Handler wiring (issue #185) ────────────────────────────────

@@ -369,6 +369,7 @@ describe("SettingsScreen — config save wiring (#148)", () => {
     "set_session_logging",
     "set_session_log_timestamps",
     "set_session_log_dir",
+    "set_auto_reconnect",
     "set_log_file_path",
   ];
 
@@ -452,6 +453,20 @@ describe("SettingsScreen — config save wiring (#148)", () => {
       rendered: "focus",
       read: selectValue,
       trigger: (container) => setSelect(container, "#duplicate-session-policy", "allow"),
+    },
+    {
+      name: "automatic reconnect",
+      page: "general",
+      control: "#auto-reconnect",
+      field: "auto_reconnect",
+      failure: "Failed to save automatic reconnect",
+      value: false,
+      command: "set_auto_reconnect",
+      args: { enabled: false },
+      stored: { auto_reconnect: true },
+      rendered: "true",
+      read: checked,
+      trigger: (container) => clickOn(container, "#auto-reconnect"),
     },
     {
       name: "session logging",

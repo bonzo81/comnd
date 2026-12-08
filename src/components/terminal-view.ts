@@ -28,6 +28,7 @@ import {
   Command,
   ReplayCommand,
   replayList,
+  getAppConfig,
 } from "../lib/tauri-api";
 import { ReplaySaveDialog } from "./replay-save-dialog";
 import { substitute } from "../lib/replay";
@@ -68,6 +69,11 @@ import { refreshValidation } from "../lib/validation-cache";
 import { stripAnsi } from "../lib/ansi";
 import { StreamingTextDecoder } from "../lib/stream-decoder";
 import { SessionChannel, TauriTransport, type SessionEvent } from "../lib/session-channel";
+import {
+  AUTO_RECONNECT_MAX_ATTEMPTS,
+  AutoReconnector,
+  type AutoReconnectStatus,
+} from "../lib/auto-reconnect";
 import type { SessionLifecycle } from "../lib/duplicate-session";
 import { AuthInputCollector } from "../lib/auth-input";
 import { ariaKeyShortcuts, ctrlByteForCombo, matches, resolvedCombo } from "../lib/shortcuts";
@@ -253,6 +259,12 @@ export class TerminalView {
    * first connected-phase output chunk (issue #282).
    */
   private reconnectSeparatorPending = false;
+  /** Issue #329: retries a `connection_lost` drop on a fixed backoff. */
+  private reconnectLoop: AutoReconnector;
+  /** Cached global setting; refreshed when a session connects and by the
+   *  Settings toggle's `comnd:auto-reconnect` event. */
+  private autoReconnectEnabled = true;
+  private autoReconnectChangeHandler: ((e: Event) => void) | null = null;
   private fontSize = getTerminalFontSize();
 
   private resizeObserver: ResizeObserver | null = null;
@@ -313,6 +325,26 @@ export class TerminalView {
     this.onConnectHostCb = onConnectHost;
     this.channel = new SessionChannel(new TauriTransport());
     this.channel.on((e) => this.handleSessionEvent(e));
+    this.reconnectLoop = new AutoReconnector({
+      attempt: () => {
+        void this.reconnect(true);
+      },
+      onChange: (state) => this.renderReconnectState(state),
+    });
+    // The Settings toggle persists through Rust and announces the new value;
+    // caching it here keeps a drop on a live session honouring the setting.
+    this.autoReconnectChangeHandler = (e: Event) => {
+      const enabled = (e as CustomEvent<boolean>).detail;
+      if (typeof enabled !== "boolean") return;
+      this.autoReconnectEnabled = enabled;
+      // Turning the setting off stops any retry already scheduled. The banner
+      // stays, so the session is still one click from a manual Reconnect.
+      if (enabled) return;
+      const wasLooping = this.reconnectLoop.looping;
+      this.reconnectLoop.cancel();
+      if (wasLooping) this.showDisconnectBanner("connection_lost");
+    };
+    window.addEventListener("comnd:auto-reconnect", this.autoReconnectChangeHandler);
     this.tracker = new LineTracker(
       (mode) => {
         this.currentMode = mode;
@@ -560,6 +592,9 @@ export class TerminalView {
     // local echo). During interactive auth (issue #12) keystrokes answer the
     // device's prompt instead — no shadow buffer, no suggestions, no echo.
     this.terminal.onData((data) => {
+      // Any keystroke once the drop banner is up cancels automatic retries
+      // (issue #329); the key itself is still processed below.
+      if (this.reconnectLoop.looping) this.stopAutoReconnect();
       if (this.authInteractive) this.authKeyIn(data);
       else this.controller.keyIn(data);
     });
@@ -905,6 +940,7 @@ export class TerminalView {
               <span class="tv-banner-msg">Connection lost</span>
               <div class="tv-banner-actions">
                 <button class="btn-primary btn-small tv-banner-reconnect">Reconnect</button>
+                <button class="btn-text tv-banner-giveup hidden">Give up</button>
                 <button class="btn-text tv-banner-back">Back to hosts</button>
               </div>
             </div>
@@ -1029,7 +1065,11 @@ export class TerminalView {
     this.$(".tv-banner-reconnect")!.addEventListener("click", () => {
       void this.reconnect();
     });
+    this.$(".tv-banner-giveup")!.addEventListener("click", () => {
+      this.stopAutoReconnect();
+    });
     this.$(".tv-banner-back")!.addEventListener("click", () => {
+      this.reconnectLoop.cancel();
       this.onRequestCloseCb();
     });
 
@@ -1071,6 +1111,11 @@ export class TerminalView {
     log.info(LogTag.Terminal, `Connect flow starting for '${host.display_name}' (${host.hostname}:${host.port})`);
     this.connectCancelled = false;
     this.authInteractive = false;
+    // Global setting, read once per connect so the cached value is current
+    // before this session can drop. The read runs alongside the KB load below.
+    const autoReconnectSetting = getAppConfig()
+      .then((config) => { this.autoReconnectEnabled = config.auto_reconnect; })
+      .catch(() => undefined);
     // A new session is a new stall surface: a previous session's stall must
     // not suppress this session's first report (issue #190).
     this.stalledSessionId = null;
@@ -1109,6 +1154,14 @@ export class TerminalView {
         log.warn(LogTag.Terminal, `Failed to load platform index: ${e}`);
       }
 
+      // Settle the setting read before the session can drop.
+      await autoReconnectSetting;
+
+      // The awaits above are a teardown window: cleanup() nils `this.host` and
+      // disposes the channel, and a cancel marks the connect abandoned. Opening
+      // a session now would register it in the backend with no view listening.
+      if (this.connectCancelled || this.host !== host) return;
+
       // Determine terminal dimensions
       const cols = this.terminal?.cols ?? 80;
       const rows = this.terminal?.rows ?? 24;
@@ -1145,6 +1198,13 @@ export class TerminalView {
       // flash an error overlay on the abandoned connect (issue #12).
       if (this.connectCancelled) return;
       log.error(LogTag.Terminal, `Connection failed: ${err}`);
+      // An automatic attempt's rejection is the loop's to handle; the banner
+      // owns the UI, and the loop either schedules the next attempt or stops.
+      if (this.reconnectLoop.ownsFailure) {
+        this.hideOverlay();
+        this.reconnectLoop.onAttemptFailed();
+        return;
+      }
       this.showError(String(err));
     }
   }
@@ -1243,6 +1303,10 @@ export class TerminalView {
       case "connected": {
         log.info(LogTag.Terminal, `SSH connected event received (session_id=${this.channel.sessionId})`);
         this.authInteractive = false;
+        // An automatic attempt succeeded: hide the banner and arm the
+        // stability check that refills the attempt budget.
+        this.reconnectLoop.onConnected();
+        this.hideDisconnectBanner();
         // Update last_connected timestamp
         if (this.host) {
           touchHost(this.host.id).catch(() => {});
@@ -1330,6 +1394,9 @@ export class TerminalView {
           // panel's NetBox entries for this view were released above, so the
           // republish on Reconnect fetches rather than reusing them.
           this.onConnectionLostCb();
+          // Only a lost connection retries. channel_closed / channel_eof and
+          // user disconnects keep today's clean-end behaviour (issue #329).
+          if (this.autoReconnectEnabled) this.reconnectLoop.start();
         } else if (wasConnected && this.host) {
           // Clean session end (exit / channel closed / EOF)
           const wrapper = this.terminal?.element?.closest(".app-view") as HTMLElement | null;
@@ -1349,12 +1416,25 @@ export class TerminalView {
       case "connect-failed": {
         log.error(LogTag.Terminal, `SSH connect failed: ${e.reason}`);
         this.closePasteDialog();
-        this.showError(`Connection dropped during setup (${e.reason})`);
+        // A failure of an automatic attempt belongs to the reconnect banner;
+        // showing the connect overlay would strand a Retry button over a loop
+        // that is already scheduling the next attempt.
+        if (this.reconnectLoop.ownsFailure) {
+          this.hideOverlay();
+          this.reconnectLoop.onAttemptFailed();
+        } else {
+          this.showError(`Connection dropped during setup (${e.reason})`);
+        }
         break;
       }
 
       case "error": {
         log.error(LogTag.Terminal, `SSH error event: ${e.reason}`);
+        if (this.reconnectLoop.ownsFailure) {
+          this.hideOverlay();
+          this.reconnectLoop.onAttemptFailed();
+          break;
+        }
         this.showError(e.reason);
         break;
       }
@@ -1365,6 +1445,9 @@ export class TerminalView {
       }
 
       case "tofu-pending": {
+        // Needs a human; an automatic attempt must not keep retrying behind
+        // the confirmation dialog.
+        this.reconnectLoop.onAuthRequired();
         // First-seen host key — OpenSSH-style verification before the
         // handshake proceeds. Cancel/Esc/backdrop = reject (safe default).
         const sid = this.channel.sessionId;
@@ -1386,15 +1469,18 @@ export class TerminalView {
       }
 
       case "auth-url": {
+        // The user must open the login page; stop automatic retries and let
+        // the existing overlay flow own the attempt.
+        this.reconnectLoop.onAuthRequired();
         const url = e.url;
         log.info(LogTag.Terminal, `Auth URL surfaced (user opens): ${url}`);
-        if (this.authInteractive) {
-          // Browser-auth round on an interactive connect (e.g. a Tailscale
-          // host saved as password-auth): restore today's overlay flow —
-          // URL button + read-only pane — exactly as web-auth hosts behave.
-          this.authInteractive = false;
-          this.setProgress("Waiting for browser authentication…", 25);
-        }
+        // Always raise the overlay: an automatic attempt keeps it down while
+        // it retries, so leaving it to the connect flow would put the "Open
+        // login page" button on a hidden panel — and a browser-auth round on
+        // an interactive connect (Tailscale host saved as password-auth) wants
+        // this overlay too, exactly as web-auth hosts behave.
+        this.authInteractive = false;
+        this.setProgress("Waiting for browser authentication…", 25);
         // Update overlay stage text
         const stageEl = this.$(".tv-overlay-stage");
         if (stageEl) {
@@ -1419,6 +1505,8 @@ export class TerminalView {
         // Password-auth host with no stored password (issue #12): show the
         // real terminal so the device's prompt is visible and typed input
         // answers it. The connect overlay's read-only pane is bypassed.
+        // Automatic retries stop here: the prompt is the user's to answer.
+        this.reconnectLoop.onAuthRequired();
         log.info(LogTag.Terminal, "Interactive auth mode armed — showing terminal");
         this.authInteractive = true;
         // Fresh connect attempt: the collector stays inactive until the
@@ -1433,6 +1521,7 @@ export class TerminalView {
       case "auth-round": {
         // One credential round to answer: prime the collector with these
         // prompts (a wrong password re-prompt arrives as a fresh round).
+        this.reconnectLoop.onAuthRequired();
         log.info(LogTag.Terminal, `Interactive auth round (${e.prompts.length} prompt(s))`);
         this.authInteractive = true;
         // A URL banner earlier routed this round's prompt text to the
@@ -1452,6 +1541,11 @@ export class TerminalView {
 
   private setProgress(stage: string, percent: number) {
     this.progress.stage = stage;
+    // An automatic attempt reports in the banner. The connect overlay sits
+    // above it (z-index 50 vs 40) and would hide the Give up and Reconnect
+    // controls for the whole attempt, so it stays down unless the attempt
+    // hands over to the user (auth hand-over ends the loop first).
+    if (this.reconnectLoop.looping) return;
     const overlay = this.$(".tv-overlay");
     const stageEl = this.$(".tv-overlay-stage");
     const fillEl = this.$(".tv-progress-fill");
@@ -1533,6 +1627,67 @@ export class TerminalView {
     this.$(".tv-banner")?.classList.add("hidden");
   }
 
+  /**
+   * Paint the reconnect loop into the banner (issue #329). The loop owns this
+   * copy; `showDisconnectBanner` sets the plain lost-connection text before the
+   * loop starts, and this replaces it while the loop is running.
+   */
+  private renderReconnectState(state: AutoReconnectStatus): void {
+    const banner = this.$(".tv-banner");
+    if (!banner) return;
+    const msgEl = this.$(".tv-banner-msg");
+    const giveUp = this.$(".tv-banner-giveup");
+    const setMsg = (text: string) => {
+      if (msgEl) msgEl.textContent = text;
+    };
+
+    if (state.kind === "idle") {
+      // Cancelled by the user: the banner stays with the plain copy and the
+      // manual Reconnect, but nothing is scheduled.
+      giveUp?.classList.add("hidden");
+      return;
+    }
+
+    if (state.kind === "settling") {
+      // Connected again, just not stable yet. The session is usable, so the
+      // banner goes away; a drop inside 15s brings it back through `start()`.
+      banner.classList.add("hidden");
+      giveUp?.classList.add("hidden");
+      return;
+    }
+
+    banner.classList.remove("hidden");
+    giveUp?.classList.toggle("hidden", state.kind === "stopped");
+
+    if (state.kind === "waiting") {
+      const seconds = Math.round(state.delayMs / 1_000);
+      setMsg(`Connection lost — reconnecting to the host in ${seconds}s (attempt ${state.attempt}/${AUTO_RECONNECT_MAX_ATTEMPTS})`);
+      // Nothing is connecting during a backoff wait, so the tab must not keep
+      // reporting the "connecting" status the failed attempt left behind.
+      this.updateStatusBar("disconnected");
+    } else if (state.kind === "connecting") {
+      setMsg(`Connection lost — reconnecting to the host (attempt ${state.attempt}/${AUTO_RECONNECT_MAX_ATTEMPTS})…`);
+    } else {
+      if (state.reason === "exhausted") {
+        setMsg(`Could not reconnect to the host after ${AUTO_RECONNECT_MAX_ATTEMPTS} attempts — the network may still be down`);
+      } else if (state.reason === "unstable") {
+        setMsg("Connection keeps dropping — automatic reconnect to the host stopped. Reconnect when the network is stable.");
+      } else if (state.reason === "auth") {
+        setMsg("Automatic reconnect to the host stopped — sign in below, or Reconnect");
+      } else {
+        setMsg("Connection lost — network dropped or host unreachable");
+      }
+      // Every stop leaves the session disconnected.
+      this.updateStatusBar("disconnected");
+    }
+  }
+
+  /** User stopped the loop (Give up or a keystroke): keep the manual banner. */
+  private stopAutoReconnect(): void {
+    this.reconnectLoop.cancel();
+    this.showDisconnectBanner("connection_lost");
+  }
+
   // ─── Connection status ───────────────────────────────────────────
 
   /**
@@ -1584,6 +1739,7 @@ export class TerminalView {
   async disconnect() {
     log.info(LogTag.Terminal, "Full disconnect requested");
     this.connectCancelled = true;
+    this.reconnectLoop.cancel();
     await this.channel.disconnect();
     this.cleanup();
     this.onDisconnectCb();
@@ -1591,17 +1747,30 @@ export class TerminalView {
 
   private async cancelConnect() {
     this.connectCancelled = true;
+    this.reconnectLoop.cancel();
     this.clearOutputBuffer();
     await this.channel.disconnect();
     this.cleanup();
     this.onDisconnectCb();
   }
 
-  private async reconnect() {
+  /**
+   * Open a new session to the same host. The one connect path for both the
+   * user's Reconnect and the automatic loop (`fromAuto`, issue #329) — an
+   * automatic attempt must not cancel the loop it is running in, and keeps the
+   * banner so it can report the next delay.
+   */
+  private async reconnect(fromAuto = false) {
+    if (!fromAuto) {
+      this.reconnectLoop.cancel();
+      this.hideDisconnectBanner();
+    }
     this.clearOutputBuffer();
-    if (!this.host) return;
+    if (!this.host) {
+      if (fromAuto) this.reconnectLoop.cancel();
+      return;
+    }
     this.hideOverlay();
-    this.hideDisconnectBanner();
     // The dropped session's scrollback stays: it explains what happened, and
     // the new session continues below a separator written with its first
     // output. Only per-session observation state is reset, so nothing the old
@@ -2304,6 +2473,7 @@ export class TerminalView {
     this.hideContextMenu();
     this.authInteractive = false;
     this.reconnectSeparatorPending = false;
+    this.reconnectLoop.cancel();
     // Close a lingering TOFU dialog if the session was cancelled/torn down
     // while it was open (its backend wait fails safe on its own anyway).
     if (this.tofuDialogClose) {
@@ -2364,6 +2534,10 @@ export class TerminalView {
     if (this.shortcutsChangeHandler) {
       window.removeEventListener("comnd:shortcuts", this.shortcutsChangeHandler);
       this.shortcutsChangeHandler = null;
+    }
+    if (this.autoReconnectChangeHandler) {
+      window.removeEventListener("comnd:auto-reconnect", this.autoReconnectChangeHandler);
+      this.autoReconnectChangeHandler = null;
     }
 
     this.timestampGutter?.dispose();
