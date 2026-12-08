@@ -899,7 +899,7 @@ fn create_platform_index(
 mod tests {
     use super::*;
 
-    use crate::fixtures::{mk_full_cmd, TempDir};
+    use crate::fixtures::{cmd_yaml, kb_fixture, mk_full_cmd, TempDir};
 
     #[test]
     fn test_create_platform_index_matches_bundled() {
@@ -1425,6 +1425,72 @@ mod tests {
             "unexpected error: {}",
             preview.errors[0]
         );
+    }
+
+    // ─── Import shares the guarded write path (#318) ──────────────────
+
+    #[tokio::test]
+    async fn test_commit_import_fails_on_unparseable_target_file() {
+        let dir = TempDir::new("import-bad-yaml");
+        let (bundled, user) = kb_fixture(
+            &dir,
+            &cmd_yaml("bundled cmd", "bundled"),
+            Some("commands: [unterminated\n"),
+        );
+        let target = user.join("test-plat").join("commands").join("test.yaml");
+        let before = std::fs::read(&target).unwrap();
+
+        let progress: &ProgressFn<'_> = &|_| {};
+        let err = commit_import(
+            vec![mk_full_cmd("new cmd", "new")],
+            &bundled,
+            &user,
+            "test-plat",
+            "test",
+            progress,
+            None,
+        )
+        .await
+        .expect_err("a corrupt category file must fail the import");
+
+        assert!(
+            err.contains("Failed to parse") && err.contains(&target.display().to_string()),
+            "error must name the file and the parse failure, got: {}",
+            err
+        );
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            before,
+            "a failed import must leave the file byte-for-byte unchanged"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_commit_import_merges_into_valid_file() {
+        let dir = TempDir::new("import-valid");
+        let (bundled, user) = kb_fixture(
+            &dir,
+            &cmd_yaml("bundled cmd", "bundled"),
+            Some(&cmd_yaml("existing cmd", "hand written")),
+        );
+
+        let progress: &ProgressFn<'_> = &|_| {};
+        commit_import(
+            vec![mk_full_cmd("new cmd", "new")],
+            &bundled,
+            &user,
+            "test-plat",
+            "test",
+            progress,
+            None,
+        )
+        .await
+        .expect("import into a healthy file succeeds");
+
+        let store = KbStore::load("test-plat", &user).unwrap();
+        let names: Vec<&str> = store.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["existing cmd", "new cmd"]);
+        assert_eq!(store.commands[0].description, "hand written");
     }
 }
 

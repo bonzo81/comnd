@@ -599,6 +599,35 @@ mod tests {
     }
 
     #[test]
+    fn test_save_user_command_fails_on_unparseable_category_file() {
+        // Save goes through `upsert_command` → `write_commands_to_yaml`: a
+        // corrupt category file must fail the save, not be replaced (#318).
+        let dir = TempDir::new("kb-mgr-save-bad");
+        let (bundled, user) = kb_fixture(&dir, &cmd_yaml("show version", "bundled"), None);
+        std::fs::write(user.join("test-plat/index.yaml"), INDEX_YAML).unwrap();
+        let path = user.join("test-plat").join("commands").join("test.yaml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = b"commands: [unterminated\n";
+        std::fs::write(&path, original).unwrap();
+
+        let mut mgr = KbManager::with_user_path(bundled, user);
+        let err = mgr
+            .save_user_command("test-plat", "test", &mk_full_cmd("new cmd", "new"))
+            .expect_err("save must fail when the category file is unparseable");
+
+        assert!(
+            err.contains("Failed to parse") && err.contains(&path.display().to_string()),
+            "error must name the file and the parse failure, got: {}",
+            err
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            original,
+            "a failed save must leave the file byte-for-byte unchanged"
+        );
+    }
+
+    #[test]
     fn test_manager_delete_removes_and_invalidates() {
         let dir = TempDir::new("kb-mgr-del");
         let (bundled, user) = kb_fixture(&dir, &cmd_yaml("show version", "bundled"), None);

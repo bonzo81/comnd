@@ -9,6 +9,10 @@
 //! different from the **load-time merge** (`store` module), which is
 //! user-wins-replace: import appends into category files, load replaces
 //! wholesale (docs/specs/10-custom-knowledge-base.md).
+//!
+//! A category file that exists but cannot be read or parsed fails the write
+//! instead of being replaced by only the new commands (issue #318); a missing
+//! file is still created.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -133,38 +137,36 @@ pub(crate) fn get_target_yaml_path(
 }
 
 /// Write commands to a YAML file, merging with existing content if the file already exists.
+///
+/// A missing file is created. A file that exists but cannot be read or parsed
+/// fails the write and is left untouched — never replaced by only the new
+/// commands. Callers that loop over several category files (multi-category
+/// import) can have written earlier ones before a later file fails; nothing is
+/// rolled back.
 pub(crate) fn write_commands_to_yaml(commands: &[Command], path: &Path) -> Result<(), String> {
-    let mut existing_commands = Vec::new();
-
-    // Load existing commands if file exists
-    if path.exists() {
-        match std::fs::read_to_string(path) {
-            Ok(content) => match yaml_serde::from_str::<CommandFile>(&content) {
-                Ok(file) => {
-                    existing_commands = file.commands;
-                    log::info!(
-                        "Loaded {} existing commands from {}",
-                        existing_commands.len(),
-                        path.display()
-                    );
-                }
-                Err(e) => {
-                    log::warn!(
-                        "Failed to parse existing YAML at {}, will overwrite: {}",
-                        path.display(),
-                        e
-                    );
-                }
-            },
-            Err(e) => {
-                log::warn!(
-                    "Failed to read existing file at {}, will create new: {}",
-                    path.display(),
-                    e
+    // Read directly rather than testing `exists()` first: a permission-denied
+    // file must be a read failure, not a "missing" file that gets overwritten.
+    let existing_commands = match std::fs::read_to_string(path) {
+        Ok(content) => match yaml_serde::from_str::<CommandFile>(&content) {
+            Ok(file) => {
+                log::info!(
+                    "Loaded {} existing commands from {}",
+                    file.commands.len(),
+                    path.display()
                 );
+                file.commands
             }
+            Err(e) => {
+                log::error!("Failed to parse existing YAML at {}: {}", path.display(), e);
+                return Err(format!("Failed to parse {}: {}", path.display(), e));
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            log::error!("Failed to read existing file at {}: {}", path.display(), e);
+            return Err(format!("Failed to read {}: {}", path.display(), e));
         }
-    }
+    };
 
     // Merge: add new commands, update existing ones by name
     let mut merged: Vec<Command> = existing_commands;
@@ -594,6 +596,81 @@ mod tests {
         assert!(merged.negatable, "negatable should be upgraded");
         // Existing description preserved (the new one was empty).
         assert_eq!(merged.description, "old");
+    }
+
+    // ─── Unreadable / unparseable files must not be overwritten (#318) ──
+
+    #[test]
+    fn test_write_commands_to_yaml_fails_on_unparseable_file() {
+        let dir = TempDir::new("kb-bad-yaml");
+        let path = dir.join("test.yaml");
+        // Unterminated flow sequence: a YAML syntax error, not a type error.
+        let original = b"commands: [unterminated\n";
+        std::fs::write(&path, original).unwrap();
+
+        let err = write_commands_to_yaml(&[mk_full_cmd("new cmd", "new")], &path)
+            .expect_err("a corrupt file must fail the write");
+
+        assert!(
+            err.contains("Failed to parse") && err.contains(&path.display().to_string()),
+            "error must name the file and the parse failure, got: {}",
+            err
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            original,
+            "a parse failure must leave the file byte-for-byte unchanged"
+        );
+    }
+
+    #[test]
+    fn test_write_commands_to_yaml_fails_on_unreadable_path() {
+        let dir = TempDir::new("kb-unreadable");
+        // A directory at the target path is unreadable as a file on every
+        // supported OS (EISDIR on Linux, access-denied on Windows) and is not
+        // `NotFound`, so it must be reported as a read failure.
+        let path = dir.join("test.yaml");
+        std::fs::create_dir(&path).unwrap();
+
+        let err = write_commands_to_yaml(&[mk_full_cmd("new cmd", "new")], &path)
+            .expect_err("an unreadable path must fail the write");
+
+        assert!(
+            err.contains("Failed to read") && err.contains(&path.display().to_string()),
+            "error must name the file and the read failure, got: {}",
+            err
+        );
+        assert!(path.is_dir(), "the path must not be replaced by a file");
+    }
+
+    #[test]
+    fn test_write_commands_to_yaml_creates_missing_file() {
+        let dir = TempDir::new("kb-create");
+        let path = dir.join("nested/deeper/test.yaml");
+        assert!(!path.exists());
+
+        write_commands_to_yaml(&[mk_full_cmd("new cmd", "new")], &path)
+            .expect("a missing file is created");
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        let file: CommandFile = yaml_serde::from_str(&content).unwrap();
+        assert_eq!(file.commands.len(), 1);
+        assert_eq!(file.commands[0].name, "new cmd");
+    }
+
+    #[test]
+    fn test_write_commands_to_yaml_appends_to_valid_file() {
+        let dir = TempDir::new("kb-append");
+        let path = dir.join("test.yaml");
+        write_commands_to_yaml(&[mk_full_cmd("existing cmd", "hand written")], &path).unwrap();
+
+        write_commands_to_yaml(&[mk_full_cmd("new cmd", "new")], &path).unwrap();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        let file: CommandFile = yaml_serde::from_str(&content).unwrap();
+        let names: Vec<&str> = file.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["existing cmd", "new cmd"]);
+        assert_eq!(file.commands[0].description, "hand written");
     }
 
     #[test]
