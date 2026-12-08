@@ -19,6 +19,7 @@ import { confirmUpdate } from "./lib/update-confirm";
 import { escHtml } from "./lib/format";
 import { confirmDialog } from "./lib/confirm-dialog";
 import { describeWindowClose } from "./lib/window-close";
+import { shouldConfirmSessionClose } from "./lib/session-close";
 import { openModal, ModalHandle } from "./lib/modal";
 import { TabState, activateTab as activateTabState, closeTab as closeTabState } from "./lib/tab-state";
 import { mintSessionId } from "./lib/session-id";
@@ -1405,6 +1406,14 @@ class App {
       // activates a neighbor (or returns to connections), and refreshes dots.
       void tab.view.disconnect();
     };
+
+    // A dropped or failed session holds no SSH session, so closing it cannot
+    // terminate one — skip the prompt (issue #306). Only a live session
+    // (connecting or connected) confirms.
+    if (!shouldConfirmSessionClose(tab.view.connectionStatus)) {
+      doClose();
+      return;
+    }
 
     this.showCloseConfirm(tab.host.display_name, doClose);
   }
