@@ -8,7 +8,7 @@ Comnd ("command") is a multi-platform desktop SSH client for network engineers.
 - **Terminal and sessions**: a normal SSH terminal with tabs, coloured output, session logs and a side panel.
 - **Hosts and credentials**: hosts synced from NetBox, and secrets that stay in your keychain, SSH agent or Proton Pass.
 
-![Comnd terminal with `ip ` typed at the prompt: the ghost-text completion `addr` follows the cursor, and the side panel shows the syntax for `ip`](docs/images/readme-terminal-suggestions.png)
+![Four Comnd screens in different themes: the terminal in dark with the navigation panel expanded and a suggestion dropdown, the knowledge base suggestions panel in light, the event explorer in Nord, and NetBox device details in Solarized Light](docs/images/readme-montage.png)
 
 [**Download Comnd**](https://github.com/bonzo81/comnd/releases/latest) · [Installation](docs/user-guide/01-installation.md) · [Documentation](#documentation) · [Contribute](CONTRIBUTING.md)
 

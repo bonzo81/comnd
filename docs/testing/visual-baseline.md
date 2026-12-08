@@ -74,16 +74,31 @@ chrome change moved 11.9%–15.8%.
 
 ## README copies
 
-Three shots are copied by hand into `docs/images/` for the repository README:
-`readme-terminal-suggestions.png` (`09-terminal-sidebar-open.png`),
-`readme-connections.png` (`01-connections.png`) and `readme-replay.png`
-(`06-replay.png`).
+`docs/images/readme-montage.png` is the README hero: a 2×2 montage of four
+screens, each in a different theme. `npm run readme:shots` captures the four
+screens into `tmp/readme-shots/` and composes them into the montage:
 
-The copies are not part of the baseline. `--check` does not read them and
-nothing compares them, so they can only drift when a re-capture changes one of
-those screens. When that happens, copy the new image in the same commit and
-review it by eye like the baseline. Delete a copy rather than leave it stale if
-the README stops using it.
+| File | Screen | Theme |
+|---|---|---|
+| `01-terminal.png` | Terminal with the navigation panel expanded, mock output and the `show ip ` suggestion dropdown | Dark |
+| `02-suggestions.png` | Knowledge base panel with the `s` suggestion dropdown | Light |
+| `03-events.png` | Event explorer with the submitted command selected | Nord |
+| `04-netbox.png` | NetBox device details for a NetBox-sourced host | Solarized Light |
+
+The source PNGs are not committed, and the montage sits outside the baseline:
+`--check` never reads `docs/images/`. Re-run `npm run readme:shots` when a
+change affects the terminal, the side panel, the NetBox tab, the event
+explorer, or the app themes, then review the result by eye like any other
+capture. The script needs the smoke suite's prerequisites: a built debug app,
+`msedgedriver` on Windows or `xvfb-run` on Linux.
+
+Two shots are still copied by hand into `docs/images/` for the README’s
+Screenshots table: `readme-connections.png` (`01-connections.png`) and
+`readme-replay.png` (`06-replay.png`). Their copies are not part of the
+baseline either, so they can only drift when a re-capture changes one of those
+screens. When that happens, copy the new image in the same commit and review it
+by eye like the baseline. Delete a copy rather than leave it stale if the
+README stops using it.
 
 ## Committed geometry
 
