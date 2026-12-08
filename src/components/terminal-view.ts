@@ -1474,13 +1474,13 @@ export class TerminalView {
         this.reconnectLoop.onAuthRequired();
         const url = e.url;
         log.info(LogTag.Terminal, `Auth URL surfaced (user opens): ${url}`);
-        if (this.authInteractive) {
-          // Browser-auth round on an interactive connect (e.g. a Tailscale
-          // host saved as password-auth): restore today's overlay flow —
-          // URL button + read-only pane — exactly as web-auth hosts behave.
-          this.authInteractive = false;
-          this.setProgress("Waiting for browser authentication…", 25);
-        }
+        // Always raise the overlay: an automatic attempt keeps it down while
+        // it retries, so leaving it to the connect flow would put the "Open
+        // login page" button on a hidden panel — and a browser-auth round on
+        // an interactive connect (Tailscale host saved as password-auth) wants
+        // this overlay too, exactly as web-auth hosts behave.
+        this.authInteractive = false;
+        this.setProgress("Waiting for browser authentication…", 25);
         // Update overlay stage text
         const stageEl = this.$(".tv-overlay-stage");
         if (stageEl) {

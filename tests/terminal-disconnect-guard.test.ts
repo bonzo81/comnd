@@ -376,6 +376,28 @@ describe("automatic reconnect UI", () => {
     teardown();
   });
 
+  it("raises the login overlay for an auth URL that arrives on an automatic attempt", async () => {
+    const { view, root, ch, teardown } = await droppedView();
+    // Let the 1s timer fire: the attempt runs with the overlay kept down.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(overlayHidden(root)).toBe(true);
+
+    // Browser auth arrives on the attempt's own session id, with no
+    // ssh-auth-interactive event first.
+    await emitTauri("ssh-auth-url", {
+      url: "https://login.example/device",
+      session_id: channelOf(view).sessionId,
+    });
+    await tick();
+
+    expect(overlayHidden(root)).toBe(false);
+    expect(root.querySelector(".tv-open-auth")?.textContent).toBe("Open login page");
+    expect(bannerText(root)).toMatch(/Automatic reconnect to the host stopped/);
+
+    ch.dispose();
+    teardown();
+  });
+
   it("does not open a session when the view is torn down during the settings read", async () => {
     const { view, teardown } = makeView();
     const pending = view.connect(host);
