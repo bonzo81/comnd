@@ -158,11 +158,27 @@ describe("AutoReconnector", () => {
 
     loop.onAuthRequired();
     expect(loop.state).toEqual({ kind: "stopped", reason: "auth" });
+    // The attempt is now the user's: its failure must reach the normal error
+    // UI, so the loop no longer claims it.
+    expect(loop.ownsFailure).toBe(false);
     // The auth attempt's later timeout rejection must not restart the loop.
     loop.onAttemptFailed();
     vi.advanceTimersByTime(60 * 60 * 1_000);
     expect(attempts()).toBe(1);
     expect(loop.state).toEqual({ kind: "stopped", reason: "auth" });
+  });
+
+  it("keeps claiming a stray failure after the cap is reached", () => {
+    // No attempt is in flight once the cap stops the loop, but keeping the
+    // claim means a late signal cannot replace the banner with an error overlay.
+    const { loop } = mk();
+    loop.start();
+    for (let i = 0; i < AUTO_RECONNECT_DELAYS_MS.length; i += 1) {
+      vi.advanceTimersByTime(AUTO_RECONNECT_DELAYS_MS[i]);
+      loop.onAttemptFailed();
+    }
+    expect(loop.state).toEqual({ kind: "stopped", reason: "exhausted" });
+    expect(loop.ownsFailure).toBe(true);
   });
 
   it("cancels a pending timer and leaves nothing armed", () => {

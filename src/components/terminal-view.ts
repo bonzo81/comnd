@@ -335,7 +335,14 @@ export class TerminalView {
     // caching it here keeps a drop on a live session honouring the setting.
     this.autoReconnectChangeHandler = (e: Event) => {
       const enabled = (e as CustomEvent<boolean>).detail;
-      if (typeof enabled === "boolean") this.autoReconnectEnabled = enabled;
+      if (typeof enabled !== "boolean") return;
+      this.autoReconnectEnabled = enabled;
+      // Turning the setting off stops any retry already scheduled. The banner
+      // stays, so the session is still one click from a manual Reconnect.
+      if (enabled) return;
+      const wasLooping = this.reconnectLoop.looping;
+      this.reconnectLoop.cancel();
+      if (wasLooping) this.showDisconnectBanner("connection_lost");
     };
     window.addEventListener("comnd:auto-reconnect", this.autoReconnectChangeHandler);
     this.tracker = new LineTracker(
@@ -1150,6 +1157,11 @@ export class TerminalView {
       // Settle the setting read before the session can drop.
       await autoReconnectSetting;
 
+      // The awaits above are a teardown window: cleanup() nils `this.host` and
+      // disposes the channel, and a cancel marks the connect abandoned. Opening
+      // a session now would register it in the backend with no view listening.
+      if (this.connectCancelled || this.host !== host) return;
+
       // Determine terminal dimensions
       const cols = this.terminal?.cols ?? 80;
       const rows = this.terminal?.rows ?? 24;
@@ -1529,6 +1541,11 @@ export class TerminalView {
 
   private setProgress(stage: string, percent: number) {
     this.progress.stage = stage;
+    // An automatic attempt reports in the banner. The connect overlay sits
+    // above it (z-index 50 vs 40) and would hide the Give up and Reconnect
+    // controls for the whole attempt, so it stays down unless the attempt
+    // hands over to the user (auth hand-over ends the loop first).
+    if (this.reconnectLoop.looping) return;
     const overlay = this.$(".tv-overlay");
     const stageEl = this.$(".tv-overlay-stage");
     const fillEl = this.$(".tv-progress-fill");
@@ -1645,17 +1662,23 @@ export class TerminalView {
     if (state.kind === "waiting") {
       const seconds = Math.round(state.delayMs / 1_000);
       setMsg(`Connection lost — reconnecting to the host in ${seconds}s (attempt ${state.attempt}/${AUTO_RECONNECT_MAX_ATTEMPTS})`);
+      // Nothing is connecting during a backoff wait, so the tab must not keep
+      // reporting the "connecting" status the failed attempt left behind.
+      this.updateStatusBar("disconnected");
     } else if (state.kind === "connecting") {
       setMsg(`Connection lost — reconnecting to the host (attempt ${state.attempt}/${AUTO_RECONNECT_MAX_ATTEMPTS})…`);
-    } else if (state.reason === "exhausted") {
-      setMsg(`Could not reconnect to the host after ${AUTO_RECONNECT_MAX_ATTEMPTS} attempts — the network may still be down`);
-      this.updateStatusBar("disconnected");
-    } else if (state.reason === "unstable") {
-      setMsg("Connection keeps dropping — automatic reconnect to the host stopped. Reconnect when the network is stable.");
-    } else if (state.reason === "auth") {
-      setMsg("Automatic reconnect to the host stopped — sign in below, or Reconnect");
     } else {
-      setMsg("Connection lost — network dropped or host unreachable");
+      if (state.reason === "exhausted") {
+        setMsg(`Could not reconnect to the host after ${AUTO_RECONNECT_MAX_ATTEMPTS} attempts — the network may still be down`);
+      } else if (state.reason === "unstable") {
+        setMsg("Connection keeps dropping — automatic reconnect to the host stopped. Reconnect when the network is stable.");
+      } else if (state.reason === "auth") {
+        setMsg("Automatic reconnect to the host stopped — sign in below, or Reconnect");
+      } else {
+        setMsg("Connection lost — network dropped or host unreachable");
+      }
+      // Every stop leaves the session disconnected.
+      this.updateStatusBar("disconnected");
     }
   }
 

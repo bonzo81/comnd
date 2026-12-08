@@ -155,6 +155,12 @@ export class AutoReconnector {
 
   private stop(reason: AutoReconnectStopReason): void {
     this.clearTimer();
+    // An auth hand-over leaves the attempt running under the user's control:
+    // its later failure (rejected password, the 120s timeout) must reach the
+    // normal error UI instead of being suppressed as a retry failure. A
+    // finished loop — cap reached, or a drop inside the stability window —
+    // keeps ownership, so no stray signal can paint an error over the banner.
+    if (reason === "auth") this.autoAttempt = false;
     this.status = { kind: "stopped", reason };
     this.hooks.onChange(this.status);
   }

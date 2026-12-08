@@ -672,18 +672,33 @@ fn load_config_from_file(path: &Path) -> AppConfig {
 
 /// Reads the config under its lock, then probes the keychain for the LLM key
 /// (the key is never in config.json).
-fn get_app_config_impl(state: &AppState) -> Result<serde_json::Value, String> {
-    let config = state.config.lock().map_err(|e| e.to_string())?;
-    let mut v = serde_json::to_value(config.get())
-        .map_err(|e| format!("Failed to serialize config: {}", e))?;
+/// Serialize the config with the keychain-held LLM key injected. The keychain
+/// probe is best-effort: a locked or unavailable keyring must not fail the whole
+/// read, because callers also read non-secret settings (auto-reconnect, session
+/// logging) from this payload and would otherwise fall back to their defaults.
+fn config_with_llm_key(
+    config: &AppConfig,
+    probe: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<serde_json::Value, String> {
+    let mut v =
+        serde_json::to_value(config).map_err(|e| format!("Failed to serialize config: {}", e))?;
     // API key lives in the OS keychain, not in config.json.
+    let api_key = match probe() {
+        Ok(key) => key,
+        Err(error) => {
+            log::warn!("LLM API key unavailable from the keychain: {}", error);
+            None
+        }
+    };
     if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "llm_api_key".to_string(),
-            serde_json::Value::from(get_llm_api_key()?),
-        );
+        obj.insert("llm_api_key".to_string(), serde_json::Value::from(api_key));
     }
     Ok(v)
+}
+
+fn get_app_config_impl(state: &AppState) -> Result<serde_json::Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    config_with_llm_key(config.get(), get_llm_api_key)
 }
 
 #[tauri::command]
@@ -1296,6 +1311,20 @@ mod tests {
         )
         .unwrap();
         assert!(v.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn config_payload_survives_a_keychain_failure() {
+        // Issue #329 review: an unavailable keyring must not hide the rest of
+        // the config, or a saved `auto_reconnect: false` never reaches the UI.
+        let config = AppConfig {
+            auto_reconnect: false,
+            ..AppConfig::default()
+        };
+        let v = config_with_llm_key(&config, || Err("keyring locked".to_string())).unwrap();
+        assert_eq!(v["auto_reconnect"], serde_json::json!(false));
+        assert!(v["llm_api_key"].is_null());
+        assert_eq!(v["log_level"], serde_json::json!("info"));
     }
 
     // ─── Handler wiring (issue #185) ────────────────────────────────
