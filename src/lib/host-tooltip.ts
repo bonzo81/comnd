@@ -3,14 +3,14 @@
  * (issue #14).
  *
  * Shows an allow-list of connection details only: hostname/IP, port,
- * platform, and OS version when set. NOTE: OS version is included by
- * explicit user request — the tooltip intentionally shows FOUR values,
- * extending issue #14's original three. Do not "fix" it back to three.
+ * platform, virtual-chassis member count for NetBox hosts, and OS version
+ * when set. NOTE: OS version is included by explicit user request — the
+ * tooltip intentionally extends issue #14's original three values. Do not
+ * "fix" it back to three.
  *
  * Site/location, folder/group path, username, and every other Host field
- * are deliberately excluded: hostTooltipRows() only reads the four
- * allowed fields, so no future Host change can leak anything else into
- * the tooltip.
+ * are deliberately excluded: hostTooltipRows() only reads the allowed
+ * fields, so no future Host change can leak anything else into the tooltip.
  *
  * The popup appears on hover AND keyboard focus (WCAG 2.1 AA target,
  * docs/specs/accessibility.md). A native title attribute alone can't do
@@ -45,6 +45,9 @@ export function hostTooltipRows(host: Host): HostTooltipRow[] {
     { label: "Port", value: String(host.port) },
     { label: "Platform", value: getPlatformMeta(host.platform).label },
   ];
+  if (host.netbox_chassis_member_count != null) {
+    rows.push({ label: "VC Members", value: String(host.netbox_chassis_member_count) });
+  }
   if (host.os_version != null && host.os_version !== "") {
     rows.push({ label: "OS Version", value: host.os_version });
   }

@@ -49,6 +49,20 @@ describe("hostTooltipRows", () => {
     expect(hostTooltipRows(makeHost({ platform: "cisco-nxos" }))[2].value).toBe("Cisco NX-OS");
     expect(hostTooltipRows(makeHost({ platform: "custom-fw" }))[2].value).toBe("custom-fw");
   });
+
+  it("adds the virtual-chassis member count for a NetBox member", () => {
+    const rows = hostTooltipRows(makeHost({ netbox_chassis_member_count: 2 }));
+    expect(rows[3]).toEqual({ label: "VC Members", value: "2" });
+  });
+
+  it("omits the VC row when the member count is absent", () => {
+    expect(hostTooltipRows(makeHost())[3]).toEqual({ label: "OS Version", value: "17.6" });
+    expect(
+      hostTooltipRows(makeHost({ netbox_chassis_member_count: null, os_version: null })).some(
+        (r) => r.label === "VC Members",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("renderHostTooltipHtml", () => {

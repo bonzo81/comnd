@@ -46,6 +46,7 @@ const netboxConfig: NetBoxConfig = {
   default_port: 22,
   default_credential: null,
   allow_invalid_certs: false,
+  use_virtual_chassis_name: true,
 };
 
 const overlay = {

@@ -77,6 +77,11 @@ pub struct Host {
     /// `None` = user-created. NetBox hosts are guarded against save/delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Virtual-chassis member count for a NetBox-sourced host, shown in the
+    /// nav tooltip. `None` for user hosts and for devices with no chassis, so
+    /// hosts.json stays byte-identical for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_chassis_member_count: Option<u32>,
 }
 
 fn default_port() -> u16 {
@@ -1221,6 +1226,73 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(dir.join("hosts.json")).unwrap())
                 .unwrap();
         assert_eq!(on_disk.len(), 1, "the merge is never written to hosts.json");
+    }
+
+    #[test]
+    fn get_hosts_impl_names_chassis_members_by_chassis_without_a_resync() {
+        let dir = TempDir::new("hosts-chassis-names");
+        let state = AppState::for_test(&dir);
+
+        // Two physical members of one virtual chassis: same chassis, distinct
+        // primary IPs.
+        let mut member1 = sample_entry(1, true);
+        member1.name = "core-sw-1".into();
+        member1.address = "10.0.0.11".into();
+        member1.chassis_name = Some("core-sw".into());
+        member1.chassis_member_count = Some(2);
+        let mut member2 = sample_entry(2, true);
+        member2.name = "core-sw-2".into();
+        member2.address = "10.0.0.12".into();
+        member2.chassis_name = Some("core-sw".into());
+        member2.chassis_member_count = Some(2);
+        seed_devices(&state, vec![member1, member2]);
+
+        // On by default: both hosts carry the chassis name and remain
+        // distinguishable by their primary IP.
+        let on = NetBoxConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        state
+            .config
+            .lock()
+            .unwrap()
+            .save_host_source_config("netbox", serde_json::to_value(&on).unwrap())
+            .unwrap();
+        let hosts = get_hosts_impl(&state).unwrap();
+        assert_eq!(hosts.len(), 2);
+        assert!(hosts.iter().all(|h| h.display_name == "core-sw"));
+        assert_eq!(
+            hosts
+                .iter()
+                .map(|h| h.hostname.as_str())
+                .collect::<Vec<_>>(),
+            vec!["10.0.0.11", "10.0.0.12"]
+        );
+        assert!(hosts
+            .iter()
+            .all(|h| h.netbox_chassis_member_count == Some(2)));
+
+        // Off: the same cache entry, with no sync, restores device names.
+        let off = NetBoxConfig {
+            enabled: true,
+            use_virtual_chassis_name: false,
+            ..Default::default()
+        };
+        state
+            .config
+            .lock()
+            .unwrap()
+            .save_host_source_config("netbox", serde_json::to_value(&off).unwrap())
+            .unwrap();
+        let hosts = get_hosts_impl(&state).unwrap();
+        assert_eq!(
+            hosts
+                .iter()
+                .map(|h| h.display_name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["core-sw-1", "core-sw-2"]
+        );
     }
 
     #[test]

@@ -79,6 +79,8 @@ pub(crate) fn build_entries(
                     .filter(|s| !s.is_empty()),
                 tags: d.tags.clone(),
                 status: d.status.clone(),
+                chassis_name: d.chassis_name.clone(),
+                chassis_member_count: d.chassis_member_count,
                 enabled: true,
                 overlay: DeviceOverlay::default(),
             }),
@@ -284,6 +286,9 @@ mod tests {
                 tags: vec!["prod".into()],
                 status: "active".into(),
                 description: String::new(),
+                chassis_id: Some(11),
+                chassis_name: Some("core-sw".into()),
+                chassis_member_count: Some(2),
             },
             RawNetBoxDevice {
                 netbox_id: 2,
@@ -295,11 +300,16 @@ mod tests {
                 tags: vec![],
                 status: "offline".into(),
                 description: String::new(),
+                chassis_id: None,
+                chassis_name: None,
+                chassis_member_count: None,
             },
         ];
         let (entries, report) = build_entries(&raw, &PlatformPolicy::default());
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].platform, "cisco-iosxe");
+        assert_eq!(entries[0].chassis_name.as_deref(), Some("core-sw"));
+        assert_eq!(entries[0].chassis_member_count, Some(2));
         // Site/location slugified for synthetic group ids
         assert_eq!(entries[0].site.as_deref(), Some("dc1"));
         assert_eq!(entries[0].location.as_deref(), Some("rackrow1"));
@@ -490,6 +500,58 @@ mod tests {
         assert!(cache.geo.regions.is_empty());
         assert!(cache.geo.sites.is_empty());
         assert!(cache.geo.locations.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_sync_survives_chassis_lookup_failure() {
+        let (base, server) = crate::netbox::mock::start_mock(|_base| {
+            Arc::new(|_method: &str, path: &str, _auth: &str| {
+                if path.starts_with("/api/dcim/devices") {
+                    crate::netbox::mock::page(
+                        None,
+                        vec![serde_json::json!({
+                            "id": 1,
+                            "url": "http://netbox/api/dcim/devices/1/",
+                            "display": "core-sw-1",
+                            "name": "core-sw-1",
+                            "description": "",
+                            "status": { "value": "active", "label": "Active" },
+                            "site": null,
+                            "location": null,
+                            "platform": { "id": 2, "name": "Cisco IOS", "slug": "cisco-ios" },
+                            "primary_ip4": { "id": 9, "family": 4, "address": "10.0.0.11/24" },
+                            "primary_ip6": null,
+                            "tags": [],
+                            "virtual_chassis": { "id": 77 }
+                        })],
+                    )
+                } else if path.starts_with("/api/dcim/virtual-chassis/77") {
+                    (500, r#"{"detail":"boom"}"#.into(), vec![])
+                } else {
+                    crate::netbox::mock::page(None, vec![])
+                }
+            })
+        })
+        .await;
+
+        let inventory = Mutex::new(NetBoxInventory::in_memory());
+        let report = NetBoxInventory::sync(
+            &inventory,
+            sync_config(&base),
+            Some("nbt_v2.ro".into()),
+            PlatformPolicy::default(),
+        )
+        .await
+        .expect("a chassis lookup failure must not fail the sync");
+        server.abort();
+
+        assert_eq!(report.fetched, 1);
+        let inv = inventory.lock().unwrap();
+        let devices = &inv.get().devices;
+        assert_eq!(devices.len(), 1, "the device must not be dropped");
+        assert_eq!(devices[0].name, "core-sw-1");
+        assert_eq!(devices[0].chassis_name, None, "device name is preserved");
+        assert_eq!(devices[0].chassis_member_count, None);
     }
 
     #[test]

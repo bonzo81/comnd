@@ -883,6 +883,9 @@ export class SettingsScreen {
           })}
 
           ${this.group("Devices")}
+          ${this.switchRow("netbox-chassis-name", "Name hosts by virtual chassis",
+            "Uses the virtual chassis name for every member's host, so a stack shows one switch name. Each member stays a separate host and connects by its own primary IP. Off restores the device names.",
+            cfg?.use_virtual_chassis_name ?? true)}
           ${this.switchRow("netbox-show-empty-folders", "Show empty folders",
             "Show all cached regions, sites, and locations, including folders with no enabled hosts.",
             !!cfg?.show_empty_folders)}
@@ -1676,6 +1679,7 @@ export class SettingsScreen {
     // saves only the toggle, merged onto the saved config.
     const autosaveFields = [
       "#netbox-show-empty-folders",
+      "#netbox-chassis-name",
       "#netbox-invalid-certs",
       "#netbox-filter-status", "#netbox-filter-sites", "#netbox-filter-roles", "#netbox-filter-tags",
       "#netbox-platform-policy", "#netbox-platform-fallback", "#netbox-platform-overrides",
@@ -1923,6 +1927,7 @@ export class SettingsScreen {
       default_port: parseInt(val("netbox-default-port"), 10) || 22,
       default_credential: credential,
       allow_invalid_certs: !!q("netbox-invalid-certs")?.checked,
+      use_virtual_chassis_name: !!q("netbox-chassis-name")?.checked,
     };
     const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "") || null;
     return { config, password };
@@ -1934,13 +1939,15 @@ export class SettingsScreen {
   private async autosaveNetboxConfig(): Promise<void> {
     if (!this.container?.querySelector("#netbox-enabled")) return;
     const { config, password } = this.collectNetboxConfig();
-    const foldersChanged = config.show_empty_folders !== this.netboxConfig?.show_empty_folders;
+    const treeChanged =
+      config.show_empty_folders !== this.netboxConfig?.show_empty_folders ||
+      config.use_virtual_chassis_name !== this.netboxConfig?.use_virtual_chassis_name;
     log.debug(LogTag.Netbox, "autosave fired", { enabled: config.enabled, base_url: config.base_url });
     try {
       this.netboxConfig = await netboxSaveConfig(config, password);
       log.debug(LogTag.Netbox, "autosave saved ok", { enabled: this.netboxConfig.enabled });
       if (config.default_credential?.type !== "password") this.netboxDefaultPwSaved = false;
-      if (foldersChanged) this.onTreeChanged();
+      if (treeChanged) this.onTreeChanged();
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
       showToast(`Failed to save NetBox settings: ${e}`, "error", 8000);
@@ -1969,6 +1976,7 @@ export class SettingsScreen {
         default_port: 22,
         default_credential: null,
         allow_invalid_certs: false,
+        use_virtual_chassis_name: true,
       };
       const config: NetBoxConfig = { ...saved, base_url: fieldUrl.trim() };
       const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "").trim() || null;

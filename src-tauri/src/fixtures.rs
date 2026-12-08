@@ -240,6 +240,7 @@ pub(crate) fn mk_host(name: &str, hostname: &str) -> Host {
         group_id: None,
         legacy_ssh: crate::hosts::LegacySshAlgorithms::default(),
         source: None,
+        netbox_chassis_member_count: None,
     }
 }
 
@@ -267,6 +268,8 @@ pub(crate) fn sample_entry(id: u64, enabled: bool) -> NetBoxDeviceEntry {
         location: Some("rack-1".into()),
         tags: vec!["prod".into()],
         status: "active".into(),
+        chassis_name: None,
+        chassis_member_count: None,
         enabled,
         overlay: DeviceOverlay::default(),
     }

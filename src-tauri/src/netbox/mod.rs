@@ -188,6 +188,13 @@ pub struct NetBoxDeviceEntry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub status: String,
+    /// Virtual chassis name, when the device belongs to one and NetBox
+    /// reported it. Only used as the host display name when the setting is on.
+    #[serde(default)]
+    pub chassis_name: Option<String>,
+    /// Number of devices in the virtual chassis, for the host tooltip.
+    #[serde(default)]
+    pub chassis_member_count: Option<u32>,
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default)]
@@ -458,6 +465,11 @@ pub struct NetBoxConfig {
     /// device data become MITM-able), so it defaults to false.
     #[serde(default)]
     pub allow_invalid_certs: bool,
+    /// Name a virtual-chassis member's host by the chassis name instead of
+    /// the device name. On by default; a member with no chassis keeps its
+    /// device name.
+    #[serde(default = "default_true")]
+    pub use_virtual_chassis_name: bool,
 }
 
 fn default_platform_policy() -> String {
@@ -482,6 +494,7 @@ impl Default for NetBoxConfig {
             default_port: default_netbox_port(),
             default_credential: None,
             allow_invalid_certs: false,
+            use_virtual_chassis_name: true,
         }
     }
 }
@@ -581,12 +594,28 @@ fn group_id_for(device: &NetBoxDeviceEntry) -> String {
     ROOT_GROUP_ID.to_string()
 }
 
+/// Display name for a cached device: the chassis name when the setting is on
+/// and the device has one, otherwise the device name (today's behaviour).
+fn host_display_name(device: &NetBoxDeviceEntry, cfg: &NetBoxConfig) -> String {
+    if !cfg.use_virtual_chassis_name {
+        return device.name.clone();
+    }
+    match device
+        .chassis_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+    {
+        Some(chassis) => sanitize_name(chassis, device.netbox_id),
+        None => device.name.clone(),
+    }
+}
+
 /// Materialize a cached device into a `Host` for the merged host list
 /// (plan §8.3). Never persisted to hosts.json — built at read time.
 pub fn materialize_host(device: &NetBoxDeviceEntry, cfg: &NetBoxConfig) -> crate::hosts::Host {
     crate::hosts::Host {
         id: host_id(device.netbox_id),
-        display_name: device.name.clone(),
+        display_name: host_display_name(device, cfg),
         hostname: device.address.clone(),
         port: device.overlay.port.unwrap_or(cfg.default_port),
         username: device
@@ -614,6 +643,7 @@ pub fn materialize_host(device: &NetBoxDeviceEntry, cfg: &NetBoxConfig) -> crate
         group_id: Some(group_id_for(device)),
         legacy_ssh: device.overlay.legacy_ssh,
         source: Some("netbox".to_string()),
+        netbox_chassis_member_count: device.chassis_member_count,
     }
 }
 
@@ -1025,6 +1055,10 @@ mod tests {
         assert!(!cfg.enabled);
         assert!(!cfg.show_empty_folders);
         assert!(
+            cfg.use_virtual_chassis_name,
+            "chassis naming must default on"
+        );
+        assert!(
             !cfg.allow_invalid_certs,
             "TLS verification must default to on"
         );
@@ -1035,6 +1069,10 @@ mod tests {
         let cfg = NetBoxConfig::from_json(Some(&legacy));
         assert!(cfg.enabled);
         assert!(!cfg.show_empty_folders);
+        assert!(
+            cfg.use_virtual_chassis_name,
+            "a config predating the setting must default it on"
+        );
         assert!(
             !cfg.allow_invalid_certs,
             "a config predating the field must not opt out of TLS verification"
@@ -1068,10 +1106,15 @@ mod tests {
             default_port: 2222,
             default_credential: Some(CredentialSource::Password),
             allow_invalid_certs: true,
+            use_virtual_chassis_name: false,
         };
         let json = serde_json::to_value(&cfg).unwrap();
         let parsed = NetBoxConfig::from_json(Some(&json));
         assert_eq!(parsed, cfg);
+        assert!(
+            !parsed.use_virtual_chassis_name,
+            "an explicit off must survive the round-trip"
+        );
         assert!(parsed.validate(&PlatformRegistry::builtin()).is_ok());
     }
 
@@ -1249,6 +1292,42 @@ mod tests {
             materialize_host(&device, &cfg).group_id.as_deref(),
             Some("__netbox__")
         );
+    }
+
+    #[test]
+    fn test_materialize_host_uses_chassis_name_only_when_enabled() {
+        let mut device = sample_entry(1, true);
+        device.chassis_name = Some("core-sw".into());
+        device.chassis_member_count = Some(2);
+
+        // On (default): the chassis name names the host; connection details
+        // and the member count are untouched.
+        let on = NetBoxConfig::default();
+        let h = materialize_host(&device, &on);
+        assert_eq!(h.display_name, "core-sw");
+        assert_eq!(h.hostname, "10.0.0.1");
+        assert_eq!(h.port, 22);
+        assert_eq!(h.netbox_chassis_member_count, Some(2));
+
+        // Off: today's device name, from the same cache entry — no resync.
+        let off = NetBoxConfig {
+            use_virtual_chassis_name: false,
+            ..Default::default()
+        };
+        let h = materialize_host(&device, &off);
+        assert_eq!(h.display_name, "dev-1");
+        assert_eq!(h.netbox_chassis_member_count, Some(2));
+
+        // No chassis: device name even with the setting on.
+        device.chassis_name = None;
+        device.chassis_member_count = None;
+        let h = materialize_host(&device, &on);
+        assert_eq!(h.display_name, "dev-1");
+        assert_eq!(h.netbox_chassis_member_count, None);
+
+        // A blank chassis name never renames.
+        device.chassis_name = Some("   ".into());
+        assert_eq!(materialize_host(&device, &on).display_name, "dev-1");
     }
 
     #[test]

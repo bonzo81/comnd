@@ -30,6 +30,44 @@ pub struct RawNetBoxDevice {
     pub tags: Vec<String>,
     pub status: String,
     pub description: String,
+    /// Virtual chassis the device belongs to, when NetBox reports one. The
+    /// id is only used to complete an incomplete nested reference; it is not
+    /// part of the cached device entry.
+    pub chassis_id: Option<u64>,
+    /// Chassis name, from the nested `virtual_chassis` object (or the detail
+    /// fallback when that object omitted it).
+    pub chassis_name: Option<String>,
+    /// Number of devices in the chassis.
+    pub chassis_member_count: Option<u32>,
+}
+
+/// One chassis reference. Every field is optional because NetBox versions and
+/// proxies differ in how much the nested object carries.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct ChassisRef {
+    id: Option<u64>,
+    name: Option<String>,
+    member_count: Option<u32>,
+}
+
+/// Parse a `virtual_chassis` object (nested reference or detail response).
+fn parse_chassis(v: Option<&serde_json::Value>) -> ChassisRef {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return ChassisRef::default();
+    };
+    ChassisRef {
+        id: v.get("id").and_then(|i| i.as_u64()),
+        name: v
+            .get("name")
+            .and_then(|n| n.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        member_count: v
+            .get("member_count")
+            .and_then(|c| c.as_u64())
+            .map(|c| c.min(u32::MAX as u64) as u32),
+    }
 }
 
 /// Parse one device object per plan §4.1 rules 1-5.
@@ -84,6 +122,8 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
         .unwrap_or_default()
         .to_string();
 
+    let chassis = parse_chassis(v.get("virtual_chassis"));
+
     Some(RawNetBoxDevice {
         netbox_id,
         name,
@@ -94,6 +134,9 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
         tags,
         status,
         description,
+        chassis_id: chassis.id,
+        chassis_name: chassis.name,
+        chassis_member_count: chassis.member_count,
     })
 }
 
@@ -828,6 +871,7 @@ impl NetBoxClient {
                 _ => break,
             }
         }
+        self.resolve_incomplete_chassis(&mut result.devices).await;
         log::info!(
             "NetBox fetch_devices done — {} pages, {} devices, {} without primary IP",
             pages,
@@ -835,6 +879,58 @@ impl NetBoxClient {
             result.no_primary_ip
         );
         Ok(result)
+    }
+
+    /// NetBox's nested `virtual_chassis` object already carries `name` and
+    /// `member_count`, so a normal sync makes no extra request. When a
+    /// deployment (or an older/proxied API shape) returns only the id, fetch
+    /// the chassis detail once per distinct chassis. Every failure is logged
+    /// and ignored: the device keeps its own name and stays in the sync.
+    async fn resolve_incomplete_chassis(&self, devices: &mut [RawNetBoxDevice]) {
+        let mut ids: Vec<u64> = devices
+            .iter()
+            .filter(|d| {
+                d.chassis_id.is_some()
+                    && (d.chassis_name.is_none() || d.chassis_member_count.is_none())
+            })
+            .filter_map(|d| d.chassis_id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            match self.fetch_virtual_chassis(id).await {
+                Ok(chassis) => {
+                    for d in devices.iter_mut().filter(|d| d.chassis_id == Some(id)) {
+                        if d.chassis_name.is_none() {
+                            d.chassis_name = chassis.name.clone();
+                        }
+                        if d.chassis_member_count.is_none() {
+                            d.chassis_member_count = chassis.member_count;
+                        }
+                    }
+                }
+                Err(e) => log::warn!(
+                    "NetBox virtual chassis {} lookup failed: {} — device keeps its own name",
+                    id,
+                    e
+                ),
+            }
+        }
+    }
+
+    /// One `GET /api/dcim/virtual-chassis/<id>/` for an incomplete nested
+    /// reference.
+    async fn fetch_virtual_chassis(&self, id: u64) -> Result<ChassisRef, String> {
+        let url = reqwest::Url::parse(&format!(
+            "{}/api/dcim/virtual-chassis/{}/",
+            self.base_url, id
+        ))
+        .map_err(|e| format!("Invalid URL: {}", e))?;
+        log::info!("NetBox fetch_virtual_chassis -> {}", url);
+        let body = self
+            .get_json_for(&url, Some("DCIM > Virtual Chassis needs read access"))
+            .await?;
+        Ok(parse_chassis(Some(&body)))
     }
 
     /// Fetch the live summary for one device (issue #177, phases 1 and 2).
@@ -1341,6 +1437,42 @@ mod tests {
         assert_eq!(parse_device(&v).unwrap().tags, vec!["prod", "edge"]);
     }
 
+    #[test]
+    fn test_parse_device_virtual_chassis_name_and_member_count() {
+        let mut v = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+        v["virtual_chassis"] = serde_json::json!({
+            "id": 9,
+            "name": "core-sw",
+            "member_count": 2
+        });
+        let d = parse_device(&v).unwrap();
+        assert_eq!(d.chassis_id, Some(9));
+        assert_eq!(d.chassis_name.as_deref(), Some("core-sw"));
+        assert_eq!(d.chassis_member_count, Some(2));
+    }
+
+    #[test]
+    fn test_parse_device_no_virtual_chassis_leaves_fields_empty() {
+        // Missing, explicitly null, and a blank name all mean "no chassis".
+        for chassis in [None, Some(serde_json::Value::Null)] {
+            let mut v = device_json(1, Some("x"), Some("10.0.0.1/24"));
+            if let Some(c) = chassis {
+                v["virtual_chassis"] = c;
+            }
+            let d = parse_device(&v).unwrap();
+            assert_eq!(d.chassis_id, None);
+            assert_eq!(d.chassis_name, None);
+            assert_eq!(d.chassis_member_count, None);
+        }
+
+        let mut v = device_json(1, Some("x"), Some("10.0.0.1/24"));
+        v["virtual_chassis"] = serde_json::json!({"id": 9, "name": "  ", "member_count": 2});
+        let d = parse_device(&v).unwrap();
+        assert_eq!(d.chassis_id, Some(9));
+        assert_eq!(d.chassis_name, None, "a blank chassis name never renames");
+        assert_eq!(d.chassis_member_count, Some(2));
+    }
+
     // ─── Mock HTTP server (plan §10) ──────────────────────────────
 
     use std::sync::{Arc, Mutex};
@@ -1495,6 +1627,114 @@ mod tests {
             .unwrap();
         assert_eq!(result.devices.len(), 1);
         assert_eq!(result.no_primary_ip, 2);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn test_fetch_devices_uses_nested_chassis_without_a_detail_request() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (base, server) = start_mock({
+            let seen = seen.clone();
+            move |_| {
+                let seen = seen.clone();
+                Arc::new(move |_, path, _| {
+                    seen.lock().unwrap().push(path.to_string());
+                    if path.starts_with("/api/dcim/devices") {
+                        let mut d = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+                        d["virtual_chassis"] = serde_json::json!({
+                            "id": 77, "name": "core-sw", "member_count": 2
+                        });
+                        page(None, vec![d])
+                    } else {
+                        page(None, vec![])
+                    }
+                })
+            }
+        })
+        .await;
+
+        let client = NetBoxClient::new(&base, "t", false).unwrap();
+        let result = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .unwrap();
+        assert_eq!(result.devices[0].chassis_name.as_deref(), Some("core-sw"));
+        assert_eq!(result.devices[0].chassis_member_count, Some(2));
+        assert!(
+            !seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.starts_with("/api/dcim/virtual-chassis/")),
+            "a complete nested reference must not trigger a detail request"
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn test_fetch_devices_completes_incomplete_chassis_reference() {
+        let (base, server) = start_mock(|_| {
+            Arc::new(|_, path, _| {
+                if path.starts_with("/api/dcim/devices") {
+                    let mut d = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+                    d["virtual_chassis"] = serde_json::json!({ "id": 77 });
+                    page(None, vec![d])
+                } else if path.starts_with("/api/dcim/virtual-chassis/77") {
+                    (
+                        200,
+                        serde_json::json!({
+                            "id": 77, "name": "core-sw", "member_count": 2
+                        })
+                        .to_string(),
+                        vec![],
+                    )
+                } else {
+                    page(None, vec![])
+                }
+            })
+        })
+        .await;
+
+        let client = NetBoxClient::new(&base, "t", false).unwrap();
+        let result = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .unwrap();
+        assert_eq!(result.devices.len(), 1);
+        assert_eq!(result.devices[0].chassis_name.as_deref(), Some("core-sw"));
+        assert_eq!(result.devices[0].chassis_member_count, Some(2));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn test_fetch_devices_chassis_lookup_failure_keeps_the_device() {
+        let (base, server) = start_mock(|_| {
+            Arc::new(|_, path, _| {
+                if path.starts_with("/api/dcim/devices") {
+                    let mut d = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+                    d["virtual_chassis"] = serde_json::json!({ "id": 77 });
+                    page(None, vec![d])
+                } else if path.starts_with("/api/dcim/virtual-chassis/77") {
+                    (500, r#"{"detail":"boom"}"#.into(), vec![])
+                } else {
+                    page(None, vec![])
+                }
+            })
+        })
+        .await;
+
+        let client = NetBoxClient::new(&base, "t", false).unwrap();
+        let result = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .expect("a failed chassis lookup must not fail the sync");
+        assert_eq!(result.devices.len(), 1, "the device is kept");
+        assert_eq!(result.devices[0].name, "core-sw-1");
+        assert_eq!(
+            result.devices[0].chassis_name, None,
+            "a failed lookup leaves the device name"
+        );
+        assert_eq!(result.devices[0].chassis_member_count, None);
         server.abort();
     }
 

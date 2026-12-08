@@ -33,6 +33,8 @@ export interface Host {
   legacy_ssh: LegacySshAlgorithms;
   /** Host source integration that materialized this host ("netbox"), null for user hosts. */
   source?: string | null;
+  /** Virtual-chassis member count for a NetBox host, shown in the nav tooltip. */
+  netbox_chassis_member_count?: number | null;
 }
 
 /** Legacy SSH algorithm families offered after russh's modern defaults. */
@@ -711,6 +713,8 @@ export interface NetBoxConfig {
   default_credential: CredentialSource | null;
   /** Accept self-signed/unverifiable TLS certs (home labs; off by default). */
   allow_invalid_certs: boolean;
+  /** Name a virtual-chassis member's host by the chassis name (on by default). */
+  use_virtual_chassis_name: boolean;
 }
 
 export interface NetBoxConfigState {
@@ -750,6 +754,10 @@ export interface NetBoxDeviceEntry {
   location: string | null;
   tags: string[];
   status: string;
+  /** Virtual chassis name, when the device belongs to one. */
+  chassis_name: string | null;
+  /** Devices in the virtual chassis, for the host tooltip. */
+  chassis_member_count: number | null;
   enabled: boolean;
   overlay: DeviceOverlay;
 }

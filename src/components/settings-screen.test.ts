@@ -27,6 +27,7 @@ async function renderNetbox(showEmptyFolders = false) {
     default_port: 22,
     default_credential: null,
     allow_invalid_certs: false,
+    use_virtual_chassis_name: true,
   };
   h.ipc.mock("get_app_config", h.fixtures.appConfig());
   h.ipc.mock("get_session_log_dir", "");
@@ -94,6 +95,29 @@ describe("SettingsScreen — NetBox folder visibility", () => {
   });
 });
 
+describe("SettingsScreen — NetBox virtual-chassis host names", () => {
+  it("defaults on, autosaves the change, and refreshes the tree", async () => {
+    const { h, container, screen } = await renderNetbox();
+    const toggle = container.querySelector<HTMLInputElement>("#netbox-chassis-name")!;
+    expect(toggle.checked).toBe(true);
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click();
+
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
+    const calls = h.ipc.calls("netbox_save_config");
+    expect((calls[0].args.config as NetBoxConfig).use_virtual_chassis_name).toBe(false);
+
+    // Persisted, and the re-rendered form reflects it.
+    screen.setItem("general");
+    screen.setItem("netbox");
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLInputElement>("#netbox-chassis-name")?.checked).toBe(false);
+    });
+  });
+});
+
 describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
   async function setup(initial: Partial<NetBoxConfig> = {}, failInitialRead = false) {
     const h = createHarness();
@@ -109,6 +133,7 @@ describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
       default_port: 22,
       default_credential: null,
       allow_invalid_certs: false,
+      use_virtual_chassis_name: true,
       ...initial,
     };
     let hasToken = false;
