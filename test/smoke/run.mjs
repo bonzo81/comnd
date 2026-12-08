@@ -243,6 +243,38 @@ function countOccurrences(text, value) {
   return text.split(value).length - 1;
 }
 
+/**
+ * Dispatch a paste at xterm's helper textarea — the node xterm itself listens
+ * on — so a broken gate would reach `onData` exactly as a real paste does.
+ * WebDriver has no clipboard API, so the event carries a DataTransfer built in
+ * the page; the app reads `clipboardData` the same way for either.
+ */
+async function pasteText(browser, text) {
+  await browser.execute((value) => {
+    const target = document.querySelector(".xterm-helper-textarea")
+      ?? document.querySelector(".xterm");
+    if (!target) throw new Error("paste target not found");
+    const data = new DataTransfer();
+    data.setData("text/plain", value);
+    let event;
+    try {
+      event = new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+    } catch {
+      event = new Event("paste", { bubbles: true, cancelable: true });
+    }
+    // WebKit has ignored the init member on some versions; the listener only
+    // needs the property to exist.
+    if (!event.clipboardData) {
+      Object.defineProperty(event, "clipboardData", { value: data });
+    }
+    target.dispatchEvent(event);
+  }, text);
+}
+
 // ─── Keyboard, focus and accessibility helpers (issue #89) ───────────
 //
 // These assert behaviour the specs require (docs/specs/accessibility.md,
@@ -1901,6 +1933,43 @@ async function commandRoundTrip(browser, dataDir) {
 }
 
 /**
+ * Issue #314 / ADR-031 — a paste containing line breaks must not reach the
+ * device until the user sends the modal's contents.
+ */
+async function multiLinePasteScenario(browser, dataDir) {
+  await createAndConnect(browser, dataDir);
+  await waitForConnection(browser);
+  const pasted = "show run\nshow version\n";
+  await pasteText(browser, pasted);
+  await waitForSelector(
+    browser,
+    ".paste-confirm-text",
+    "Multi-line paste: the confirmation modal did not open",
+  );
+  const held = await browser.execute(
+    () => document.querySelector(".paste-confirm-text")?.value ?? null,
+  );
+  assert.equal(held, pasted, "Multi-line paste: the modal did not hold the clipboard text");
+  // Give a gate that failed to stop xterm time to transmit before asserting
+  // nothing arrived; a read taken immediately would pass by timing alone.
+  await pause(300);
+  const early = await readBytes(browser);
+  assert.deepEqual(
+    early,
+    [],
+    `Multi-line paste: ${early.length} byte(s) reached the host before Send ${escapeBytes(early)}`,
+  );
+  await actOn(browser, ".paste-confirm-send");
+  const expected = [...Buffer.from(pasted)];
+  const actual = await waitForBytes(
+    browser,
+    expected.length,
+    "Multi-line paste: host did not receive both lines",
+  );
+  assertBytes(actual, expected, "Multi-line paste: host received exactly the pasted bytes");
+}
+
+/**
  * 0.7.0 regression: the app must quit when the user closes it.
  *
  * The main window registers a close-requested listener (so a docked width
@@ -2238,6 +2307,10 @@ async function main() {
     {
       name: "command-round-trip",
       run: (browser, dataDir) => commandRoundTrip(browser, dataDir),
+    },
+    {
+      name: "multi-line-paste",
+      run: (browser, dataDir) => multiLinePasteScenario(browser, dataDir),
     },
     {
       name: "terminal-events",

@@ -421,6 +421,7 @@ export const TERMINAL_MEMBERS = [
   "focus",
   "getSelection",
   "loadAddon",
+  "modes",
   "onData",
   "onRender",
   "onResize",
@@ -664,6 +665,7 @@ export function createTerminalFake(init: TerminalFakeOptions = {}): TerminalFake
 
   const target = {
     buffer: { active: buffer },
+    modes: { bracketedPasteMode: false },
     get rows(): number {
       return rows;
     },

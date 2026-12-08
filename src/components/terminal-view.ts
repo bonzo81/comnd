@@ -37,6 +37,9 @@ import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
 import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
 import { SuggestionController } from "../lib/suggestion-controller";
+import { decidePaste, framePaste } from "../lib/paste-gate";
+import { capturePasteSink, pasteSinkHolds, readClipboardForPaste, type PasteContext, type PasteSink } from "../lib/paste-sink";
+import { confirmPasteText } from "../lib/paste-confirm-dialog";
 import { Dropdown, type DropdownAnchor } from "../lib/dropdown";
 import { GhostText } from "../lib/ghost-text";
 import {
@@ -286,6 +289,8 @@ export class TerminalView {
   private pagerCheckTimer: number | null = null;
   /** Teardown for an open first-connect host-key (TOFU) confirm dialog. */
   private tofuDialogClose: (() => void) | null = null;
+  /** Teardown for the multi-line paste confirmation, if one is open. */
+  private pasteDialogClose: (() => void) | null = null;
 
   // Right-click context menu (terminal area)
   private ctxMenuEl: HTMLDivElement | null = null;
@@ -373,6 +378,17 @@ export class TerminalView {
 
     const termContainer = this.$(".tv-terminal")!;
     this.terminal.open(termContainer);
+    // One paste gate for every route (ADR-031). Capture phase on the outer
+    // element runs before xterm's textarea handler, and stopping the event
+    // keeps xterm from transmitting the text before the gate has decided.
+    // Ctrl+V reaches the same gate through pasteClipboard(); the context menu
+    // and middle-click use the native paste event this listener catches.
+    termContainer.addEventListener("paste", (e) => this.handlePasteEvent(e), true);
+    termContainer.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    termContainer.addEventListener("drop", (e) => this.handleDropEvent(e), true);
     this.events = new TerminalEvents(this.terminal, () => this.refreshEventsPanel());
     if (import.meta.env.MODE === "smoke") {
       window.__comndTerminal = this.terminal;
@@ -659,16 +675,108 @@ export class TerminalView {
     }).open();
   }
 
-  /** Read clipboard and send it to the remote session + shadow buffer. */
+  /**
+   * One gate for every paste route (ADR-031). The line-break test runs once,
+   * on the clipboard text: a single-line paste goes straight through, while
+   * any CR or LF opens the editable confirmation modal. Send transmits the
+   * box contents exactly as they stand, edited or not.
+   */
+  private routePaste(
+    text: string,
+    sink: PasteSink | null = capturePasteSink(this.pasteContext()),
+  ) {
+    if (decidePaste(text) === "direct") {
+      this.sendPastedText(text, sink);
+      return;
+    }
+    // The dialog owns the only paste in flight; a second confirmed paste
+    // replaces it rather than stacking dialogs.
+    this.closePasteDialog();
+    this.pasteDialogClose = confirmPasteText({
+      text,
+      onSend: (edited) => {
+        this.pasteDialogClose = null;
+        this.sendPastedText(edited, sink);
+      },
+      onCancel: () => {
+        this.pasteDialogClose = null;
+      },
+    });
+  }
+
+  /**
+   * The input context right now. It is captured when the paste starts because
+   * the remote can move from a secret or auth prompt to a shell prompt while
+   * the clipboard read or the confirmation is in flight.
+   */
+  private pasteContext(): PasteContext {
+    return {
+      connected: this.channel.state === "connected" && this.channel.sessionId != null,
+      secret: this.controller.isSecretInputActive,
+      auth: this.authInteractive,
+    };
+  }
+
+  /** The decision's transmit step: the only sink either paste route reaches. */
+  private sendPastedText(text: string, sink: PasteSink | null) {
+    // No sink means nothing accepts input; keep the historical silent no-op.
+    if (sink === null) return;
+    if (!pasteSinkHolds(sink, this.pasteContext())) {
+      this.discardStalePaste();
+      return;
+    }
+    if (sink === "auth") {
+      this.authKeyIn(text);
+      return;
+    }
+    // xterm framed every paste this way; framing is transport-level, so the
+    // shadow buffer still receives the plain text. A secret prompt is framed
+    // by the same rule and the controller still skips buffering it.
+    const wire = framePaste(text, this.terminal?.modes?.bracketedPasteMode === true);
+    this.controller.paste(text, wire);
+  }
+
+  /** The prompt or session changed while the dialog was open: send nothing. */
+  private discardStalePaste() {
+    showToast(
+      "Paste discarded: the session or prompt changed while the dialog was open.",
+      "error",
+      6000,
+    );
+  }
+
+  private closePasteDialog() {
+    if (!this.pasteDialogClose) return;
+    this.pasteDialogClose();
+    this.pasteDialogClose = null;
+  }
+
+  private handlePasteEvent(e: ClipboardEvent) {
+    // Stop xterm before it reads the clipboard or transmits: its textarea
+    // handler would otherwise reach onData and bypass the gate.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    if (text) this.routePaste(text);
+  }
+
+  private handleDropEvent(e: DragEvent) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const text = e.dataTransfer?.getData("text/plain")
+      || e.dataTransfer?.getData("Text")
+      || "";
+    if (text) this.routePaste(text);
+  }
+
+  /** Read the clipboard and route it through the paste gate. */
   private pasteClipboard() {
-    void navigator.clipboard.readText().then((text) => {
-      if (!text) return;
-      if (this.channel.state === "connected" && this.channel.sessionId) {
-        this.controller.paste(text);
-      } else if (this.authInteractive) {
-        // Pasting into the auth prompt — a trailing Enter submits, like typing.
-        this.authKeyIn(text);
-      }
+    void readClipboardForPaste({
+      // Captured at the key press: the prompt can change while the read is
+      // in flight, and Send must not reclassify the text.
+      capture: () => capturePasteSink(this.pasteContext()),
+      read: () => navigator.clipboard.readText(),
+      route: (text, sink) => this.routePaste(text, sink),
     });
   }
 
@@ -1191,6 +1299,8 @@ export class TerminalView {
       }
 
       case "disconnected": {
+        // The session ended, so a paste awaiting confirmation has no sink.
+        this.closePasteDialog();
         this.clearOutputBuffer();
         this.controller.setConnected(false);
         log.info(LogTag.Terminal, `SSH disconnected event: ${e.reason}`);
@@ -1238,6 +1348,7 @@ export class TerminalView {
 
       case "connect-failed": {
         log.error(LogTag.Terminal, `SSH connect failed: ${e.reason}`);
+        this.closePasteDialog();
         this.showError(`Connection dropped during setup (${e.reason})`);
         break;
       }
@@ -2199,6 +2310,8 @@ export class TerminalView {
       this.tofuDialogClose();
       this.tofuDialogClose = null;
     }
+    // A paste confirmation has no sink once the session is gone.
+    this.closePasteDialog();
     this.channel.dispose();
     this.outputDecoder.reset();
 

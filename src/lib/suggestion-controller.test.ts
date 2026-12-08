@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { SuggestionController } from "./suggestion-controller";
+import { confirmPasteText } from "./paste-confirm-dialog";
+import { framePaste } from "./paste-gate";
 import { LineTracker } from "./line-tracker";
 import { GhostText } from "./ghost-text";
 import { Dropdown } from "./dropdown";
@@ -74,6 +76,7 @@ type Ctx = ReturnType<typeof makeController>;
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
+  document.querySelectorAll("body > .modal-backdrop").forEach((el) => el.remove());
   vi.useRealTimers();
 });
 
@@ -576,6 +579,62 @@ describe("SuggestionController — keyIn routing", () => {
     ctx.c.keyIn("a\x01b");
     expect(ctx.sent).toEqual(["a\x01b"]);
     expect(ctx.c.input).toBe("ab");
+  });
+
+  it("a modal Send forwards the edited text and mirrors it exactly into the shadow buffer", () => {
+    const ctx = makeController();
+    const clipboard = "show run\nshow version\n";
+    const edited = "show run\nno show version\n";
+    confirmPasteText({ text: clipboard, onSend: (text) => ctx.c.paste(text) });
+    const overlay = document.querySelector<HTMLDivElement>("body > .modal-backdrop")!;
+    const area = overlay.querySelector<HTMLTextAreaElement>(".paste-confirm-text")!;
+    expect(area.value).toBe(clipboard);
+    area.value = edited;
+    overlay.querySelector<HTMLButtonElement>(".paste-confirm-send")!.click();
+    expect(ctx.sendSpy).toHaveBeenCalledWith(edited);
+    expect(ctx.c.input).toBe(edited);
+  });
+
+  it("sends bracketed-paste wire text while mirroring only the plain text", () => {
+    const ctx = makeController();
+    const text = "show version\n";
+    const wire = `\x1b[200~${text}\x1b[201~`;
+    ctx.c.paste(text, wire);
+    expect(ctx.sendSpy).toHaveBeenCalledWith(wire);
+    expect(ctx.c.input).toBe(text);
+  });
+
+  it("frames a secret-prompt paste and still skips the shadow buffer", () => {
+    const ctx = makeController();
+    ctx.c.onSecretPromptDetected();
+    const text = "test-secret\n";
+    const wire = framePaste(text, true);
+    ctx.c.paste(text, wire);
+    expect(ctx.sendSpy).toHaveBeenCalledWith(wire);
+    expect(ctx.c.input).toBe("");
+  });
+
+  it("suggests only for the text after the last line break", () => {
+    const ctx = makeController();
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.buffer.appendText("show ip\nshow inter");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("faces");
+  });
+
+  it("dropdown accept uses the current line after a multi-line mirror", () => {
+    const ctx = makeController();
+    ctx.c.setSuggestionsEnabled(true);
+    ctx.c.loadCommands([cmd("show interfaces")], "linux-bash", null);
+    ctx.c.setMode("bash");
+    ctx.c.buffer.appendText("show ip\nshow inter");
+    vi.advanceTimersByTime(50);
+    expect(ctx.dropdown.isVisible()).toBe(true);
+    expect(ghostText(ctx.container)).toBe("faces");
+    ctx.c.keyIn("\t");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("faces");
+    expect(ctx.c.input).toBe("show ip\nshow interfaces");
   });
 
   it("unrecognized control forwards without buffer mutation", () => {
