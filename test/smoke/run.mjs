@@ -1933,6 +1933,73 @@ async function commandRoundTrip(browser, dataDir) {
 }
 
 /**
+ * Issue #329 — a `connection_lost` drop retries by itself and recovers when the
+ * host returns. Stopping the mock disconnects the live session (the mock's
+ * running-server future owns the shutdown broadcast), so this is the real drop
+ * path, not a simulated event.
+ */
+async function autoReconnectScenario(browser, dataDir) {
+  const host = await createAndConnect(browser, dataDir);
+  await waitForConnection(browser);
+
+  await invoke(browser, "test_stop_mock_server");
+  await browser.waitUntil(
+    async () => browser.execute(() => {
+      const banner = document.querySelector(".tv-banner");
+      return !!banner && !banner.classList.contains("hidden");
+    }),
+    { timeout: WAIT_MS, interval: 100, timeoutMsg: "Auto-reconnect: the drop banner did not appear" },
+  );
+  // The tab survives for the automatic attempts; it is not a clean end.
+  await browser.waitUntil(
+    async () => browser.execute(() =>
+      document.querySelector(".session-tab.active")?.getAttribute("data-status") === "disconnected"),
+    { timeout: WAIT_MS, interval: 100, timeoutMsg: "Auto-reconnect: the session tab did not show the drop" },
+  );
+
+  const copy = await browser.execute(
+    () => document.querySelector(".tv-banner-msg")?.textContent?.trim() ?? "",
+  );
+  assert.match(
+    copy,
+    /reconnecting/i,
+    `Auto-reconnect: the banner did not report the loop, saw ${JSON.stringify(copy)}`,
+  );
+
+  // Let the first attempt run and fail against the down host.
+  await pause(1_500);
+
+  const port = await invoke(browser, "test_smoke_server_at", {
+    port: host.port,
+    rejectAuth: false,
+    muteOutput: false,
+  });
+  assert.equal(port, host.port, "Auto-reconnect: the mock did not come back on the host's port");
+
+  await browser.waitUntil(
+    async () => browser.execute(() =>
+      document.querySelector(".session-tab.active")?.getAttribute("data-status") === "connected"),
+    { timeout: 40_000, interval: 100, timeoutMsg: "Auto-reconnect: the session did not recover" },
+  );
+  // The separator is written with the first connected-phase output chunk; the
+  // mock's shell banner is that chunk, so wait for it in the buffer.
+  await browser.waitUntil(
+    async () => /── reconnected \d{2}:\d{2}:\d{2} ──/.test(await terminalText(browser)),
+    { timeout: 20_000, interval: 100, timeoutMsg: "Auto-reconnect: the reconnect separator is missing" },
+  );
+  await waitForTerminal(
+    browser,
+    "user@host:~$",
+    "Auto-reconnect: the recovered session did not reach a prompt",
+    10_000,
+  );
+
+  // Input reaches the restarted host (the mock echoes keystrokes).
+  await sendKeys(browser, "echo back");
+  await waitForTerminal(browser, "echo back", "Auto-reconnect: the recovered session did not accept input", 10_000);
+}
+
+/**
  * Issue #314 / ADR-031 — a paste containing line breaks must not reach the
  * device until the user sends the modal's contents.
  */
@@ -2307,6 +2374,10 @@ async function main() {
     {
       name: "command-round-trip",
       run: (browser, dataDir) => commandRoundTrip(browser, dataDir),
+    },
+    {
+      name: "auto-reconnect",
+      run: (browser, dataDir) => autoReconnectScenario(browser, dataDir),
     },
     {
       name: "multi-line-paste",

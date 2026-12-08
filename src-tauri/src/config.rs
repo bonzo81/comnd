@@ -54,6 +54,10 @@ pub struct AppConfig {
     /// Custom session log directory. `None` = default `<data_dir>/session-logs`.
     #[serde(default)]
     pub session_log_dir: Option<String>,
+    /// Reconnect a session that dropped for a network reason (`connection_lost`).
+    /// Global; defaults to on. See issue #329.
+    #[serde(default = "default_true")]
+    pub auto_reconnect: bool,
     /// Per-provider settings (chunk 6+). Key = provider id, value =
     /// provider-specific JSON parsed by that provider. Secrets never live
     /// here — they go in the OS keychain (`comnd_provider_<id>`).
@@ -224,6 +228,7 @@ impl Default for AppConfig {
             session_logging: false,
             session_log_timestamps: true,
             session_log_dir: None,
+            auto_reconnect: true,
             providers: Default::default(),
             host_sources: Default::default(),
             shortcuts: Default::default(),
@@ -519,6 +524,11 @@ impl ConfigStore {
     /// Update custom session log directory and persist. `None` = use default.
     pub fn save_session_log_dir(&mut self, dir: Option<String>) -> Result<(), String> {
         self.apply_and_persist(|config| config.session_log_dir = dir)
+    }
+
+    /// Update automatic reconnect on a lost session (issue #329).
+    pub fn save_auto_reconnect(&mut self, enabled: bool) -> Result<(), String> {
+        self.apply_and_persist(|config| config.auto_reconnect = enabled)
     }
 
     // ─── Provider config (chunk 6) ─────────────────────────────────
@@ -832,6 +842,16 @@ pub async fn set_session_log_dir(
 }
 
 #[tauri::command]
+pub async fn set_auto_reconnect(
+    enabled: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    config.save_auto_reconnect(enabled)?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_log_status(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
     let status = state.log_status.lock().map_err(|e| e.to_string())?;
     Ok(status.clone())
@@ -924,7 +944,28 @@ mod tests {
         assert_eq!(config.log_max_size_mb, 10);
         assert!(config.log_file_path.is_none());
         assert!(!config.session_logging);
+        assert!(config.auto_reconnect);
         assert_eq!(config.duplicate_session_policy, "ask");
+    }
+
+    #[test]
+    fn test_auto_reconnect_defaults_on_and_round_trips() {
+        // A config file written before issue #329 has no field and must load
+        // with auto-reconnect on, without rewriting the file.
+        let legacy: AppConfig = serde_json::from_str(r#"{"log_level":"info"}"#).unwrap();
+        assert!(legacy.auto_reconnect);
+
+        let dir = TempDir::new("auto-reconnect");
+        let path = dir.join("config.json");
+        let mut store = ConfigStore::new_with_path(path.clone()).unwrap();
+        store.save_auto_reconnect(false).unwrap();
+        assert!(!store.get().auto_reconnect);
+        assert!(
+            !ConfigStore::new_with_path(path)
+                .unwrap()
+                .get()
+                .auto_reconnect
+        );
     }
 
     #[test]

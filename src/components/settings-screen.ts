@@ -11,7 +11,7 @@
 import {
   getAppConfig, saveLlmSettings, testLlmConnection, setLogLevel,
   setLogMaxSize, setLogFilePath, setMaxSessions, setDuplicateSessionPolicy, setShortcutOverrides, exportData, importData,
-  setSessionLogging, setSessionLogTimestamps, setSessionLogDir, getSessionLogDir,
+  setSessionLogging, setSessionLogTimestamps, setSessionLogDir, getSessionLogDir, setAutoReconnect,
   scanMerge, applyMerge, restartApp, MergeConflict,
   AppConfig, listProviders, getProviderState,
   saveProviderConfig, saveProviderSecret, ProviderInfo, ProviderState,
@@ -532,6 +532,9 @@ export class SettingsScreen {
             ${dupOpt("focus", "Switch to the existing session")}
           </select>`,
           "Sets what Comnd does when you connect to a host that is already connected.", "duplicate-session-policy")}
+        ${this.switchRow("auto-reconnect", "Reconnect lost sessions",
+          "When the network drops an open session, tries again after 1s, 2s, 4s, 8s, 15s and 30s. Stops after 6 tries, or at once if the connection keeps dropping within 15 seconds. A keystroke or Give up stops it.",
+          this.config?.auto_reconnect ?? true)}
         ${this.group("Search")}
         ${this.switchRow("search-tags", "Search command tags",
           "When off, search matches command names and aliases only.", tagsOn)}
@@ -1349,6 +1352,21 @@ export class SettingsScreen {
     };
   }
 
+  private autoReconnectDescriptor(enabled: boolean): ConfigSaveDescriptor<HTMLInputElement> {
+    const resolve = () => this.container?.querySelector<HTMLInputElement>("#auto-reconnect") ?? null;
+    return {
+      field: { key: "auto_reconnect", failure: "Failed to save automatic reconnect" },
+      get control() { return resolve(); },
+      write: async () => {
+        await setAutoReconnect(enabled);
+        // Open terminal views cache the flag; announce the persisted value so a
+        // live session honours the toggle without a reconnect.
+        window.dispatchEvent(new CustomEvent("comnd:auto-reconnect", { detail: enabled }));
+      },
+      apply: (config, input) => { input.checked = config?.auto_reconnect ?? true; },
+    };
+  }
+
   private sessionLogTimestampsDescriptor(enabled: boolean): ConfigSaveDescriptor<HTMLInputElement> {
     const resolve =
       () => this.container?.querySelector<HTMLInputElement>("#session-log-timestamps") ?? null;
@@ -1505,6 +1523,11 @@ export class SettingsScreen {
     this.container?.querySelector<HTMLInputElement>("#session-logging")?.addEventListener("change", (e) => {
       const enabled = (e.target as HTMLInputElement).checked;
       void this.saver.save(this.sessionLoggingDescriptor(enabled), enabled);
+    });
+
+    this.container?.querySelector<HTMLInputElement>("#auto-reconnect")?.addEventListener("change", (e) => {
+      const enabled = (e.target as HTMLInputElement).checked;
+      void this.saver.save(this.autoReconnectDescriptor(enabled), enabled);
     });
 
     this.container?.querySelector<HTMLInputElement>("#session-log-timestamps")?.addEventListener("change", (e) => {

@@ -644,6 +644,7 @@ pub async fn start_legacy_mock_server() -> (u16, tokio::task::JoinHandle<()>) {
         None,
         false,
         Some(preferred),
+        0,
     )
     .await
 }
@@ -673,6 +674,24 @@ pub async fn start_smoke_mock_server(
     Arc<AtomicBool>,
     Arc<std::sync::Mutex<Vec<(u32, u32)>>>,
 ) {
+    start_smoke_mock_server_on(0, reject_auth, mute_output).await
+}
+
+/// Start the smoke-test server on an explicit port (0 = ephemeral). The
+/// auto-reconnect scenario stops the host and restarts it on the same port,
+/// so the saved host still points at it.
+#[cfg(debug_assertions)]
+pub async fn start_smoke_mock_server_on(
+    port: u16,
+    reject_auth: bool,
+    mute_output: bool,
+) -> (
+    u16,
+    tokio::task::JoinHandle<()>,
+    Arc<std::sync::Mutex<Vec<u8>>>,
+    Arc<AtomicBool>,
+    Arc<std::sync::Mutex<Vec<(u32, u32)>>>,
+) {
     let received = Arc::new(std::sync::Mutex::new(Vec::new()));
     let closed = Arc::new(AtomicBool::new(false));
     let pty_sizes = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -690,6 +709,7 @@ pub async fn start_smoke_mock_server(
         Some(pty_sizes.clone()),
         mute_output,
         None,
+        port,
     )
     .await;
     (port, handle, received, closed, pty_sizes)
@@ -697,7 +717,39 @@ pub async fn start_smoke_mock_server(
 
 /// Persona-driven server bootstrap shared by both public constructors.
 async fn start_mock_server_with(kbd_int: KbdIntPersona) -> (u16, tokio::task::JoinHandle<()>) {
-    start_mock_server_inner(kbd_int, None, None, None, false, None).await
+    start_mock_server_inner(kbd_int, None, None, None, false, None, 0).await
+}
+
+/// The mock's Ed25519 host key, generated once per process so a restarted
+/// mock keeps the identity the client already trusted.
+fn mock_server_key() -> PrivateKey {
+    static KEY: std::sync::Mutex<Option<PrivateKey>> = std::sync::Mutex::new(None);
+    KEY.lock()
+        .expect("mock server key mutex poisoned")
+        .get_or_insert_with(|| {
+            PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519)
+                .expect("Failed to generate mock server key")
+        })
+        .clone()
+}
+
+/// Bind 127.0.0.1:`port`, retrying briefly. A restart on the port a stopped
+/// mock just released can lose a race with the OS for a few milliseconds.
+async fn bind_mock_listener(port: u16) -> TcpListener {
+    let mut last = None;
+    for _ in 0..100 {
+        match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(socket) => return socket,
+            Err(error) => {
+                last = Some(error);
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        }
+    }
+    panic!(
+        "Failed to bind mock server socket on port {}: {:?}",
+        port, last
+    );
 }
 
 async fn start_mock_server_inner(
@@ -707,10 +759,12 @@ async fn start_mock_server_inner(
     pty_sizes: Option<PtySizes>,
     mute_output: bool,
     preferred: Option<russh::Preferred>,
+    port: u16,
 ) -> (u16, tokio::task::JoinHandle<()>) {
-    // Generate an ephemeral Ed25519 key pair
-    let key = PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519)
-        .expect("Failed to generate mock server key");
+    // One key per process: the auto-reconnect scenario restarts the host and
+    // the client's known_hosts must still match, exactly as a reboot of the
+    // same device would.
+    let key = mock_server_key();
 
     let config = Arc::new(server::Config {
         keys: vec![key],
@@ -720,9 +774,7 @@ async fn start_mock_server_inner(
         ..Default::default()
     });
 
-    let socket = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("Failed to bind mock server socket");
+    let socket = bind_mock_listener(port).await;
     let port = socket
         .local_addr()
         .expect("Failed to get local address")

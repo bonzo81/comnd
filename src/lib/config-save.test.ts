@@ -122,6 +122,18 @@ const FIELDS: FieldCase[] = [
     read: (control) => (control as HTMLSelectElement).value,
   },
   {
+    key: "auto_reconnect",
+    failure: "Failed to save automatic reconnect",
+    stored: true,
+    chosen: false,
+    newer: true,
+    makeControl: () => checkbox(true),
+    apply: (config, control) => {
+      (control as HTMLInputElement).checked = config?.auto_reconnect ?? true;
+    },
+    read: (control) => (control as HTMLInputElement).checked,
+  },
+  {
     key: "session_logging",
     failure: "Failed to save session logging",
     stored: true,
