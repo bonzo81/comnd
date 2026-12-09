@@ -551,6 +551,15 @@ body.nav-resizing * {
   background: var(--color-accent);
 }
 
+/* A listed device with no primary IP: a hollow dot in the same 6px slot. The
+   ring measures 3.7:1 on the nav surface (non-text graphics need 3:1), and
+   the label keeps full contrast because the row stays selectable — only the
+   connection is unavailable. */
+.nav-host-dot-empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-text-tertiary);
+}
+
 /* A virtual-chassis row: the stack glyph takes the connection dot's slot
    (dot 6px + its 4px margins) so chassis, member and plain-host labels share
    one text column. */

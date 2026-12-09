@@ -43,6 +43,12 @@ describe("nav panel virtual chassis", () => {
         netbox_chassis_members: ["core-sw-1", "core-sw-2"],
         parent_host_id: "netbox:vc:900",
       }),
+      h.fixtures.host({
+        id: "netbox:9",
+        display_name: "no-ip-device",
+        hostname: "",
+        source: "netbox",
+      }),
     ]);
     h.ipc.mock("get_host_groups", []);
     cbs = {};
@@ -129,5 +135,19 @@ describe("nav panel virtual chassis", () => {
   it("renders exactly one badge for the chassis branch", async () => {
     await panel.refresh();
     expect(container.querySelectorAll(".nav-host-badge")).toHaveLength(1);
+  });
+
+  it("marks a device with no primary IP with a hollow dot that survives status refreshes", async () => {
+    await panel.refresh();
+
+    const row = container.querySelector<HTMLElement>('.nav-host-row[data-host-id="netbox:9"]')!;
+    const dot = row.querySelector<HTMLElement>(".nav-host-dot")!;
+    expect(dot.classList.contains("nav-host-dot-empty")).toBe(true);
+    expect(dot.getAttribute("title")).toBe("No primary IP — cannot connect");
+    // A session-status refresh must not relabel it as "Never connected".
+    cbs.getActiveSessions.mockReturnValue(new Set(["netbox:vc:900"]));
+    panel.refreshSessionDots();
+    expect(dot.getAttribute("title")).toBe("No primary IP — cannot connect");
+    expect(dot.classList.contains("dot-ok")).toBe(false);
   });
 });

@@ -203,6 +203,9 @@ export class NavPanel {
       const id = row.dataset.hostId ?? "";
       const dot = row.querySelector<HTMLElement>(".nav-host-dot");
       if (!dot) return;
+      // A device with no primary IP can never hold a session: its hollow dot
+      // and explanatory title are not connection state.
+      if (dot.classList.contains("nav-host-dot-empty")) return;
       const isActive = active.has(id);
       dot.classList.toggle("dot-ok", isActive);
       dot.title = isActive ? "Session active" : "Previously connected";
@@ -753,9 +756,16 @@ export class NavPanel {
       count != null && !host.parent_host_id
         ? `<span class="nav-host-badge" title="${count} members in this virtual chassis" aria-label="${count} member${count === 1 ? "" : "s"}">${count}</span>`
         : "";
+    // A listed NetBox device with no primary IP can be inspected and
+    // configured but never connected. Its connection dot is hollow, and the
+    // dot's own tooltip says why — the row stays selectable, so it must not
+    // look disabled.
+    const noAddress = host.hostname.trim() === "";
     const marker = isChassis
       ? `<span class="nav-vc-icon" aria-hidden="true">${icons.stack}</span>`
-      : `<span class="${dotClass}" title="${escHtml(dotTitle)}"></span>`;
+      : noAddress
+        ? `<span class="nav-host-dot nav-host-dot-empty" title="No primary IP — cannot connect"></span>`
+        : `<span class="${dotClass}" title="${escHtml(dotTitle)}"></span>`;
     const toggle = hasChildren ? (expanded ? "▾" : "▸") : "";
     const expandedAttr = hasChildren ? ` aria-expanded="${expanded}"` : "";
     const labelClass = isChassis ? "nav-item-label nav-vc-label" : "nav-item-label";
