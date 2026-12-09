@@ -22,8 +22,10 @@ use super::{
 pub struct RawNetBoxDevice {
     pub netbox_id: u64,
     pub name: String,
-    /// Primary IP with the CIDR mask suffix stripped.
-    pub address: String,
+    /// Primary IP with the CIDR mask suffix stripped. `None` when NetBox
+    /// reports neither `primary_ip4` nor `primary_ip6` — the device cannot be
+    /// connected, and the sync decides whether to cache it.
+    pub address: Option<String>,
     pub platform_slug: Option<String>,
     pub site_slug: Option<String>,
     pub location_slug: Option<String>,
@@ -39,6 +41,12 @@ pub struct RawNetBoxDevice {
     pub chassis_name: Option<String>,
     /// Number of devices in the chassis.
     pub chassis_member_count: Option<u32>,
+    /// True when this device is the chassis master (NetBox
+    /// `virtual_chassis.master`).
+    pub chassis_master: bool,
+    /// Device position inside the chassis (NetBox `vc_position`), used to
+    /// order members deterministically.
+    pub vc_position: Option<u32>,
 }
 
 /// One chassis reference. Every field is optional because NetBox versions and
@@ -48,6 +56,7 @@ struct ChassisRef {
     id: Option<u64>,
     name: Option<String>,
     member_count: Option<u32>,
+    master_id: Option<u64>,
 }
 
 /// Parse a `virtual_chassis` object (nested reference or detail response).
@@ -67,12 +76,17 @@ fn parse_chassis(v: Option<&serde_json::Value>) -> ChassisRef {
             .get("member_count")
             .and_then(|c| c.as_u64())
             .map(|c| c.min(u32::MAX as u64) as u32),
+        master_id: v
+            .get("master")
+            .and_then(|m| m.get("id"))
+            .and_then(|id| id.as_u64()),
     }
 }
 
 /// Parse one device object per plan §4.1 rules 1-5.
-/// Returns `None` when the device has neither primary_ip4 nor primary_ip6
-/// (cannot be connected — skipped and counted by the caller).
+/// The primary IP is optional here: a device without one is still returned,
+/// and the sync decides whether to cache it (see
+/// `NetBoxConfig::show_devices_without_primary_ip`).
 fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
     let netbox_id = v.get("id").and_then(|i| i.as_u64())?;
 
@@ -93,7 +107,7 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
                 .and_then(|ip| ip.get("address"))
                 .and_then(|a| a.as_str())
         })
-        .map(|a| a.split('/').next().unwrap_or(a).to_string())?;
+        .map(|a| a.split('/').next().unwrap_or(a).to_string());
 
     // Rules 2: platform/location nullable; site not nullable (defensive Option anyway)
     let platform_slug = nested_slug(v, "platform");
@@ -123,6 +137,10 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
         .to_string();
 
     let chassis = parse_chassis(v.get("virtual_chassis"));
+    let vc_position = v
+        .get("vc_position")
+        .and_then(|p| p.as_u64())
+        .map(|p| p.min(u32::MAX as u64) as u32);
 
     Some(RawNetBoxDevice {
         netbox_id,
@@ -137,6 +155,8 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
         chassis_id: chassis.id,
         chassis_name: chassis.name,
         chassis_member_count: chassis.member_count,
+        chassis_master: chassis.master_id == Some(netbox_id),
+        vc_position,
     })
 }
 
@@ -855,9 +875,11 @@ impl NetBoxClient {
             );
             if let Some(items) = body.get("results").and_then(|r| r.as_array()) {
                 for item in items {
-                    match parse_device(item) {
-                        Some(d) => result.devices.push(d),
-                        None => result.no_primary_ip += 1,
+                    if let Some(d) = parse_device(item) {
+                        if d.address.is_none() {
+                            result.no_primary_ip += 1;
+                        }
+                        result.devices.push(d);
                     }
                 }
             }
@@ -1371,7 +1393,7 @@ mod tests {
         let d = parse_device(&device_json(231, Some("core-rtr-01"), Some("10.0.0.1/24"))).unwrap();
         assert_eq!(d.netbox_id, 231);
         assert_eq!(d.name, "core-rtr-01");
-        assert_eq!(d.address, "10.0.0.1");
+        assert_eq!(d.address.as_deref(), Some("10.0.0.1"));
         assert_eq!(d.platform_slug.as_deref(), Some("cisco-ios"));
         assert_eq!(d.site_slug.as_deref(), Some("dc1"));
         assert_eq!(d.location_slug.as_deref(), Some("rack-row-1"));
@@ -1395,13 +1417,16 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_device_no_primary_ip_returns_none() {
-        assert!(parse_device(&device_json(1, Some("x"), None)).is_none());
+    fn test_parse_device_without_primary_ip_keeps_the_device() {
+        // The sync decides whether to cache it; parsing must not drop it.
+        let d = parse_device(&device_json(1, Some("x"), None)).unwrap();
+        assert_eq!(d.netbox_id, 1);
+        assert_eq!(d.address, None);
         // primary_ip6 fallback works
         let mut v = device_json(1, Some("x"), None);
         v["primary_ip6"] = serde_json::json!({ "family": 6, "address": "fd00::1/64" });
         let d = parse_device(&v).unwrap();
-        assert_eq!(d.address, "fd00::1");
+        assert_eq!(d.address.as_deref(), Some("fd00::1"));
     }
 
     #[test]
@@ -1444,12 +1469,29 @@ mod tests {
         v["virtual_chassis"] = serde_json::json!({
             "id": 9,
             "name": "core-sw",
-            "member_count": 2
+            "member_count": 2,
+            "master": { "id": 1, "name": "core-sw-1" }
         });
+        v["vc_position"] = serde_json::json!(1);
         let d = parse_device(&v).unwrap();
         assert_eq!(d.chassis_id, Some(9));
         assert_eq!(d.chassis_name.as_deref(), Some("core-sw"));
         assert_eq!(d.chassis_member_count, Some(2));
+        assert!(d.chassis_master, "the master id matches this device");
+        assert_eq!(d.vc_position, Some(1));
+
+        // Another member of the same chassis is not the master.
+        let mut v = device_json(2, Some("core-sw-2"), Some("10.0.0.2/24"));
+        v["virtual_chassis"] = serde_json::json!({
+            "id": 9,
+            "name": "core-sw",
+            "member_count": 2,
+            "master": { "id": 1, "name": "core-sw-1" }
+        });
+        v["vc_position"] = serde_json::json!(2);
+        let d = parse_device(&v).unwrap();
+        assert!(!d.chassis_master);
+        assert_eq!(d.vc_position, Some(2));
     }
 
     #[test]
@@ -1494,11 +1536,12 @@ mod tests {
             .fetch_devices(&NetBoxFilters::default())
             .await
             .unwrap();
-        // Six fixtures, one of which has no primary IP.
-        assert_eq!(first.devices.len(), 5);
+        // Six fixtures, one of which has no primary IP. Every device is
+        // returned; the sync decides whether to cache the IP-less one.
+        assert_eq!(first.devices.len(), 6);
         assert_eq!(first.no_primary_ip, 1);
         let ids: Vec<u64> = first.devices.iter().map(|d| d.netbox_id).collect();
-        assert_eq!(ids, vec![101, 102, 103, 105, 106]);
+        assert_eq!(ids, vec![101, 102, 103, 104, 105, 106]);
 
         let requests = mock.requests();
         assert!(requests.iter().all(|r| r.method == "GET"), "{:?}", requests);
@@ -1523,7 +1566,7 @@ mod tests {
             .unwrap();
         assert_eq!(refreshed.devices.len(), 3);
         assert_eq!(refreshed.devices[0].name, "edge-rtr-01-renamed");
-        assert_eq!(refreshed.devices[0].address, "10.10.1.1");
+        assert_eq!(refreshed.devices[0].address.as_deref(), Some("10.10.1.1"));
 
         // Failing scenarios surface through the normal error mapping.
         for (scenario, needle) in [
@@ -1581,10 +1624,9 @@ mod tests {
             .fetch_devices(&NetBoxFilters::default())
             .await
             .unwrap();
-        assert_eq!(fetch.devices.len(), 2);
-        assert_eq!(fetch.no_primary_ip, 0);
-        // Both members resolve the same chassis; 401 read the nested brief
-        // object and 402 needed the detail lookup.
+        assert_eq!(fetch.devices.len(), 4);
+        assert_eq!(fetch.no_primary_ip, 2, "two members have no primary IP");
+        // All four resolve the same chassis; 402 read the detail lookup.
         for device in &fetch.devices {
             assert_eq!(
                 device.chassis_name.as_deref(),
@@ -1595,13 +1637,25 @@ mod tests {
                 Some(crate::netbox::mock::CHASSIS_MEMBER_COUNT as u32)
             );
         }
-        let addresses: Vec<&str> = fetch.devices.iter().map(|d| d.address.as_str()).collect();
-        assert_eq!(addresses, vec!["127.0.0.1", "127.0.0.2"]);
+        assert!(fetch.devices[0].chassis_master);
+        assert!(!fetch.devices[1].chassis_master);
+        assert_eq!(
+            fetch.devices[1].vc_position,
+            Some(2),
+            "vc_position drives member order"
+        );
+        let addresses: Vec<Option<&str>> =
+            fetch.devices.iter().map(|d| d.address.as_deref()).collect();
+        assert_eq!(
+            addresses,
+            vec![Some("127.0.0.1"), Some("127.0.0.2"), None, None]
+        );
 
         // The detail endpoint carries the official top-level fields too.
         let detail = client.fetch_virtual_chassis(900).await.unwrap();
         assert_eq!(detail.name.as_deref(), Some("stack-core"));
-        assert_eq!(detail.member_count, Some(2));
+        assert_eq!(detail.member_count, Some(4));
+        assert_eq!(detail.master_id, Some(401));
 
         let requests = mock.requests();
         assert!(requests.iter().all(|r| r.method == "GET"), "{:?}", requests);
@@ -1625,9 +1679,9 @@ mod tests {
             .fetch_devices(&NetBoxFilters::default())
             .await
             .expect("a failed chassis lookup must not fail the fetch");
-        assert_eq!(fetch.devices.len(), 2, "no member is dropped");
-        // 401 kept its complete nested reference; 402's lookup failed, so it
-        // keeps its own device name.
+        assert_eq!(fetch.devices.len(), 4, "no member is dropped");
+        // 401 and 403/404 carry the complete nested reference; 402's lookup
+        // failed, so it keeps its own device name.
         assert_eq!(
             fetch.devices[0].chassis_name.as_deref(),
             Some(crate::netbox::mock::CHASSIS_NAME)
@@ -1666,8 +1720,8 @@ mod tests {
             .unwrap();
         assert_eq!(result.devices.len(), 2);
         assert_eq!(result.no_primary_ip, 0);
-        assert_eq!(result.devices[0].address, "10.0.0.1");
-        assert_eq!(result.devices[1].address, "10.0.0.2");
+        assert_eq!(result.devices[0].address.as_deref(), Some("10.0.0.1"));
+        assert_eq!(result.devices[1].address.as_deref(), Some("10.0.0.2"));
         server.abort();
     }
 
@@ -1692,8 +1746,14 @@ mod tests {
             .fetch_devices(&NetBoxFilters::default())
             .await
             .unwrap();
-        assert_eq!(result.devices.len(), 1);
+        assert_eq!(
+            result.devices.len(),
+            3,
+            "no device is dropped at parse time"
+        );
         assert_eq!(result.no_primary_ip, 2);
+        assert_eq!(result.devices[1].address, None);
+        assert_eq!(result.devices[2].address, None);
         server.abort();
     }
 

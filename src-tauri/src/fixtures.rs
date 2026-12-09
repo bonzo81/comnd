@@ -263,14 +263,17 @@ pub(crate) fn sample_entry(id: u64, enabled: bool) -> NetBoxDeviceEntry {
     NetBoxDeviceEntry {
         netbox_id: id,
         name: format!("dev-{}", id),
-        address: format!("10.0.0.{}", id),
+        address: Some(format!("10.0.0.{}", id)),
         platform: "cisco-iosxe".into(),
         site: Some("dc1".into()),
         location: Some("rack-1".into()),
         tags: vec!["prod".into()],
         status: "active".into(),
+        chassis_id: None,
         chassis_name: None,
         chassis_member_count: None,
+        chassis_master: false,
+        vc_position: None,
         enabled,
         overlay: DeviceOverlay::default(),
     }

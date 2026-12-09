@@ -145,10 +145,17 @@ export class SettingsScreen {
   /** The NetBox settings the host tree was last shown with. A committed save
    *  refreshes it only when one of these actually moved, so an overlapping
    *  off-then-on pair cannot leave the tree on the intermediate value. */
-  private netboxTreeSettings: { showEmptyFolders: boolean; chassisNames: boolean } | null = null;
+  private netboxTreeSettings: {
+    showEmptyFolders: boolean;
+    chassisNames: boolean;
+    masterIpOnly: boolean;
+    showIpLess: boolean;
+  } | null = null;
   private netboxHasToken = false;
   private netboxDefaultPwSaved = false;
   private netboxLastSynced: string | null = null;
+  /** Whether the last sync cached devices with no primary IP. */
+  private netboxIncludesIpLess = false;
   private netboxDevices: NetBoxDeviceEntry[] = [];
   private netboxDeviceSearch = "";
   private netboxTestLine: { text: string; ok: boolean } | null = null;
@@ -700,9 +707,11 @@ export class SettingsScreen {
       this.netboxHasToken = status.has_token;
       this.netboxDefaultPwSaved = status.has_default_pw;
       this.netboxLastSynced = status.last_synced;
+      this.netboxIncludesIpLess = status.includes_without_primary_ip;
     } catch {
       this.netboxDefaultPwSaved = false;
       this.netboxLastSynced = null;
+      this.netboxIncludesIpLess = false;
     }
     try {
       this.netboxDevices = await netboxGetDevices();
@@ -890,8 +899,15 @@ export class SettingsScreen {
 
           ${this.group("Devices")}
           ${this.switchRow("netbox-chassis-name", "Name hosts by virtual chassis",
-            "Uses the virtual chassis name for every member's host, so a stack shows one switch name. Each member stays a separate host and connects by its own primary IP. Off restores the device names.",
+            "Groups a stack or virtual chassis under its chassis name. A chassis with one usable address becomes one host; a chassis with several becomes a folder whose members keep their device names. Off lists every device as its own host.",
             cfg?.use_virtual_chassis_name ?? true)}
+          ${this.switchRow("netbox-master-ip", "Use only the master's IP",
+            "When more than one member has a primary IP, show the chassis as a single host at the NetBox master member's address. Off lists the members instead.",
+            !!cfg?.use_master_primary_ip)}
+          ${this.switchRow("netbox-show-no-ip", "Show devices with no primary IP",
+            "Lists NetBox devices that have no primary IP, including chassis members. They are cached by a sync, so turning this on needs a refresh. They cannot be connected until NetBox has an address for them.",
+            !!cfg?.show_devices_without_primary_ip)}
+          <span class="settings-row-desc settings-block-intro" id="netbox-no-ip-hint" ${this.netboxNoIpHintText() ? "" : "hidden"}>${escHtml(this.netboxNoIpHintText())}</span>
           ${this.switchRow("netbox-show-empty-folders", "Show empty folders",
             "Show all cached regions, sites, and locations, including folders with no enabled hosts.",
             !!cfg?.show_empty_folders)}
@@ -911,6 +927,13 @@ export class SettingsScreen {
     return this.netboxConfig?.default_credential?.type === "password" && this.netboxDefaultPwSaved;
   }
 
+  /** Why the show-without-IP toggle cannot take effect yet, or "". */
+  private netboxNoIpHintText(): string {
+    if (!this.netboxConfig?.show_devices_without_primary_ip) return "";
+    if (this.netboxIncludesIpLess) return "";
+    return "Cached devices were synced before this setting was on. Click Refresh now to include devices with no primary IP.";
+  }
+
   private netboxStatusLine(): string {
     const devices = this.netboxDevices;
     if (!this.netboxConfig?.enabled) return "Off. Turn on NetBox above, then click Refresh now to sync devices.";
@@ -926,7 +949,7 @@ export class SettingsScreen {
       if (!q) return true;
       return (
         d.name.toLowerCase().includes(q) ||
-        d.address.toLowerCase().includes(q) ||
+        (d.address ?? "").toLowerCase().includes(q) ||
         (d.site ?? "").toLowerCase().includes(q) ||
         (d.location ?? "").toLowerCase().includes(q) ||
         d.platform.toLowerCase().includes(q) ||
@@ -939,7 +962,8 @@ export class SettingsScreen {
     return devices
       .map((d) => {
         const meta = [
-          d.address,
+          d.address ?? "No primary IP",
+          d.chassis_name ? `${d.chassis_name}${d.chassis_master ? " (master)" : ""}` : null,
           [d.site, d.location].filter(Boolean).join(" / "),
           d.status,
         ]
@@ -1686,6 +1710,8 @@ export class SettingsScreen {
     const autosaveFields = [
       "#netbox-show-empty-folders",
       "#netbox-chassis-name",
+      "#netbox-master-ip",
+      "#netbox-show-no-ip",
       "#netbox-invalid-certs",
       "#netbox-filter-status", "#netbox-filter-sites", "#netbox-filter-roles", "#netbox-filter-tags",
       "#netbox-platform-policy", "#netbox-platform-fallback", "#netbox-platform-overrides",
@@ -1934,6 +1960,8 @@ export class SettingsScreen {
       default_credential: credential,
       allow_invalid_certs: !!q("netbox-invalid-certs")?.checked,
       use_virtual_chassis_name: !!q("netbox-chassis-name")?.checked,
+      use_master_primary_ip: !!q("netbox-master-ip")?.checked,
+      show_devices_without_primary_ip: !!q("netbox-show-no-ip")?.checked,
     };
     const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "") || null;
     return { config, password };
@@ -1949,22 +1977,52 @@ export class SettingsScreen {
   }
 
   /** Refresh the host tree when the committed settings differ from the ones
-   *  the tree was last shown with, then record the new pair. */
-  private refreshNetboxTree(before: { showEmptyFolders: boolean; chassisNames: boolean }): void {
-    const folders = this.netboxConfig?.show_empty_folders ?? false;
-    const chassisNames = this.netboxConfig?.use_virtual_chassis_name ?? true;
-    if (folders === before.showEmptyFolders && chassisNames === before.chassisNames) return;
-    this.netboxTreeSettings = { showEmptyFolders: folders, chassisNames };
+   *  the tree was last shown with, then record the new set. */
+  private refreshNetboxTree(before: {
+    showEmptyFolders: boolean;
+    chassisNames: boolean;
+    masterIpOnly: boolean;
+    showIpLess: boolean;
+  }): void {
+    const after = {
+      showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
+      chassisNames: this.netboxConfig?.use_virtual_chassis_name ?? true,
+      masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
+      showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
+    };
+    if (
+      after.showEmptyFolders === before.showEmptyFolders &&
+      after.chassisNames === before.chassisNames &&
+      after.masterIpOnly === before.masterIpOnly &&
+      after.showIpLess === before.showIpLess
+    ) {
+      return;
+    }
+    this.netboxTreeSettings = after;
     this.onTreeChanged();
   }
 
   /** Put the tree-affecting switches back to the persisted values after a
    *  failed save, so the form never shows a setting that was not stored. */
   private restoreNetboxTreeSwitches(): void {
-    const chassis = this.container?.querySelector<HTMLInputElement>("#netbox-chassis-name");
-    if (chassis) chassis.checked = this.netboxConfig?.use_virtual_chassis_name ?? true;
-    const folders = this.container?.querySelector<HTMLInputElement>("#netbox-show-empty-folders");
-    if (folders) folders.checked = this.netboxConfig?.show_empty_folders ?? false;
+    const set = (id: string, checked: boolean) => {
+      const el = this.container?.querySelector<HTMLInputElement>(`#${id}`);
+      if (el) el.checked = checked;
+    };
+    set("netbox-chassis-name", this.netboxConfig?.use_virtual_chassis_name ?? true);
+    set("netbox-master-ip", this.netboxConfig?.use_master_primary_ip ?? false);
+    set("netbox-show-no-ip", this.netboxConfig?.show_devices_without_primary_ip ?? false);
+    set("netbox-show-empty-folders", this.netboxConfig?.show_empty_folders ?? false);
+    this.updateNetboxNoIpHint();
+  }
+
+  /** Show or hide the "refresh required" note under the show-without-IP row. */
+  private updateNetboxNoIpHint(): void {
+    const hint = this.container?.querySelector<HTMLElement>("#netbox-no-ip-hint");
+    if (!hint) return;
+    const text = this.netboxNoIpHintText();
+    hint.textContent = text;
+    hint.hidden = text === "";
   }
 
   /** Silent config write for the auto-save fields (enable, filters, platform,
@@ -1973,17 +2031,37 @@ export class SettingsScreen {
   private async autosaveNetboxConfig(): Promise<void> {
     if (!this.container?.querySelector("#netbox-enabled")) return;
     const { config, password } = this.collectNetboxConfig();
+    const showIpLessWasOff = !(this.netboxConfig?.show_devices_without_primary_ip ?? false);
     // What the tree currently shows. Used when this is the first save of the
     // session, before any tree state has been recorded.
     const treeBefore = this.netboxTreeSettings ?? {
       showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
       chassisNames: this.netboxConfig?.use_virtual_chassis_name ?? true,
+      masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
+      showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
     };
     log.debug(LogTag.Netbox, "autosave fired", { enabled: config.enabled, base_url: config.base_url });
     try {
       this.netboxConfig = await netboxSaveConfig(config, password);
       log.debug(LogTag.Netbox, "autosave saved ok", { enabled: this.netboxConfig.enabled });
       if (config.default_credential?.type !== "password") this.netboxDefaultPwSaved = false;
+      if (!config.show_devices_without_primary_ip) {
+        // The backend pruned the entries this setting had cached.
+        this.netboxDevices = this.netboxDevices.filter((d) => d.address !== null);
+        this.netboxIncludesIpLess = false;
+      } else if (showIpLessWasOff && !this.netboxIncludesIpLess) {
+        // The sync that filled the cache predates the setting, so there is
+        // nothing to show until the next refresh.
+        showToast(
+          "Refresh now to include devices with no primary IP",
+          "info",
+          8000,
+        );
+      }
+      this.updateNetboxNoIpHint();
+      const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
+      if (list) list.innerHTML = this.renderNetBoxDeviceList();
+      this.bindNetboxDeviceToggles();
       this.refreshNetboxTree(treeBefore);
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
@@ -2023,6 +2101,8 @@ export class SettingsScreen {
         default_credential: null,
         allow_invalid_certs: false,
         use_virtual_chassis_name: true,
+        use_master_primary_ip: false,
+        show_devices_without_primary_ip: false,
       };
       const config: NetBoxConfig = { ...saved, base_url: fieldUrl.trim() };
       const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "").trim() || null;

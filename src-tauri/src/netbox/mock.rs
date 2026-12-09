@@ -314,11 +314,13 @@ fn device_tab_devices() -> Vec<serde_json::Value> {
     vec![device_tab_device()]
 }
 
-/// `chassis` scenario: two members of one virtual chassis, both on a mapped
-/// platform with a distinct primary IP. Ids and addresses are synthetic.
+/// `chassis` scenario: four members of one virtual chassis. The first is the
+/// master and the second has its own primary IP; the other two have none, so
+/// the show-without-IP setting has something to reveal. Ids and addresses are
+/// synthetic.
 pub(crate) const CHASSIS_ID: u64 = 900;
 pub(crate) const CHASSIS_NAME: &str = "stack-core";
-pub(crate) const CHASSIS_MEMBER_COUNT: u64 = 2;
+pub(crate) const CHASSIS_MEMBER_COUNT: u64 = 4;
 
 /// The brief nested `virtual_chassis` object NetBox 3.7 and 4.x put on a
 /// device (`{'id', 'url', 'display', 'name', 'master', 'description',
@@ -366,31 +368,44 @@ fn is_chassis_scenario(scenario: &str) -> bool {
     scenario == "chassis" || scenario == "chassis-lookup-error"
 }
 
-/// Two members of `CHASSIS_NAME`. 401 carries the complete nested reference;
-/// 402 carries only the chassis id, so the sync's detail lookup fills its
-/// name and member count.
+/// Four members of `CHASSIS_NAME`. 401 is the master and carries the complete
+/// nested reference; 402 also has a primary IP but only the chassis id, so the
+/// sync's detail lookup fills its name and count. 403 and 404 have no primary
+/// IP, matching a stack where only the management members are addressed.
 fn chassis_devices() -> Vec<serde_json::Value> {
-    let mut member1 = device(
-        401,
-        "stack-core-1",
-        Some("127.0.0.1/32"),
-        Some("cisco-ios"),
-        Some("dc1"),
-        Some("rack-1"),
-        &["prod"],
-    );
-    member1["virtual_chassis"] = chassis_reference(401);
-    let mut member2 = device(
-        402,
-        "stack-core-2",
-        Some("127.0.0.2/32"),
-        Some("cisco-ios"),
-        Some("dc1"),
-        Some("rack-1"),
-        &["prod"],
-    );
-    member2["virtual_chassis"] = serde_json::json!({ "id": CHASSIS_ID });
-    vec![member1, member2]
+    let build =
+        |id: u64, name: &str, address: Option<&str>, position: u64, chassis: serde_json::Value| {
+            let mut d = device(
+                id,
+                name,
+                address,
+                Some("cisco-ios"),
+                Some("dc1"),
+                Some("rack-1"),
+                &["prod"],
+            );
+            d["virtual_chassis"] = chassis;
+            d["vc_position"] = serde_json::json!(position);
+            d
+        };
+    vec![
+        build(
+            401,
+            "stack-core-1",
+            Some("127.0.0.1/32"),
+            1,
+            chassis_reference(401),
+        ),
+        build(
+            402,
+            "stack-core-2",
+            Some("127.0.0.2/32"),
+            2,
+            serde_json::json!({ "id": CHASSIS_ID }),
+        ),
+        build(403, "stack-core-3", None, 3, chassis_reference(401)),
+        build(404, "stack-core-4", None, 4, chassis_reference(401)),
+    ]
 }
 
 /// One address with the brief nested interface and device a `fields=` request

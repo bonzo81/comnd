@@ -7,6 +7,7 @@ import { GlobalSearch } from "./components/global-search";
 import { SettingsScreen } from "./components/settings-screen";
 import { ReplayScreen } from "./components/replay-screen";
 import { Host, getLogLevel, getLogStatus } from "./lib/tauri-api";
+import { isNetboxHostId } from "./lib/host-filters";
 import { showToast } from "./lib/toast";
 import { log, LogLevel, LogTag, setLogLevel } from "./lib/logger";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -1127,6 +1128,17 @@ class App {
    * one, or prompt (issue #67).
    */
   private async onConnect(host: Host) {
+    // A NetBox device with no primary IP is listed for visibility only; a
+    // sync policy that caches it must not turn it into a broken SSH attempt.
+    if (isNetboxHostId(host.id) && host.hostname.trim() === "") {
+      log.info(LogTag.Netbox, `Connect blocked: ${host.id} has no primary IP`);
+      showToast(
+        "This device has no primary IP in NetBox — set one to connect",
+        "info",
+        6000,
+      );
+      return;
+    }
     // Only live sessions count as "already connected": a failed attempt keeps
     // its tab open for Retry but holds no SSH session, so it must neither
     // trigger the prompt nor be focused instead of connecting.

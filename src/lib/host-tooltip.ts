@@ -41,7 +41,7 @@ const GAP = 8;
  */
 export function hostTooltipRows(host: Host): HostTooltipRow[] {
   const rows: HostTooltipRow[] = [
-    { label: "Hostname/IP", value: host.hostname },
+    { label: "Hostname/IP", value: host.hostname.trim() === "" ? "—" : host.hostname },
     { label: "Port", value: String(host.port) },
     { label: "Platform", value: getPlatformMeta(host.platform).label },
   ];

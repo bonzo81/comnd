@@ -717,6 +717,10 @@ export interface NetBoxConfig {
   allow_invalid_certs: boolean;
   /** Name a virtual-chassis member's host by the chassis name (on by default). */
   use_virtual_chassis_name: boolean;
+  /** Collapse a multi-IP chassis to its master member's primary IP. */
+  use_master_primary_ip: boolean;
+  /** Cache devices with no primary IP. Turning it on needs a refresh. */
+  show_devices_without_primary_ip: boolean;
 }
 
 export interface NetBoxConfigState {
@@ -750,16 +754,23 @@ export interface DeviceOverlay {
 export interface NetBoxDeviceEntry {
   netbox_id: number;
   name: string;
-  address: string;
+  /** Primary IP without its CIDR mask; null when the device has none. */
+  address: string | null;
   platform: string;
   site: string | null;
   location: string | null;
   tags: string[];
   status: string;
+  /** Virtual chassis id, when the device belongs to one. */
+  chassis_id: number | null;
   /** Virtual chassis name, when the device belongs to one. */
   chassis_name: string | null;
   /** Devices in the virtual chassis, for the host tooltip. */
   chassis_member_count: number | null;
+  /** True when NetBox names this device the chassis master. */
+  chassis_master: boolean;
+  /** Position inside the chassis (NetBox vc_position). */
+  vc_position: number | null;
   enabled: boolean;
   overlay: DeviceOverlay;
 }
@@ -770,6 +781,8 @@ export interface NetBoxStatus {
   has_default_pw: boolean;
   last_synced: string | null;
   device_count: number;
+  /** Whether the last sync cached devices with no primary IP. */
+  includes_without_primary_ip: boolean;
 }
 
 export async function netboxGetConfig(): Promise<NetBoxConfigState> {

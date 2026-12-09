@@ -63,6 +63,11 @@ describe("hostTooltipRows", () => {
       ),
     ).toBe(false);
   });
+
+  it("shows an em dash for a NetBox device with no primary IP", () => {
+    const rows = hostTooltipRows(makeHost({ hostname: "", source: "netbox" }));
+    expect(rows[0]).toEqual({ label: "Hostname/IP", value: "—" });
+  });
 });
 
 describe("renderHostTooltipHtml", () => {

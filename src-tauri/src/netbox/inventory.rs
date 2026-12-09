@@ -50,10 +50,14 @@ pub(crate) fn preflight(config: &NetBoxConfig) -> Result<(), String> {
 }
 
 /// Build cache entries from raw devices under a platform policy.
-/// Returns the entries plus the sync report (unmatched slugs recorded once each).
+/// `include_without_primary_ip` decides whether a device with no primary IP is
+/// cached (and therefore listable) or skipped. Returns the entries plus the
+/// sync report (unmatched slugs recorded once each; `no_primary_ip` counts
+/// every device seen without one either way).
 pub(crate) fn build_entries(
     raw: &[RawNetBoxDevice],
     policy: &PlatformPolicy,
+    include_without_primary_ip: bool,
 ) -> (Vec<NetBoxDeviceEntry>, SyncReport) {
     let mut report = SyncReport {
         fetched: raw.len(),
@@ -61,6 +65,12 @@ pub(crate) fn build_entries(
     };
     let mut entries = Vec::with_capacity(raw.len());
     for d in raw {
+        if d.address.is_none() {
+            report.no_primary_ip += 1;
+            if !include_without_primary_ip {
+                continue;
+            }
+        }
         match policy.resolve(d.platform_slug.as_deref()) {
             Some(platform) => entries.push(NetBoxDeviceEntry {
                 netbox_id: d.netbox_id,
@@ -79,8 +89,11 @@ pub(crate) fn build_entries(
                     .filter(|s| !s.is_empty()),
                 tags: d.tags.clone(),
                 status: d.status.clone(),
+                chassis_id: d.chassis_id,
                 chassis_name: d.chassis_name.clone(),
                 chassis_member_count: d.chassis_member_count,
+                chassis_master: d.chassis_master,
+                vc_position: d.vc_position,
                 enabled: true,
                 overlay: DeviceOverlay::default(),
             }),
@@ -146,7 +159,11 @@ impl NetBoxInventory {
         let client = client(&config, token)?;
         let fetch = client.fetch_devices(&config.filters).await?;
         let geo = client.fetch_geo().await; // degrades internally — never fails the sync
-        let (entries, mut report) = build_entries(&fetch.devices, &policy);
+        let (entries, mut report) = build_entries(
+            &fetch.devices,
+            &policy,
+            config.show_devices_without_primary_ip,
+        );
         report.no_primary_ip = fetch.no_primary_ip;
 
         log::info!(
@@ -163,7 +180,7 @@ impl NetBoxInventory {
         );
 
         let mut netbox = inventory.lock().map_err(|e| e.to_string())?;
-        netbox.apply_sync(report, entries, geo)
+        netbox.apply_sync(report, entries, geo, config.show_devices_without_primary_ip)
     }
 
     /// Full-replace the device array from a sync. `enabled` and `overlay`
@@ -171,11 +188,14 @@ impl NetBoxInventory {
     /// are gone locally (overlay dropped with them). `geo` replaces the
     /// cached geography tables (v2) — empty on fetch failure, which only
     /// degrades tree naming/nesting, never the device list.
+    /// `includes_without_primary_ip` records whether this sync cached
+    /// address-less devices.
     pub fn apply_sync(
         &mut self,
         report: SyncReport,
         devices: Vec<NetBoxDeviceEntry>,
         geo: NetBoxGeo,
+        includes_without_primary_ip: bool,
     ) -> Result<SyncReport, String> {
         let cache = self.store.get_mut();
         let old: HashMap<u64, (bool, DeviceOverlay)> = cache
@@ -195,6 +215,7 @@ impl NetBoxInventory {
             .collect();
         cache.version = CACHE_VERSION;
         cache.geo = geo;
+        cache.includes_without_primary_ip = includes_without_primary_ip;
         cache.last_synced = Some(chrono::Utc::now().to_rfc3339());
         cache.sync_report = Some(report.clone());
         let device_count = cache.devices.len();
@@ -205,6 +226,25 @@ impl NetBoxInventory {
             old.len()
         );
         Ok(report)
+    }
+
+    /// Drop cached devices that have no primary IP. Used when the user turns
+    /// `show_devices_without_primary_ip` off, so the cache matches the
+    /// setting without another sync.
+    pub fn retain_with_primary_ip(&mut self) -> Result<(), String> {
+        let cache = self.store.get_mut();
+        let before = cache.devices.len();
+        cache.devices.retain(|d| d.address.is_some());
+        let removed = before - cache.devices.len();
+        cache.includes_without_primary_ip = false;
+        if removed > 0 {
+            self.store.save()?;
+            log::info!(
+                "NetBox cache pruned {} device(s) without a primary IP",
+                removed
+            );
+        }
+        Ok(())
     }
 
     pub fn set_enabled(&mut self, netbox_id: u64, enabled: bool) -> Result<(), String> {
@@ -279,7 +319,7 @@ mod tests {
             RawNetBoxDevice {
                 netbox_id: 1,
                 name: "known-device".into(),
-                address: "10.0.0.1".into(),
+                address: Some("10.0.0.1".into()),
                 platform_slug: Some("cisco-ios".into()),
                 site_slug: Some("DC1".into()),
                 location_slug: Some("Rack Row 1".into()),
@@ -289,11 +329,13 @@ mod tests {
                 chassis_id: Some(11),
                 chassis_name: Some("core-sw".into()),
                 chassis_member_count: Some(2),
+                chassis_master: true,
+                vc_position: Some(1),
             },
             RawNetBoxDevice {
                 netbox_id: 2,
                 name: "weird\u{0007}name".into(),
-                address: "10.0.0.2".into(),
+                address: Some("10.0.0.2".into()),
                 platform_slug: Some("foo-os".into()),
                 site_slug: None,
                 location_slug: None,
@@ -303,9 +345,11 @@ mod tests {
                 chassis_id: None,
                 chassis_name: None,
                 chassis_member_count: None,
+                chassis_master: false,
+                vc_position: None,
             },
         ];
-        let (entries, report) = build_entries(&raw, &PlatformPolicy::default());
+        let (entries, report) = build_entries(&raw, &PlatformPolicy::default(), false);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].platform, "cisco-iosxe");
         assert_eq!(entries[0].chassis_name.as_deref(), Some("core-sw"));
@@ -324,7 +368,7 @@ mod tests {
             fallback: Some("linux-bash".into()),
             ..Default::default()
         };
-        let (entries, report) = build_entries(&raw, &policy);
+        let (entries, report) = build_entries(&raw, &policy, false);
         assert_eq!(entries.len(), 2);
         assert_eq!(report.skipped_platform, 0);
         assert_eq!(report.unmatched_platforms.len(), 0);
@@ -341,6 +385,83 @@ mod tests {
             base_url: base_url.to_string(),
             ..Default::default()
         }
+    }
+
+    /// Address-less devices are cached only when the setting asks for them,
+    /// and the cache records which policy produced it.
+    #[tokio::test]
+    async fn test_sync_caches_ip_less_devices_only_when_the_setting_is_on() {
+        let mock = crate::netbox::mock::MockNetBox::start().await;
+        let inventory = Mutex::new(NetBoxInventory::in_memory());
+
+        // Default (off): the mock's one IP-less device is fetched and counted
+        // but not cached.
+        NetBoxInventory::sync(
+            &inventory,
+            sync_config(&mock.base_url),
+            Some("nbt_v2.ro".into()),
+            PlatformPolicy::default(),
+        )
+        .await
+        .unwrap();
+        {
+            let inv = inventory.lock().unwrap();
+            assert_eq!(inv.get().devices.len(), 5);
+            assert!(!inv.get().includes_without_primary_ip);
+        }
+
+        // On: a second sync caches it and records the policy.
+        let with_ip_less = NetBoxConfig {
+            show_devices_without_primary_ip: true,
+            ..sync_config(&mock.base_url)
+        };
+        NetBoxInventory::sync(
+            &inventory,
+            with_ip_less,
+            Some("nbt_v2.ro".into()),
+            PlatformPolicy::default(),
+        )
+        .await
+        .unwrap();
+        mock.stop();
+        let inv = inventory.lock().unwrap();
+        assert_eq!(inv.get().devices.len(), 6);
+        assert!(inv.get().includes_without_primary_ip);
+        assert_eq!(
+            inv.get()
+                .devices
+                .iter()
+                .filter(|d| d.address.is_none())
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn test_retain_with_primary_ip_prunes_and_clears_the_flag() {
+        let dir = TempDir::new("netbox-prune");
+        let mut store = NetBoxInventory::new(&dir).unwrap();
+        let mut ip_less = sample_entry(2, true);
+        ip_less.address = None;
+        store
+            .apply_sync(
+                SyncReport::default(),
+                vec![sample_entry(1, true), ip_less],
+                NetBoxGeo::default(),
+                true,
+            )
+            .unwrap();
+        assert!(store.get().includes_without_primary_ip);
+
+        store.retain_with_primary_ip().unwrap();
+
+        assert_eq!(store.get().devices.len(), 1);
+        assert_eq!(store.get().devices[0].netbox_id, 1);
+        assert!(!store.get().includes_without_primary_ip);
+        // Persisted, so a reopen agrees.
+        let fresh = NetBoxInventory::new(&dir).unwrap();
+        assert_eq!(fresh.get().devices.len(), 1);
+        assert!(!fresh.get().includes_without_primary_ip);
     }
 
     /// The three preconditions live in `sync` alone, in this order, with
@@ -426,25 +547,24 @@ mod tests {
         .unwrap();
         mock.stop();
 
-        assert_eq!(report.fetched, 5);
+        assert_eq!(report.fetched, 6);
         assert_eq!(report.no_primary_ip, 1);
         assert_eq!(
             report.skipped_platform, 0,
             "every mock device is on a mapped platform: {:?}",
             report
         );
-        // `fetched` counts the raw devices the API returned (those with no
-        // primary IP are already excluded and counted separately).
-        assert_eq!(
-            report.fetched,
-            report.skipped_platform + inventory.lock().unwrap().get().devices.len()
-        );
 
         let inv = inventory.lock().unwrap();
         let cache = inv.get();
         assert_eq!(cache.version, 2);
         assert!(cache.last_synced.is_some());
-        assert_eq!(cache.sync_report.as_ref().unwrap().fetched, 5);
+        assert_eq!(cache.sync_report.as_ref().unwrap().fetched, 6);
+        // The IP-less device is fetched but not cached while the
+        // show-without-IP setting is off (the default).
+        assert_eq!(cache.devices.len(), 5);
+        assert!(!cache.includes_without_primary_ip);
+        assert!(cache.devices.iter().all(|d| d.address.is_some()));
         assert!(cache.devices.iter().all(|d| d.enabled));
         assert!(!cache.geo.regions.is_empty(), "geo regions cached");
         assert!(!cache.geo.sites.is_empty(), "geo sites cached");
@@ -563,6 +683,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(1, true), sample_entry(2, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
 
@@ -588,6 +709,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(2, true), sample_entry(3, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
 
@@ -614,6 +736,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(7, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
 
@@ -621,8 +744,12 @@ mod tests {
         assert!(store.find_by_host_id("netbox:999").is_none());
         assert!(store.find_by_host_id("some-uuid").is_none());
         assert_eq!(
-            store.find_by_host_id("netbox:7").unwrap().address,
-            "10.0.0.7"
+            store
+                .find_by_host_id("netbox:7")
+                .unwrap()
+                .address
+                .as_deref(),
+            Some("10.0.0.7")
         );
 
         store.touch(7).unwrap();
@@ -660,6 +787,7 @@ mod tests {
                 },
                 vec![sample_entry(1, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
         assert!(inventory.get().last_synced.is_some());

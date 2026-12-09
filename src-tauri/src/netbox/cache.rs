@@ -29,6 +29,11 @@ pub struct NetBoxCache {
     /// degrades to slug-named site → flat locations.
     #[serde(default)]
     pub geo: NetBoxGeo,
+    /// Whether the sync that wrote this cache included devices with no
+    /// primary IP. The settings UI compares it with the saved setting to say
+    /// when a refresh is needed, instead of guessing.
+    #[serde(default)]
+    pub includes_without_primary_ip: bool,
 }
 
 pub struct NetBoxCacheStore {

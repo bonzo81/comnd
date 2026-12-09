@@ -28,6 +28,8 @@ async function renderNetbox(showEmptyFolders = false) {
     default_credential: null,
     allow_invalid_certs: false,
     use_virtual_chassis_name: true,
+    use_master_primary_ip: false,
+    show_devices_without_primary_ip: false,
   };
   h.ipc.mock("get_app_config", h.fixtures.appConfig());
   h.ipc.mock("get_session_log_dir", "");
@@ -117,6 +119,20 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     });
   });
 
+  it("defaults 'use only the master's IP' off and persists it", async () => {
+    const { h, container, screen } = await renderNetbox();
+    const toggle = container.querySelector<HTMLInputElement>("#netbox-master-ip")!;
+    expect(toggle.checked).toBe(false);
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click();
+
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
+    const calls = h.ipc.calls("netbox_save_config");
+    expect((calls[0].args.config as NetBoxConfig).use_master_primary_ip).toBe(true);
+  });
+
   /** A mounted NetBox pane whose saves are held open, so a second change can
    *  land while the first save is in flight. */
   async function renderHeldSaves() {
@@ -134,6 +150,8 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
       default_credential: null,
       allow_invalid_certs: false,
       use_virtual_chassis_name: true,
+      use_master_primary_ip: false,
+      show_devices_without_primary_ip: false,
     };
     h.ipc.mock("get_app_config", h.fixtures.appConfig());
     h.ipc.mock("get_session_log_dir", "");
@@ -216,6 +234,139 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
   });
 });
 
+describe("SettingsScreen — NetBox devices with no primary IP", () => {
+  /** Mount the NetBox pane with a chosen device list and cache policy. */
+  async function renderWithDevices(
+    stored: NetBoxConfig,
+    devices: Array<Record<string, unknown>>,
+    includesWithoutIp: boolean,
+  ) {
+    const h = createHarness();
+    let config = structuredClone(stored);
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    h.ipc.mockImpl("netbox_get_config", () => ({ config: structuredClone(config), has_token: false }));
+    h.ipc.mock("netbox_get_status", {
+      has_token: false,
+      has_default_pw: false,
+      last_synced: null,
+      includes_without_primary_ip: includesWithoutIp,
+    });
+    h.ipc.mock("netbox_get_devices", devices);
+    h.ipc.mock("list_providers", []);
+    h.ipc.mockImpl("netbox_save_config", (args) => {
+      config = structuredClone(args.config as NetBoxConfig);
+      return structuredClone(config);
+    });
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    screen.setItem("netbox");
+    await vi.waitFor(() => expect(container.querySelector("#netbox-show-no-ip")).not.toBeNull());
+    return { h, container, screen };
+  }
+
+  const baseConfig = (over: Partial<NetBoxConfig> = {}): NetBoxConfig => ({
+    enabled: true,
+    show_empty_folders: false,
+    base_url: "https://netbox.example.com",
+    filters: { status: null, sites: [], roles: [], tags: [] },
+    platform_policy: "skip",
+    platform_fallback: null,
+    platform_overrides: {},
+    default_username: null,
+    default_port: 22,
+    default_credential: null,
+    allow_invalid_certs: false,
+    use_virtual_chassis_name: true,
+    use_master_primary_ip: false,
+    show_devices_without_primary_ip: false,
+    ...over,
+  });
+
+  const device = (id: number, name: string, address: string | null) => ({
+    netbox_id: id,
+    name,
+    address,
+    platform: "cisco-iosxe",
+    site: "dc1",
+    location: "rack-1",
+    tags: [],
+    status: "active",
+    chassis_id: null,
+    chassis_name: null,
+    chassis_member_count: null,
+    chassis_master: false,
+    vc_position: null,
+    enabled: true,
+    overlay: {
+      username: null,
+      port: null,
+      credential: null,
+      last_connected: null,
+      notes: null,
+      legacy_ssh: { kex: false, group1: false, mac: false, cipher: false },
+    },
+  });
+
+  it("defaults off and asks for a refresh when enabled", async () => {
+    const { container, screen } = await renderWithDevices(
+      baseConfig(),
+      [device(1, "core-sw-1", "10.0.0.1")],
+      false,
+    );
+    const toggle = container.querySelector<HTMLInputElement>("#netbox-show-no-ip")!;
+    const hint = container.querySelector<HTMLElement>("#netbox-no-ip-hint")!;
+    expect(toggle.checked).toBe(false);
+    expect(hint.hidden).toBe(true);
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click();
+
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
+    expect(toggle.checked).toBe(true);
+    await vi.waitFor(() => expect(hint.hidden).toBe(false));
+    expect(hint.textContent).toContain("Click Refresh now");
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Refresh now to include devices with no primary IP"),
+    );
+  });
+
+  it("shows no refresh hint when the cache already includes them", async () => {
+    const { container } = await renderWithDevices(
+      baseConfig({ show_devices_without_primary_ip: true }),
+      [device(1, "core-sw-1", "10.0.0.1"), device(2, "core-sw-2", null)],
+      true,
+    );
+    const hint = container.querySelector<HTMLElement>("#netbox-no-ip-hint")!;
+    expect(hint.hidden).toBe(true);
+    expect(container.textContent).toContain("No primary IP");
+  });
+
+  it("removes the address-less devices from the list when turned off", async () => {
+    const { h, container, screen } = await renderWithDevices(
+      baseConfig({ show_devices_without_primary_ip: true }),
+      [device(1, "core-sw-1", "10.0.0.1"), device(2, "core-sw-2", null)],
+      true,
+    );
+    expect(container.querySelectorAll(".netbox-device-row")).toHaveLength(2);
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    container.querySelector<HTMLInputElement>("#netbox-show-no-ip")!.click();
+
+    await vi.waitFor(() => {
+      expect(container.querySelectorAll(".netbox-device-row")).toHaveLength(1);
+    });
+    const saveCalls = h.ipc.calls("netbox_save_config");
+    expect(saveCalls[saveCalls.length - 1].args.config).toMatchObject({
+      show_devices_without_primary_ip: false,
+    });
+    expect(onTreeChanged).toHaveBeenCalledOnce();
+  });
+});
+
 describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
   async function setup(initial: Partial<NetBoxConfig> = {}, failInitialRead = false) {
     const h = createHarness();
@@ -232,6 +383,8 @@ describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
       default_credential: null,
       allow_invalid_certs: false,
       use_virtual_chassis_name: true,
+      use_master_primary_ip: false,
+      show_devices_without_primary_ip: false,
       ...initial,
     };
     let hasToken = false;
