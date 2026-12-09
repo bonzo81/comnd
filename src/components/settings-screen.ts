@@ -140,6 +140,12 @@ export class SettingsScreen {
   // ── NetBox state ──
   private netboxConfig: NetBoxConfig | null = null;
   private netboxToggleRequest = 0;
+  /** Serializes autosaves so each one compares against the previous commit. */
+  private netboxAutosaveQueue: Promise<void> = Promise.resolve();
+  /** The NetBox settings the host tree was last shown with. A committed save
+   *  refreshes it only when one of these actually moved, so an overlapping
+   *  off-then-on pair cannot leave the tree on the intermediate value. */
+  private netboxTreeSettings: { showEmptyFolders: boolean; chassisNames: boolean } | null = null;
   private netboxHasToken = false;
   private netboxDefaultPwSaved = false;
   private netboxLastSynced: string | null = null;
@@ -1692,7 +1698,7 @@ export class SettingsScreen {
       const el = this.container?.querySelector<HTMLElement>(sel);
       if (!el) return;
       const ev = el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? "change" : "change";
-      el.addEventListener(ev, () => void this.autosaveNetboxConfig());
+      el.addEventListener(ev, () => this.queueNetboxAutosave());
     });
 
     // Multi-select filter wiring (sites / roles / tags)
@@ -1817,7 +1823,7 @@ export class SettingsScreen {
     this.container?.querySelectorAll<HTMLInputElement>('input[name="netbox_auth_type"]').forEach((radio) => {
       radio.addEventListener("change", () => {
         this.updateNetboxAuthVisibility();
-        void this.autosaveNetboxConfig();
+        this.queueNetboxAutosave();
       });
     });
 
@@ -1933,23 +1939,63 @@ export class SettingsScreen {
     return { config, password };
   }
 
+  /** Queue one autosave behind the previous one. Without this, two overlapping
+   *  saves both compare against the same committed config and the second can
+   *  skip the tree refresh that its own commit needed. */
+  private queueNetboxAutosave(): void {
+    this.netboxAutosaveQueue = this.netboxAutosaveQueue
+      .then(() => this.autosaveNetboxConfig())
+      .catch(() => {});
+  }
+
+  /** Refresh the host tree when the committed settings differ from the ones
+   *  the tree was last shown with, then record the new pair. */
+  private refreshNetboxTree(before: { showEmptyFolders: boolean; chassisNames: boolean }): void {
+    const folders = this.netboxConfig?.show_empty_folders ?? false;
+    const chassisNames = this.netboxConfig?.use_virtual_chassis_name ?? true;
+    if (folders === before.showEmptyFolders && chassisNames === before.chassisNames) return;
+    this.netboxTreeSettings = { showEmptyFolders: folders, chassisNames };
+    this.onTreeChanged();
+  }
+
+  /** Put the tree-affecting switches back to the persisted values after a
+   *  failed save, so the form never shows a setting that was not stored. */
+  private restoreNetboxTreeSwitches(): void {
+    const chassis = this.container?.querySelector<HTMLInputElement>("#netbox-chassis-name");
+    if (chassis) chassis.checked = this.netboxConfig?.use_virtual_chassis_name ?? true;
+    const folders = this.container?.querySelector<HTMLInputElement>("#netbox-show-empty-folders");
+    if (folders) folders.checked = this.netboxConfig?.show_empty_folders ?? false;
+  }
+
   /** Silent config write for the auto-save fields (enable, filters, platform,
    *  default auth, certs). The URL is taken from the saved config, not the
    *  field — it only changes via Save Connection. No toast, no re-render. */
   private async autosaveNetboxConfig(): Promise<void> {
     if (!this.container?.querySelector("#netbox-enabled")) return;
     const { config, password } = this.collectNetboxConfig();
-    const treeChanged =
-      config.show_empty_folders !== this.netboxConfig?.show_empty_folders ||
-      config.use_virtual_chassis_name !== this.netboxConfig?.use_virtual_chassis_name;
+    // What the tree currently shows. Used when this is the first save of the
+    // session, before any tree state has been recorded.
+    const treeBefore = this.netboxTreeSettings ?? {
+      showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
+      chassisNames: this.netboxConfig?.use_virtual_chassis_name ?? true,
+    };
     log.debug(LogTag.Netbox, "autosave fired", { enabled: config.enabled, base_url: config.base_url });
     try {
       this.netboxConfig = await netboxSaveConfig(config, password);
       log.debug(LogTag.Netbox, "autosave saved ok", { enabled: this.netboxConfig.enabled });
       if (config.default_credential?.type !== "password") this.netboxDefaultPwSaved = false;
-      if (treeChanged) this.onTreeChanged();
+      this.refreshNetboxTree(treeBefore);
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
+      // A save can commit and then fail (keyring cleanup); read back the
+      // persisted value instead of assuming rejection means no write.
+      try {
+        this.netboxConfig = (await netboxGetConfig()).config;
+        this.restoreNetboxTreeSwitches();
+        this.refreshNetboxTree(treeBefore);
+      } catch (readErr) {
+        log.error(LogTag.Netbox, "autosave reconciliation failed", readErr);
+      }
       showToast(`Failed to save NetBox settings: ${e}`, "error", 8000);
     }
   }

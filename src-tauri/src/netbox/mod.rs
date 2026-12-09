@@ -644,6 +644,7 @@ pub fn materialize_host(device: &NetBoxDeviceEntry, cfg: &NetBoxConfig) -> crate
         legacy_ssh: device.overlay.legacy_ssh,
         source: Some("netbox".to_string()),
         netbox_chassis_member_count: device.chassis_member_count,
+        netbox_device_name: Some(device.name.clone()),
     }
 }
 

@@ -370,7 +370,10 @@ REST-only and a capped page fails loudly, matching the phase 1 rule.
 - **Connected devices:** every cabled peer. A peer that matches a host already in Comnd gets
   a Connect button opening the existing connect flow; unmatched peers render as plain text.
 - **Matching order:** NetBox id (`netbox:<id>`), then primary IP against `host.hostname`,
-  then name against `host.display_name`. First match wins.
+  then name against the host's device name — a NetBox host's own device
+  name (`netbox_device_name`), because a virtual-chassis display name may equal
+  another member's device name; user hosts match on `display_name`. First match
+  wins. (Amended by the virtual-chassis naming change, issue #326.)
 - **Volume:** render everything, let the panel scroll. A NetBox-capped page is an error with
   an actionable message, never a truncated list (the phase 1 rule for IPs).
 - Writes remain impossible: every request goes through `NetBoxClient::get_json` →

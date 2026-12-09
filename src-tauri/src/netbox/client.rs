@@ -881,11 +881,12 @@ impl NetBoxClient {
         Ok(result)
     }
 
-    /// NetBox's nested `virtual_chassis` object already carries `name` and
-    /// `member_count`, so a normal sync makes no extra request. When a
-    /// deployment (or an older/proxied API shape) returns only the id, fetch
-    /// the chassis detail once per distinct chassis. Every failure is logged
-    /// and ignored: the device keeps its own name and stays in the sync.
+    /// NetBox's nested `virtual_chassis` object normally carries both `name`
+    /// and `member_count`, so a normal sync makes no extra request. When a
+    /// deployment (or an older/proxied API shape) returns a reference missing
+    /// either field, fetch the chassis detail once per distinct chassis and
+    /// fill in only what the list omitted. Every failure is logged and
+    /// ignored: the device keeps its own name and stays in the sync.
     async fn resolve_incomplete_chassis(&self, devices: &mut [RawNetBoxDevice]) {
         let mut ids: Vec<u64> = devices
             .iter()
@@ -1702,6 +1703,46 @@ mod tests {
             .unwrap();
         assert_eq!(result.devices.len(), 1);
         assert_eq!(result.devices[0].chassis_name.as_deref(), Some("core-sw"));
+        assert_eq!(result.devices[0].chassis_member_count, Some(2));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn test_fetch_devices_fills_a_missing_member_count_without_touching_the_name() {
+        let (base, server) = start_mock(|_| {
+            Arc::new(|_, path, _| {
+                if path.starts_with("/api/dcim/devices") {
+                    let mut d = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+                    // Name present, count absent: the detail request fills only
+                    // the missing field.
+                    d["virtual_chassis"] = serde_json::json!({ "id": 77, "name": "core-sw" });
+                    page(None, vec![d])
+                } else if path.starts_with("/api/dcim/virtual-chassis/77") {
+                    (
+                        200,
+                        serde_json::json!({
+                            "id": 77, "name": "from-detail", "member_count": 2
+                        })
+                        .to_string(),
+                        vec![],
+                    )
+                } else {
+                    page(None, vec![])
+                }
+            })
+        })
+        .await;
+
+        let client = NetBoxClient::new(&base, "t", false).unwrap();
+        let result = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            result.devices[0].chassis_name.as_deref(),
+            Some("core-sw"),
+            "the nested name wins; only the missing field is filled"
+        );
         assert_eq!(result.devices[0].chassis_member_count, Some(2));
         server.abort();
     }

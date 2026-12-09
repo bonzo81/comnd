@@ -116,6 +116,104 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
       expect(container.querySelector<HTMLInputElement>("#netbox-chassis-name")?.checked).toBe(false);
     });
   });
+
+  /** A mounted NetBox pane whose saves are held open, so a second change can
+   *  land while the first save is in flight. */
+  async function renderHeldSaves() {
+    const h = createHarness();
+    let stored: NetBoxConfig = {
+      enabled: true,
+      show_empty_folders: false,
+      base_url: "https://netbox.example.com",
+      filters: { status: null, sites: [], roles: [], tags: [] },
+      platform_policy: "skip",
+      platform_fallback: null,
+      platform_overrides: {},
+      default_username: null,
+      default_port: 22,
+      default_credential: null,
+      allow_invalid_certs: false,
+      use_virtual_chassis_name: true,
+    };
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    h.ipc.mockImpl("netbox_get_config", () => ({ config: structuredClone(stored), has_token: false }));
+    h.ipc.mock("netbox_get_status", { has_token: false, has_default_pw: false, last_synced: null });
+    h.ipc.mock("netbox_get_devices", []);
+    h.ipc.mock("list_providers", []);
+    const holds: Array<() => void> = [];
+    let saves = 0;
+    h.ipc.mockImpl("netbox_save_config", async (args) => {
+      saves += 1;
+      await new Promise<void>((resolve) => holds.push(resolve));
+      stored = structuredClone(args.config as NetBoxConfig);
+      return structuredClone(stored);
+    });
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    screen.setItem("netbox");
+    const toggle = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>("#netbox-chassis-name");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    return { h, container, screen, toggle, holds, savedCount: () => saves, stored: () => stored };
+  }
+
+  it("refreshes the tree again when a later overlapping save commits another value", async () => {
+    const { screen, toggle, holds, savedCount, stored } = await renderHeldSaves();
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click(); // off — first save starts and is held
+    await vi.waitFor(() => expect(savedCount()).toBe(1));
+    toggle.click(); // on — queued behind the first save
+    holds[0](); // first commit: off reaches the tree
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledTimes(1));
+
+    await vi.waitFor(() => expect(savedCount()).toBe(2));
+    holds[1](); // second commit: on must reach the tree too
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledTimes(2));
+    expect(stored().use_virtual_chassis_name).toBe(true);
+    expect(toggle.checked).toBe(true);
+  });
+
+  it("reverts the switch and refreshes from the persisted value when a save fails before writing", async () => {
+    const { h, screen, toggle } = await renderHeldSaves();
+    h.ipc.mockImpl("netbox_save_config", () => {
+      throw new Error("validation failed");
+    });
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click();
+
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Failed to save NetBox settings"));
+    await vi.waitFor(() => expect(toggle.checked).toBe(true));
+    expect(onTreeChanged).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the tree when a save fails after committing", async () => {
+    const { h, screen, toggle } = await renderHeldSaves();
+    // Models netbox_save_config_impl: the config write lands, then keyring
+    // cleanup fails — so the read-back returns the new value.
+    let committed: NetBoxConfig | null = null;
+    h.ipc.mockImpl("netbox_save_config", (args) => {
+      committed = structuredClone(args.config as NetBoxConfig);
+      throw new Error("keyring cleanup failed");
+    });
+    h.ipc.mockImpl("netbox_get_config", () => ({ config: structuredClone(committed!), has_token: false }));
+    const onTreeChanged = vi.fn();
+    screen.onTreeChanged = onTreeChanged;
+
+    toggle.click();
+
+    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(toggle.checked).toBe(false));
+    expect(committed!.use_virtual_chassis_name).toBe(false);
+    expect(document.body.textContent).toContain("Failed to save NetBox settings");
+  });
 });
 
 describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
