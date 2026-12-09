@@ -56,14 +56,16 @@ Members are grouped by chassis id and ordered by `vc_position`, then device id:
    master has no address) survives.
 2. `show_devices_without_primary_ip` adds the address-less members.
 3. No rows → the chassis is not in the tree at all.
-4. The **anchor** is the master among the rows, else the first row. It becomes
-   **one host named by the chassis**, at the anchor's address, with the member
-   count as a badge. Its host id stays `netbox:<member id>`, so the per-device
-   overlay, enable flag, last-connected time and the device tab keep working.
-5. Every other row becomes a **child host** (`parent_host_id` = the anchor),
-   keeping its device name and its own address. The nav panel nests children
-   under the chassis row, which expands and collapses on a click and on
-   ArrowRight/ArrowLeft; the expansion state persists per host id.
+4. One row → **one host named by the chassis**, at that member's address. Its
+   host id stays `netbox:<member id>`, so the per-device overlay, enable flag,
+   last-connected time and the device tab keep working.
+5. Two or more rows → a **chassis row** named by the chassis
+   (`netbox:vc:<chassis_id>`) with no address of its own, and every member
+   (the master included) as a child host under its own device name and
+   address. The chassis row carries the member-count badge; it expands and
+   collapses on a click and on ArrowRight/ArrowLeft, and its expansion state
+   persists per host id. It is not connectable and is hidden from the host
+   lists and global search, which stay connect targets.
 
 A chassis with no name (failed or absent lookup) is not treated as a chassis:
 its members stay ordinary hosts with their device names.

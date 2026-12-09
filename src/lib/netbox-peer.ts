@@ -137,18 +137,22 @@ export function resolvePeerHost(
   peer: NetBoxDevicePeer,
   hosts: readonly PeerHostRef[],
 ): NetBoxPeerMatch | null {
-  const byId = hosts.find((host) => host.id === `netbox:${peer.netbox_id}`);
+  // A chassis container is a tree row with no address; a peer can only ever
+  // resolve to a connectable member.
+  const candidates = hosts.filter((host) => !host.id.startsWith("netbox:vc:"));
+
+  const byId = candidates.find((host) => host.id === `netbox:${peer.netbox_id}`);
   if (byId) return match(byId);
 
   const primary = peer.primary_ip ? bareAddress(peer.primary_ip) : "";
   if (primary) {
-    const byIp = hosts.find((host) => bareAddress(host.hostname) === primary);
+    const byIp = candidates.find((host) => bareAddress(host.hostname) === primary);
     if (byIp) return match(byIp);
   }
 
   const name = peer.name.trim().toLowerCase();
   if (name) {
-    const byName = hosts.find(
+    const byName = candidates.find(
       (host) => (host.netbox_device_name ?? host.display_name).trim().toLowerCase() === name,
     );
     if (byName) return match(byName);

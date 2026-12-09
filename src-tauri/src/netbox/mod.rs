@@ -589,11 +589,14 @@ impl NetBoxConfig {
     }
 }
 
-/// True when the host id belongs to a NetBox-sourced host (`netbox:<id>`).
+/// True when the host id belongs to a NetBox-sourced host (`netbox:<id>`), or
+/// to a chassis container row (`netbox:vc:<chassis id>`).
 pub fn is_netbox_host_id(id: &str) -> bool {
-    id.strip_prefix("netbox:")
-        .map(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
-        .unwrap_or(false)
+    let Some(rest) = id.strip_prefix("netbox:") else {
+        return false;
+    };
+    let digits = rest.strip_prefix("vc:").unwrap_or(rest);
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// True for synthetic NetBox group ids (`__netbox__...`).
@@ -614,16 +617,38 @@ fn group_id_for(device: &NetBoxDeviceEntry) -> String {
     ROOT_GROUP_ID.to_string()
 }
 
+/// Host id of the chassis container — the top row of a multi-member chassis.
+/// Not a device; it is a non-connectable tree node named by the chassis.
+pub fn chassis_host_id(chassis_id: u64) -> String {
+    format!("netbox:vc:{}", chassis_id)
+}
+
 /// The tree decision for a whole device list: the display name, group and
-/// chassis parent each visible device gets. `get_hosts` and `get_host_groups`
-/// both use this, so a host and its chassis parent can never disagree.
+/// chassis parent each visible device gets, plus one container row per
+/// multi-member chassis. `get_hosts` and `get_host_groups` both use this, so a
+/// host and its chassis parent can never disagree.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NetBoxLayout {
     rows: HashMap<u64, LayoutRow>,
+    containers: Vec<ChassisContainer>,
     /// Chassis that produced a plan. A member of one of these that is not in
     /// `rows` is hidden (collapsed by `use_master_primary_ip`, or an IP-less
     /// member while the show setting is off).
     planned: std::collections::HashSet<u64>,
+}
+
+/// The top row of a chassis with more than one visible member. It carries the
+/// chassis name, the member count and the member names; it has no address of
+/// its own.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChassisContainer {
+    pub chassis_id: u64,
+    pub name: String,
+    pub group: String,
+    pub members: Vec<String>,
+    pub member_count: Option<u32>,
+    /// Device whose platform and place in the list the container borrows.
+    pub anchor: u64,
 }
 
 /// One visible device: its display name, group, chassis parent and — for a
@@ -633,8 +658,8 @@ struct LayoutRow {
     display: String,
     group: String,
     members: Option<Vec<String>>,
-    /// NetBox id of the chassis host this device hangs under, if any.
-    parent: Option<u64>,
+    /// Host id of the chassis row this device hangs under, if any.
+    parent: Option<String>,
 }
 
 impl NetBoxLayout {
@@ -650,9 +675,14 @@ impl NetBoxLayout {
         self.rows.get(&netbox_id)?.members.as_deref()
     }
 
-    /// NetBox id of the visible chassis host a member hangs under.
-    pub fn parent(&self, netbox_id: u64) -> Option<u64> {
-        self.rows.get(&netbox_id)?.parent
+    /// Host id of the visible chassis row a member hangs under.
+    pub fn parent(&self, netbox_id: u64) -> Option<&str> {
+        self.rows.get(&netbox_id)?.parent.as_deref()
+    }
+
+    /// Chassis container rows, in anchor order.
+    pub fn containers(&self) -> &[ChassisContainer] {
+        &self.containers
     }
 
     /// True when a device belongs to a planned chassis but is not shown.
@@ -734,24 +764,46 @@ pub fn layout(devices: &[NetBoxDeviceEntry], cfg: &NetBoxConfig) -> NetBoxLayout
                 .find(|d| d.chassis_master)
                 .unwrap_or(chosen[0]);
             let group = group_id_for(anchor);
+            result.planned.insert(chassis_id);
 
+            if chosen.len() == 1 {
+                // One usable member: the chassis is a single host at its
+                // address, named by the chassis.
+                result.rows.insert(
+                    anchor.netbox_id,
+                    LayoutRow {
+                        display: name,
+                        group,
+                        members: Some(member_names),
+                        parent: None,
+                    },
+                );
+                continue;
+            }
+
+            // More than one member: the top row is the chassis itself, with
+            // every member (the master included) beneath it under its own
+            // device name and address.
+            let container_id = chassis_host_id(chassis_id);
+            result.containers.push(ChassisContainer {
+                chassis_id,
+                name: name.clone(),
+                group: group.clone(),
+                members: member_names.clone(),
+                member_count: members.iter().find_map(|d| d.chassis_member_count),
+                anchor: anchor.netbox_id,
+            });
             for device in &chosen {
-                let display = if device.netbox_id == anchor.netbox_id {
-                    name.clone()
-                } else {
-                    device.name.clone()
-                };
                 result.rows.insert(
                     device.netbox_id,
                     LayoutRow {
-                        display,
+                        display: device.name.clone(),
                         group: group.clone(),
                         members: Some(member_names.clone()),
-                        parent: (device.netbox_id != anchor.netbox_id).then_some(anchor.netbox_id),
+                        parent: Some(container_id.clone()),
                     },
                 );
             }
-            result.planned.insert(chassis_id);
         }
     }
 
@@ -833,27 +885,67 @@ pub fn materialize_row(
     }
 }
 
-/// Every host the source contributes, in cache order.
+/// Every host the source contributes: the chassis containers first, then the
+/// device rows in cache order.
 pub fn materialize_all(
     devices: &[NetBoxDeviceEntry],
     cfg: &NetBoxConfig,
 ) -> Vec<crate::hosts::Host> {
     let layout = layout(devices, cfg);
-    let mut hosts = Vec::new();
+    let mut hosts: Vec<crate::hosts::Host> = layout
+        .containers()
+        .iter()
+        .filter_map(|container| materialize_container(container, devices, cfg))
+        .collect();
     for device in devices.iter().filter(|d| d.enabled) {
         if let Some((display, group)) = layout.row(device.netbox_id) {
-            let parent = layout.parent(device.netbox_id).map(host_id);
             hosts.push(materialize_row(
                 device,
                 cfg,
                 display,
                 group,
-                parent.as_deref(),
+                layout.parent(device.netbox_id),
                 layout.members(device.netbox_id),
             ));
         }
     }
     hosts
+}
+
+/// The chassis row: a host-shaped node named by the chassis with no address of
+/// its own. It exists so the tree can show the chassis above its members; it
+/// is not connectable.
+fn materialize_container(
+    container: &ChassisContainer,
+    devices: &[NetBoxDeviceEntry],
+    cfg: &NetBoxConfig,
+) -> Option<crate::hosts::Host> {
+    let anchor = devices.iter().find(|d| d.netbox_id == container.anchor)?;
+    Some(crate::hosts::Host {
+        id: chassis_host_id(container.chassis_id),
+        display_name: sanitize_name(&container.name, container.chassis_id),
+        hostname: String::new(),
+        port: cfg.default_port,
+        username: String::new(),
+        auth_type: "password".to_string(),
+        ssh_key_path: None,
+        credential: None,
+        platform: anchor.platform.clone(),
+        os_version: None,
+        highlight_profile: None,
+        notes: None,
+        last_connected: None,
+        created_at: String::new(),
+        sort_order: anchor.netbox_id as u32,
+        tags: Vec::new(),
+        group_id: Some(container.group.clone()),
+        legacy_ssh: Default::default(),
+        source: Some("netbox".to_string()),
+        netbox_chassis_member_count: container.member_count,
+        netbox_chassis_members: Some(container.members.clone()),
+        netbox_device_name: None,
+        parent_host_id: None,
+    })
 }
 
 // ─── Synthetic nav-tree groups (plan §8.3) ──────────────────────────
@@ -1582,34 +1674,34 @@ mod tests {
         let cfg = NetBoxConfig::default();
 
         let hosts = materialize_all(&devices, &cfg);
-        assert_eq!(hosts.len(), 2);
+        assert_eq!(hosts.len(), 3, "the chassis row plus two members");
         let chassis = hosts
             .iter()
-            .find(|h| h.parent_host_id.is_none())
-            .expect("the chassis host");
+            .find(|h| h.id == "netbox:vc:900")
+            .expect("chassis row");
         assert_eq!(chassis.display_name, "switch-DC-1");
-        assert_eq!(chassis.hostname, "10.0.0.1");
-        assert_eq!(chassis.id, "netbox:1");
-        let child = hosts
-            .iter()
-            .find(|h| h.parent_host_id.is_some())
-            .expect("the member host");
-        assert_eq!(child.display_name, "switch-DC-1 (2)");
-        assert_eq!(child.hostname, "10.0.0.2");
-        assert_eq!(child.parent_host_id.as_deref(), Some("netbox:1"));
-        // Both rows sit in the site/location group; nesting is by host.
+        assert_eq!(chassis.hostname, "", "the chassis node has no address");
+        assert!(chassis.parent_host_id.is_none());
+        assert_eq!(chassis.netbox_chassis_member_count, Some(4));
+        // Both members hang under the chassis row, under their device names.
+        for (id, name, address) in [
+            ("netbox:1", "switch-DC-1 (1)", "10.0.0.1"),
+            ("netbox:2", "switch-DC-1 (2)", "10.0.0.2"),
+        ] {
+            let host = hosts.iter().find(|h| h.id == id).expect(id);
+            assert_eq!(host.display_name, name);
+            assert_eq!(host.hostname, address);
+            assert_eq!(host.parent_host_id.as_deref(), Some("netbox:vc:900"));
+        }
         assert!(hosts
             .iter()
             .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));
-        assert!(hosts
-            .iter()
-            .all(|h| h.netbox_chassis_member_count == Some(4)));
 
         // No chassis group is emitted.
         let groups = synthetic_groups(&devices, &NetBoxGeo::default(), &cfg);
         assert!(
             !groups.iter().any(|g| g.id.contains(":vc:")),
-            "a chassis is a host with children, not a folder"
+            "a chassis is a host row with children, not a folder"
         );
     }
 
@@ -1668,13 +1760,13 @@ mod tests {
         };
 
         let hosts = materialize_all(&devices, &cfg);
-        assert_eq!(hosts.len(), 2);
+        assert_eq!(hosts.len(), 3, "the chassis row plus two members");
         let ip_less = hosts
             .iter()
-            .find(|h| h.hostname.is_empty())
+            .find(|h| h.hostname.is_empty() && h.id != "netbox:vc:900")
             .expect("the member without an IP is listed");
         assert_eq!(ip_less.display_name, "switch-DC-1 (2)");
-        assert_eq!(ip_less.parent_host_id.as_deref(), Some("netbox:1"));
+        assert_eq!(ip_less.parent_host_id.as_deref(), Some("netbox:vc:900"));
         assert!(hosts
             .iter()
             .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));

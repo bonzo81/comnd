@@ -108,6 +108,30 @@ describe("NetBox peer → host matching", () => {
     ).toEqual({ hostId: "netbox:2", label: "core-sw-1" });
   });
 
+  it("never resolves a peer to a chassis container row", () => {
+    const chassisHosts = [
+      {
+        id: "netbox:vc:900",
+        hostname: "",
+        display_name: "core-sw",
+        netbox_device_name: null,
+      },
+      {
+        id: "netbox:1",
+        hostname: "10.0.0.1",
+        display_name: "core-sw-1",
+        netbox_device_name: "core-sw-1",
+      },
+    ];
+    // The container shares the chassis name but has no address.
+    expect(
+      resolvePeerHost(peer({ netbox_id: 900, name: "core-sw" }), chassisHosts),
+    ).toBeNull();
+    expect(
+      resolvePeerHost(peer({ netbox_id: 901, name: "core-sw-1" }), chassisHosts)?.hostId,
+    ).toBe("netbox:1");
+  });
+
   it("keeps the id pass ahead of IP and name when all three would match", () => {
     const found = resolvePeerHost(
       peer({ netbox_id: 201, name: "Access-SW", primary_ip: "10.0.0.2/24" }),

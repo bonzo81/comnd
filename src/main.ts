@@ -1128,8 +1128,18 @@ class App {
    * one, or prompt (issue #67).
    */
   private async onConnect(host: Host) {
-    // A NetBox device with no primary IP is listed for visibility only; a
-    // sync policy that caches it must not turn it into a broken SSH attempt.
+    // A chassis row is a tree node with no address of its own: its members
+    // are the connect targets. A NetBox device with no primary IP is listed
+    // for visibility only.
+    if (host.id.startsWith("netbox:vc:")) {
+      log.info(LogTag.Netbox, `Connect blocked: ${host.id} is a chassis row`);
+      showToast(
+        "This is a virtual chassis — connect to one of its members",
+        "info",
+        6000,
+      );
+      return;
+    }
     if (isNetboxHostId(host.id) && host.hostname.trim() === "") {
       log.info(LogTag.Netbox, `Connect blocked: ${host.id} has no primary IP`);
       showToast(

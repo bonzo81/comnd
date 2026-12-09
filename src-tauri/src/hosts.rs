@@ -1266,23 +1266,22 @@ mod tests {
         seed_devices(&state, vec![member1, member2]);
         enable_netbox(&state, false);
 
-        // Default: one chassis host named by the chassis, with the other
-        // member nested beneath it under its device name.
+        // Default: the chassis row named by the chassis, with every member
+        // (the master included) beneath it under its own device name.
         let hosts = get_hosts_impl(&state).unwrap();
         let chassis = hosts
             .iter()
-            .find(|h| h.parent_host_id.is_none())
-            .expect("chassis host");
-        assert_eq!(chassis.id, "netbox:1");
+            .find(|h| h.id == "netbox:vc:900")
+            .expect("chassis row");
         assert_eq!(chassis.display_name, "core-sw");
-        assert_eq!(chassis.hostname, "10.0.0.11");
+        assert_eq!(chassis.hostname, "", "the chassis node has no address");
+        assert!(chassis.parent_host_id.is_none());
         assert_eq!(chassis.netbox_chassis_member_count, Some(2));
-        let child = hosts
-            .iter()
-            .find(|h| h.parent_host_id.is_some())
-            .expect("member host");
-        assert_eq!(child.display_name, "core-sw-2");
-        assert_eq!(child.parent_host_id.as_deref(), Some("netbox:1"));
+        for (id, name) in [("netbox:1", "core-sw-1"), ("netbox:2", "core-sw-2")] {
+            let member = hosts.iter().find(|h| h.id == id).expect(id);
+            assert_eq!(member.display_name, name);
+            assert_eq!(member.parent_host_id.as_deref(), Some("netbox:vc:900"));
+        }
         assert!(hosts
             .iter()
             .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));
