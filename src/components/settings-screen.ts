@@ -897,8 +897,8 @@ export class SettingsScreen {
           })}
 
           ${this.group("Devices")}
-          ${this.switchRow("netbox-master-ip", "Use only the master's IP",
-            "When more than one member has a primary IP, show the chassis as a single host at the NetBox master member's address. Off lists the members instead.",
+          ${this.switchRow("netbox-master-ip", "Show only the master member",
+            "Lists just the virtual-chassis host and hides the other members. Off shows every member beneath the chassis, each connecting by its own primary IP.",
             !!cfg?.use_master_primary_ip)}
           ${this.switchRow("netbox-show-no-ip", "Show devices with no primary IP",
             "Lists NetBox devices that have no primary IP, including chassis members. They are cached by a sync, so turning this on needs a refresh. They cannot be connected until NetBox has an address for them.",

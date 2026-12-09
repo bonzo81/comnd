@@ -551,6 +551,19 @@ body.nav-resizing * {
   background: var(--color-accent);
 }
 
+/* Virtual-chassis member-count badge on a chassis host row. Sits at the row's
+   trailing edge, so the label keeps its normal place. */
+.nav-host-badge {
+  margin-left: auto;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--font-leading-solid);
+}
+
 /* â”€â”€â”€ Drag & drop (pointer-based) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /* Source row becomes an invisible placeholder while its clone follows the cursor */

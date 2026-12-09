@@ -92,6 +92,10 @@ pub struct Host {
     /// devices outside a chassis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netbox_chassis_members: Option<Vec<String>>,
+    /// Host id of the chassis host this NetBox member is shown beneath. `None`
+    /// for user hosts, chassis hosts and devices outside a chassis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_host_id: Option<String>,
 }
 
 fn default_port() -> u16 {
@@ -1238,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn get_hosts_impl_shows_a_chassis_as_a_folder_and_collapses_to_one_host() {
+    fn get_hosts_impl_nests_members_under_the_chassis_host_and_collapses_to_one() {
         let dir = TempDir::new("hosts-chassis-names");
         let state = AppState::for_test(&dir);
 
@@ -1262,29 +1266,33 @@ mod tests {
         seed_devices(&state, vec![member1, member2]);
         enable_netbox(&state, false);
 
-        // Default: several connectable members → a chassis folder, with the
-        // members keeping their device names.
+        // Default: one chassis host named by the chassis, with the other
+        // member nested beneath it under its device name.
         let hosts = get_hosts_impl(&state).unwrap();
-        assert_eq!(
-            hosts
-                .iter()
-                .map(|h| h.display_name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["core-sw-1", "core-sw-2"]
-        );
+        let chassis = hosts
+            .iter()
+            .find(|h| h.parent_host_id.is_none())
+            .expect("chassis host");
+        assert_eq!(chassis.id, "netbox:1");
+        assert_eq!(chassis.display_name, "core-sw");
+        assert_eq!(chassis.hostname, "10.0.0.11");
+        assert_eq!(chassis.netbox_chassis_member_count, Some(2));
+        let child = hosts
+            .iter()
+            .find(|h| h.parent_host_id.is_some())
+            .expect("member host");
+        assert_eq!(child.display_name, "core-sw-2");
+        assert_eq!(child.parent_host_id.as_deref(), Some("netbox:1"));
         assert!(hosts
             .iter()
-            .all(|h| h.group_id.as_deref() == Some("__netbox__:vc:900")));
+            .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));
         let groups = get_host_groups_impl(&state).unwrap();
-        let folder = groups
-            .iter()
-            .find(|g| g.id == "__netbox__:vc:900")
-            .expect("chassis folder");
-        assert_eq!(folder.name, "core-sw");
-        assert_eq!(folder.parent_id.as_deref(), Some("__netbox__:loc:rack-1"));
+        assert!(
+            !groups.iter().any(|g| g.id.contains(":vc:")),
+            "a chassis is a host with children, not a folder"
+        );
 
-        // Master-only: the same cache, one host named by the chassis, no
-        // folder, no resync.
+        // Master-only: the same cache, the chassis host alone, no children.
         let master_only = NetBoxConfig {
             enabled: true,
             use_master_primary_ip: true,
@@ -1300,10 +1308,7 @@ mod tests {
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].display_name, "core-sw");
         assert_eq!(hosts[0].hostname, "10.0.0.11");
-        assert_eq!(hosts[0].netbox_chassis_member_count, Some(2));
-        assert_eq!(hosts[0].netbox_device_name.as_deref(), Some("core-sw-1"));
-        let groups = get_host_groups_impl(&state).unwrap();
-        assert!(!groups.iter().any(|g| g.id == "__netbox__:vc:900"));
+        assert!(hosts[0].parent_host_id.is_none());
     }
 
     #[test]

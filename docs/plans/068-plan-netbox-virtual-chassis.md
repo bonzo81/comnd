@@ -16,13 +16,14 @@ switch into several unrelated hosts in the tree.
 
 | Key | Label | Default | Effect |
 |---|---|---|---|
-| `use_master_primary_ip` | Use only the master's IP | off | When a chassis has more than one member with a primary IP, show one host at the master's address instead of a folder of members. |
+| `use_master_primary_ip` | Show only the master member | off | Lists just the chassis host and hides the other members. Off shows them beneath the chassis host, each connectable by its own address. |
 | `show_devices_without_primary_ip` | Show devices with no primary IP | off | Caches devices with no primary IP so they can be listed. Applies to every device, chassis or not. Turning it on needs a refresh; turning it off prunes the entries immediately. |
 
-The chassis model itself has no switch: a virtual chassis is always one host or
-one folder. Both settings are read at merge time, so the tree reacts without a
-sync — except enabling `show_devices_without_primary_ip`, because the data is
-not in the cache until the next sync. The UI says so (inline note plus a toast).
+The chassis model itself has no switch: a virtual chassis is always one host
+named by the chassis, with its members nested beneath it. Both settings are
+read at merge time, so the tree reacts without a sync — except enabling
+`show_devices_without_primary_ip`, because the data is not in the cache until
+the next sync. The UI says so (inline note plus a toast).
 
 ## Sync
 
@@ -46,22 +47,23 @@ device keeps its own name.
 ## Tree
 
 `layout()` in `netbox/mod.rs` is the single decision point for both `get_hosts`
-and `get_host_groups`, so a host and its folder can never disagree.
+and `get_host_groups`, so a host and its chassis parent can never disagree.
 
-With virtual-chassis handling always on, members are grouped by chassis id and
-ordered by `vc_position`, then device id:
+Members are grouped by chassis id and ordered by `vc_position`, then device id:
 
 1. Candidate rows are the members with a primary IP. With
-   `use_master_primary_ip` and more than one candidate, only the master (or the
-   first candidate when the master has no address) survives.
+   `use_master_primary_ip`, only the master (or the first candidate when the
+   master has no address) survives.
 2. `show_devices_without_primary_ip` adds the address-less members.
 3. No rows → the chassis is not in the tree at all.
-4. One row → **one host named by the chassis**, at that member's address. Its
-   host id stays `netbox:<member id>`, so the per-device overlay, enable flag,
-   last-connected time and the device tab keep working.
-5. Two or more rows → a **chassis folder** named by the chassis
-   (`__netbox__:vc:<chassis_id>`), placed under the anchor member's
-   site/location group; the members keep their device names inside it.
+4. The **anchor** is the master among the rows, else the first row. It becomes
+   **one host named by the chassis**, at the anchor's address, with the member
+   count as a badge. Its host id stays `netbox:<member id>`, so the per-device
+   overlay, enable flag, last-connected time and the device tab keep working.
+5. Every other row becomes a **child host** (`parent_host_id` = the anchor),
+   keeping its device name and its own address. The nav panel nests children
+   under the chassis row, which expands and collapses on a click and on
+   ArrowRight/ArrowLeft; the expansion state persists per host id.
 
 A chassis with no name (failed or absent lookup) is not treated as a chassis:
 its members stay ordinary hosts with their device names.
@@ -76,10 +78,11 @@ connect path refuses with a toast before any IPC.
 - `netbox/client.rs`: optional address parsing, chassis name/count/master/
   `vc_position`, the detail fallback and its failure, the `chassis` and
   `chassis-lookup-error` mock scenarios.
-- `netbox/mod.rs`: one-row chassis, folder, master-only, master-without-IP
+- `netbox/mod.rs`: chassis host, nested members, master-only, master-without-IP
   fallback, show-without-IP, unnamed chassis, disabled member, member names.
 - `netbox/inventory.rs`: the sync gate, the cache flag, pruning.
-- `hosts.rs`: handler-level merge for folder / master-only / off.
+- `hosts.rs`: handler-level merge for the chassis host and its children.
+- `nav-panel-virtual-chassis.test.ts`: badge, single-click expansion, collapse.
 - `settings-screen.test.ts`: toggle persistence, refresh hint, list pruning.
 - `host-tooltip.test.ts`: member count and the em dash for no address.
 
@@ -89,7 +92,8 @@ connect path refuses with a toast before any IPC.
 
 - `chassis` — four members of `stack-core`: 401 master with `127.0.0.1`, 402
   with `127.0.0.2` and an id-only reference (detail lookup), 403/404 with no
-  primary IP. Default settings give a folder of two; master-only gives one
-  host; with show-without-IP on (after a refresh) four rows appear.
+  primary IP. Default settings give one `stack-core` host with a `4` badge and
+  `stack-core-2` beneath it; master-only hides the member; with show-without-IP
+  on (after a refresh) all four members are listed.
 - `chassis-lookup-error` — the same devices with a failing detail endpoint, so
   402 keeps its device name and stays in the sync.

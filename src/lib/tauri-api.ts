@@ -39,6 +39,8 @@ export interface Host {
   netbox_device_name?: string | null;
   /** Names of the host's virtual-chassis members, in VC position order. */
   netbox_chassis_members?: string[] | null;
+  /** Host id of the chassis host a NetBox member is nested beneath. */
+  parent_host_id?: string | null;
 }
 
 /** Legacy SSH algorithm families offered after russh's modern defaults. */
