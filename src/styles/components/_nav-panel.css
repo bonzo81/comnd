@@ -551,15 +551,40 @@ body.nav-resizing * {
   background: var(--color-accent);
 }
 
-/* Virtual-chassis member-count badge on a chassis host row. Sits at the row's
-   trailing edge, so the label keeps its normal place. */
+/* A virtual-chassis row: the stack glyph takes the connection dot's slot
+   (dot 6px + its 4px margins) so chassis, member and plain-host labels share
+   one text column. */
+.nav-vc-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+
+.nav-vc-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The chassis is the parent of its members: a weight step, not a colour
+   change, so hover/selection keep their existing treatment. */
+.nav-vc-label {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Member-count chip on a chassis row. A surface tint, not a bordered pill:
+   the fill is decorative, so the count's own 6.3:1 text contrast carries it
+   in every theme without an edge that cannot reach non-text contrast. */
 .nav-host-badge {
+  flex-shrink: 0;
   margin-left: auto;
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--color-surface-hover);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-2xs);
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   line-height: var(--font-leading-solid);
 }

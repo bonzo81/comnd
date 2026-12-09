@@ -68,6 +68,9 @@ export class NavPanel {
   /** Expanded virtual-chassis host ids. Chassis rows start collapsed; the
    *  state persists so a reload keeps the stack as the user left it. */
   private expandedHosts = new Set<string>(NavPanel.loadExpandedHosts());
+  /** Pending single-click expansion of a chassis row, cancelled by a
+   *  double-click (which connects) on the same row. */
+  private pendingChassisToggle: { id: string; timer: number } | null = null;
   private groups: { id: string; name: string; icon: string | null; color: string | null; parent_id: string | null; sort_order: number }[] = [];
   private hosts: Host[] = [];
   private selectedHostId: string | null = null;
@@ -739,22 +742,29 @@ export class NavPanel {
     const dotClass = active ? "nav-host-dot dot-ok" : "nav-host-dot";
     const dotTitle = active ? "Session active" : (host.last_connected ? "Previously connected" : "Never connected");
     // A virtual chassis is a host row whose members nest beneath it. The
-    // chassis row carries the count badge; its members do not.
+    // chassis row carries the count badge and a stack glyph where a host's
+    // connection dot sits; its members are normal host rows.
+    const isChassis = host.id.startsWith("netbox:vc:");
     const children = this.childrenOf(host.id);
     const hasChildren = children.length > 0;
     const expanded = this.expandedHosts.has(host.id);
+    const count = host.netbox_chassis_member_count;
     const badge =
-      host.netbox_chassis_member_count != null && !host.parent_host_id
-        ? `<span class="nav-host-badge" title="${host.netbox_chassis_member_count} members in this virtual chassis">${host.netbox_chassis_member_count}</span>`
+      count != null && !host.parent_host_id
+        ? `<span class="nav-host-badge" title="${count} members in this virtual chassis" aria-label="${count} member${count === 1 ? "" : "s"}">${count}</span>`
         : "";
+    const marker = isChassis
+      ? `<span class="nav-vc-icon" aria-hidden="true">${icons.stack}</span>`
+      : `<span class="${dotClass}" title="${escHtml(dotTitle)}"></span>`;
     const toggle = hasChildren ? (expanded ? "▾" : "▸") : "";
     const expandedAttr = hasChildren ? ` aria-expanded="${expanded}"` : "";
+    const labelClass = isChassis ? "nav-item-label nav-vc-label" : "nav-item-label";
     let html = `
       <div class="nav-host-row ${selected ? "nav-selected" : ""}${settle}" data-host-id="${host.id}">
         <button class="nav-item nav-sub" data-host-id="${host.id}" draggable="true" style="padding-left:${indent}px"${expandedAttr}>
           <span class="nav-toggle">${toggle}</span>
-          <span class="${dotClass}" title="${escHtml(dotTitle)}"></span>
-          <span class="nav-item-label">${escHtml(host.display_name)}</span>${badge}
+          ${marker}
+          <span class="${labelClass}">${escHtml(host.display_name)}</span>${badge}
         </button>
       </div>
     `;
@@ -1355,19 +1365,54 @@ export class NavPanel {
       });
       el.addEventListener("click", () => {
         if (this.dragMoved) return;
+        // A chassis row is a tree control, not a host: it only expands, and
+        // it is not selected in the content area. The toggle is deferred so a
+        // double-click (connect) cancels it instead of expanding then
+        // collapsing.
+        if (id.startsWith("netbox:vc:")) {
+          // The second click of a double-click: the connect handler owns it.
+          if (this.pendingChassisToggle?.id === id) {
+            window.clearTimeout(this.pendingChassisToggle.timer);
+            this.pendingChassisToggle = null;
+            return;
+          }
+          // A pending toggle on another row is committed, not dropped.
+          if (this.pendingChassisToggle) {
+            window.clearTimeout(this.pendingChassisToggle.timer);
+            this.toggleHostExpanded(this.pendingChassisToggle.id);
+            this.pendingChassisToggle = null;
+          }
+          this.pendingChassisToggle = {
+            id,
+            timer: window.setTimeout(() => {
+              this.pendingChassisToggle = null;
+              this.toggleHostExpanded(id);
+              this.render();
+            }, 200),
+          };
+          return;
+        }
+        // A pending chassis expansion is committed when focus moves to a host.
+        if (this.pendingChassisToggle) {
+          window.clearTimeout(this.pendingChassisToggle.timer);
+          this.toggleHostExpanded(this.pendingChassisToggle.id);
+          this.pendingChassisToggle = null;
+        }
         // Re-clicking the selected host must not replay the settle fade: the
         // row is rebuilt either way, and the fade starts from transparent, so
         // an unchanged selection would read as the highlight blinking off.
         this.settlingHostId = this.selectedHostId === id ? null : id;
         this.selectedHostId = id;
         this.cb.onSelectHost(id);
-        // A virtual-chassis row expands and collapses on a single click;
-        // double-click still connects, exactly as for any other host.
-        if (this.childrenOf(id).length > 0) this.toggleHostExpanded(id);
         this.render();
       });
       el.addEventListener("dblclick", () => {
         if (this.dragMoved) return;
+        // The connect attempt owns the double-click: drop its pending expand.
+        if (this.pendingChassisToggle?.id === id) {
+          window.clearTimeout(this.pendingChassisToggle.timer);
+          this.pendingChassisToggle = null;
+        }
         this.cb.onConnectHost(id);
       });
       // Detail tooltip (issue #14). Two independent triggers — hover and

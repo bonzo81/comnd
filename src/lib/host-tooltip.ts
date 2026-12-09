@@ -40,11 +40,14 @@ const GAP = 8;
  * never an empty row, never a literal "null".
  */
 export function hostTooltipRows(host: Host): HostTooltipRow[] {
-  const rows: HostTooltipRow[] = [
-    { label: "Hostname/IP", value: host.hostname.trim() === "" ? "—" : host.hostname },
-    { label: "Port", value: String(host.port) },
-    { label: "Platform", value: getPlatformMeta(host.platform).label },
-  ];
+  const rows: HostTooltipRow[] = [];
+  // A chassis row is a tree node, not a host: it has no address and no port,
+  // so those rows would only say "—" and "22".
+  if (!host.id.startsWith("netbox:vc:")) {
+    rows.push({ label: "Hostname/IP", value: host.hostname.trim() === "" ? "—" : host.hostname });
+    rows.push({ label: "Port", value: String(host.port) });
+  }
+  rows.push({ label: "Platform", value: getPlatformMeta(host.platform).label });
   if (host.netbox_chassis_member_count != null) {
     rows.push({ label: "VC Members", value: String(host.netbox_chassis_member_count) });
   }

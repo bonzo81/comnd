@@ -68,6 +68,19 @@ describe("hostTooltipRows", () => {
     const rows = hostTooltipRows(makeHost({ hostname: "", source: "netbox" }));
     expect(rows[0]).toEqual({ label: "Hostname/IP", value: "—" });
   });
+
+  it("drops the address and port rows for a chassis row", () => {
+    const rows = hostTooltipRows(
+      makeHost({
+        id: "netbox:vc:900",
+        hostname: "",
+        source: "netbox",
+        netbox_chassis_member_count: 4,
+        netbox_chassis_members: ["a (1)", "a (2)", "a (3)", "a (4)"],
+      }),
+    );
+    expect(rows.map((r) => r.label)).toEqual(["Platform", "VC Members", "OS Version"]);
+  });
 });
 
 describe("renderHostTooltipHtml", () => {
