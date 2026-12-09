@@ -54,7 +54,7 @@ Implementation plans live in `docs/plans/`. Read the plan document for a feature
 - ES modules (`import`/`export`)
 - Classes for stateful components, functions for utilities
 - No React/Vue/Svelte — vanilla TypeScript with DOM manipulation
-- xterm.js v5 (`@xterm/xterm`)
+- xterm.js v6 (`@xterm/xterm`)
 
 ### Rust (Backend)
 
@@ -252,4 +252,4 @@ Issues are tracked in GitHub Issues (`bonzo81/comnd`) via the `gh` CLI. See `doc
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
-Reviewed: 2026-11-05
+Reviewed: 2026-12-09
