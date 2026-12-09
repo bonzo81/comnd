@@ -107,6 +107,10 @@ pub(crate) fn build_entries(
             }
         }
     }
+    // `fetched` counts what the sync kept, which is what the toast and the
+    // settings status line report. Devices the API returned but the sync did
+    // not cache (no primary IP, skipped platform) are counted separately.
+    report.fetched = entries.len();
     (entries, report)
 }
 
@@ -167,8 +171,8 @@ impl NetBoxInventory {
         report.no_primary_ip = fetch.no_primary_ip;
 
         log::info!(
-            "NetBox sync: {} fetched, {} no primary IP, {} skipped platform (unmatched: {}), {} cached",
-            report.fetched,
+            "NetBox sync: {} returned, {} no primary IP, {} skipped platform (unmatched: {}), {} cached",
+            fetch.devices.len(),
             report.no_primary_ip,
             report.skipped_platform,
             if report.unmatched_platforms.is_empty() {
@@ -359,7 +363,10 @@ mod tests {
         assert_eq!(entries[0].location.as_deref(), Some("rackrow1"));
         assert!(entries[0].enabled);
         assert_eq!(entries[0].overlay, DeviceOverlay::default());
-        assert_eq!(report.fetched, 2);
+        assert_eq!(
+            report.fetched, 1,
+            "only the device kept in the cache is counted"
+        );
         assert_eq!(report.skipped_platform, 1);
         assert_eq!(report.unmatched_platforms, vec!["foo-os"]);
 
@@ -547,7 +554,10 @@ mod tests {
         .unwrap();
         mock.stop();
 
-        assert_eq!(report.fetched, 6);
+        assert_eq!(
+            report.fetched, 5,
+            "only cached devices are counted; the IP-less one is not cached"
+        );
         assert_eq!(report.no_primary_ip, 1);
         assert_eq!(
             report.skipped_platform, 0,
@@ -559,7 +569,7 @@ mod tests {
         let cache = inv.get();
         assert_eq!(cache.version, 2);
         assert!(cache.last_synced.is_some());
-        assert_eq!(cache.sync_report.as_ref().unwrap().fetched, 6);
+        assert_eq!(cache.sync_report.as_ref().unwrap().fetched, 5);
         // The IP-less device is fetched but not cached while the
         // show-without-IP setting is off (the default).
         assert_eq!(cache.devices.len(), 5);

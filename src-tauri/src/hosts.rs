@@ -87,6 +87,11 @@ pub struct Host {
     /// matching uses this as the device-name identity. `None` for user hosts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netbox_device_name: Option<String>,
+    /// Names of every cached member of the host's virtual chassis, in
+    /// `vc_position` order, for the nav tooltip. `None` for user hosts and
+    /// devices outside a chassis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_chassis_members: Option<Vec<String>>,
 }
 
 fn default_port() -> u16 {
@@ -1297,32 +1302,6 @@ mod tests {
         assert_eq!(hosts[0].hostname, "10.0.0.11");
         assert_eq!(hosts[0].netbox_chassis_member_count, Some(2));
         assert_eq!(hosts[0].netbox_device_name.as_deref(), Some("core-sw-1"));
-        let groups = get_host_groups_impl(&state).unwrap();
-        assert!(!groups.iter().any(|g| g.id == "__netbox__:vc:900"));
-
-        // Off: device names, no chassis folder.
-        let off = NetBoxConfig {
-            enabled: true,
-            use_virtual_chassis_name: false,
-            ..Default::default()
-        };
-        state
-            .config
-            .lock()
-            .unwrap()
-            .save_host_source_config("netbox", serde_json::to_value(&off).unwrap())
-            .unwrap();
-        let hosts = get_hosts_impl(&state).unwrap();
-        assert_eq!(
-            hosts
-                .iter()
-                .map(|h| h.display_name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["core-sw-1", "core-sw-2"]
-        );
-        assert!(hosts
-            .iter()
-            .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));
         let groups = get_host_groups_impl(&state).unwrap();
         assert!(!groups.iter().any(|g| g.id == "__netbox__:vc:900"));
     }

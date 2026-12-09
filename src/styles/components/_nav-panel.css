@@ -701,6 +701,22 @@ body.nav-resizing * {
   word-break: break-all; /* long hostnames wrap instead of overflowing */
 }
 
+/* Virtual-chassis member list under the VC Members row. One name per line so
+   a long stack stays readable inside the tooltip's 280px max width. */
+.nav-host-tip-members {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.nav-host-tip-member {
+  overflow-wrap: anywhere;
+}
+
 /* ─── Reduced motion ──────────────────────────────────────────────────
    Nav motion is feedback, not decoration, so it is safe to drop entirely:
    every state change still lands, just without the interpolation. Zeroing

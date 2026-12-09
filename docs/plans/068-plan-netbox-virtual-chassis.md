@@ -16,13 +16,13 @@ switch into several unrelated hosts in the tree.
 
 | Key | Label | Default | Effect |
 |---|---|---|---|
-| `use_virtual_chassis_name` | Name hosts by virtual chassis | on | Turns the chassis model on. Off = today's per-device listing with device names. |
 | `use_master_primary_ip` | Use only the master's IP | off | When a chassis has more than one member with a primary IP, show one host at the master's address instead of a folder of members. |
 | `show_devices_without_primary_ip` | Show devices with no primary IP | off | Caches devices with no primary IP so they can be listed. Applies to every device, chassis or not. Turning it on needs a refresh; turning it off prunes the entries immediately. |
 
-All three are read at merge time, so the tree reacts without a sync — except
-enabling `show_devices_without_primary_ip`, because the data is not in the
-cache until the next sync. The UI says so (inline note plus a toast).
+The chassis model itself has no switch: a virtual chassis is always one host or
+one folder. Both settings are read at merge time, so the tree reacts without a
+sync — except enabling `show_devices_without_primary_ip`, because the data is
+not in the cache until the next sync. The UI says so (inline note plus a toast).
 
 ## Sync
 
@@ -48,7 +48,7 @@ device keeps its own name.
 `layout()` in `netbox/mod.rs` is the single decision point for both `get_hosts`
 and `get_host_groups`, so a host and its folder can never disagree.
 
-With `use_virtual_chassis_name` on, members are grouped by chassis id and
+With virtual-chassis handling always on, members are grouped by chassis id and
 ordered by `vc_position`, then device id:
 
 1. Candidate rows are the members with a primary IP. With
@@ -71,16 +71,13 @@ they have an address, or when `show_devices_without_primary_ip` is on. An
 address-less row is non-connectable: the tooltip shows `Hostname/IP —`, and the
 connect path refuses with a toast before any IPC.
 
-`use_virtual_chassis_name` off disables steps 1–5 entirely; the
-show-without-IP setting still applies, because it is source-wide.
-
 ## Tests
 
 - `netbox/client.rs`: optional address parsing, chassis name/count/master/
   `vc_position`, the detail fallback and its failure, the `chassis` and
   `chassis-lookup-error` mock scenarios.
 - `netbox/mod.rs`: one-row chassis, folder, master-only, master-without-IP
-  fallback, show-without-IP, setting off, unnamed chassis, disabled member.
+  fallback, show-without-IP, unnamed chassis, disabled member, member names.
 - `netbox/inventory.rs`: the sync gate, the cache flag, pruning.
 - `hosts.rs`: handler-level merge for folder / master-only / off.
 - `settings-screen.test.ts`: toggle persistence, refresh hint, list pruning.

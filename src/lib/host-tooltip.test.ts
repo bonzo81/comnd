@@ -76,6 +76,33 @@ describe("renderHostTooltipHtml", () => {
     expect(renderHostTooltipHtml(makeHost({ os_version: null })).match(/nav-host-tip-row/g)).toHaveLength(3);
   });
 
+  it("lists the chassis members under the rows", () => {
+    const html = renderHostTooltipHtml(
+      makeHost({
+        netbox_chassis_member_count: 2,
+        netbox_chassis_members: ["switch-DC-1 (1)", "switch-DC-1 (2)"],
+      }),
+    );
+    expect(html.match(/class="nav-host-tip-member"/g)).toHaveLength(2);
+    expect(html).toContain("switch-DC-1 (1)");
+    expect(html).toContain("switch-DC-1 (2)");
+  });
+
+  it("omits the member block when there is no list", () => {
+    expect(renderHostTooltipHtml(makeHost())).not.toContain("nav-host-tip-members");
+    expect(
+      renderHostTooltipHtml(makeHost({ netbox_chassis_members: [] })),
+    ).not.toContain("nav-host-tip-members");
+  });
+
+  it("escapes html in member names", () => {
+    const html = renderHostTooltipHtml(
+      makeHost({ netbox_chassis_members: ["<img src=x onerror=alert(1)>"] }),
+    );
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
   it("never includes username, site/location, folder path, or any other host field", () => {
     const html = renderHostTooltipHtml(makeHost());
     expect(html).not.toContain("admin");

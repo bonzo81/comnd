@@ -37,6 +37,8 @@ export interface Host {
   netbox_chassis_member_count?: number | null;
   /** NetBox device name for a NetBox host, independent of a chassis display name. */
   netbox_device_name?: string | null;
+  /** Names of the host's virtual-chassis members, in VC position order. */
+  netbox_chassis_members?: string[] | null;
 }
 
 /** Legacy SSH algorithm families offered after russh's modern defaults. */
@@ -715,8 +717,6 @@ export interface NetBoxConfig {
   default_credential: CredentialSource | null;
   /** Accept self-signed/unverifiable TLS certs (home labs; off by default). */
   allow_invalid_certs: boolean;
-  /** Name a virtual-chassis member's host by the chassis name (on by default). */
-  use_virtual_chassis_name: boolean;
   /** Collapse a multi-IP chassis to its master member's primary IP. */
   use_master_primary_ip: boolean;
   /** Cache devices with no primary IP. Turning it on needs a refresh. */

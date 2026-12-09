@@ -147,7 +147,6 @@ export class SettingsScreen {
    *  off-then-on pair cannot leave the tree on the intermediate value. */
   private netboxTreeSettings: {
     showEmptyFolders: boolean;
-    chassisNames: boolean;
     masterIpOnly: boolean;
     showIpLess: boolean;
   } | null = null;
@@ -898,9 +897,6 @@ export class SettingsScreen {
           })}
 
           ${this.group("Devices")}
-          ${this.switchRow("netbox-chassis-name", "Name hosts by virtual chassis",
-            "Groups a stack or virtual chassis under its chassis name. A chassis with one usable address becomes one host; a chassis with several becomes a folder whose members keep their device names. Off lists every device as its own host.",
-            cfg?.use_virtual_chassis_name ?? true)}
           ${this.switchRow("netbox-master-ip", "Use only the master's IP",
             "When more than one member has a primary IP, show the chassis as a single host at the NetBox master member's address. Off lists the members instead.",
             !!cfg?.use_master_primary_ip)}
@@ -1709,7 +1705,6 @@ export class SettingsScreen {
     // saves only the toggle, merged onto the saved config.
     const autosaveFields = [
       "#netbox-show-empty-folders",
-      "#netbox-chassis-name",
       "#netbox-master-ip",
       "#netbox-show-no-ip",
       "#netbox-invalid-certs",
@@ -1959,7 +1954,6 @@ export class SettingsScreen {
       default_port: parseInt(val("netbox-default-port"), 10) || 22,
       default_credential: credential,
       allow_invalid_certs: !!q("netbox-invalid-certs")?.checked,
-      use_virtual_chassis_name: !!q("netbox-chassis-name")?.checked,
       use_master_primary_ip: !!q("netbox-master-ip")?.checked,
       show_devices_without_primary_ip: !!q("netbox-show-no-ip")?.checked,
     };
@@ -1980,19 +1974,16 @@ export class SettingsScreen {
    *  the tree was last shown with, then record the new set. */
   private refreshNetboxTree(before: {
     showEmptyFolders: boolean;
-    chassisNames: boolean;
     masterIpOnly: boolean;
     showIpLess: boolean;
   }): void {
     const after = {
       showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
-      chassisNames: this.netboxConfig?.use_virtual_chassis_name ?? true,
       masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
       showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
     };
     if (
       after.showEmptyFolders === before.showEmptyFolders &&
-      after.chassisNames === before.chassisNames &&
       after.masterIpOnly === before.masterIpOnly &&
       after.showIpLess === before.showIpLess
     ) {
@@ -2009,7 +2000,6 @@ export class SettingsScreen {
       const el = this.container?.querySelector<HTMLInputElement>(`#${id}`);
       if (el) el.checked = checked;
     };
-    set("netbox-chassis-name", this.netboxConfig?.use_virtual_chassis_name ?? true);
     set("netbox-master-ip", this.netboxConfig?.use_master_primary_ip ?? false);
     set("netbox-show-no-ip", this.netboxConfig?.show_devices_without_primary_ip ?? false);
     set("netbox-show-empty-folders", this.netboxConfig?.show_empty_folders ?? false);
@@ -2036,7 +2026,6 @@ export class SettingsScreen {
     // session, before any tree state has been recorded.
     const treeBefore = this.netboxTreeSettings ?? {
       showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
-      chassisNames: this.netboxConfig?.use_virtual_chassis_name ?? true,
       masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
       showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
     };
@@ -2100,7 +2089,6 @@ export class SettingsScreen {
         default_port: 22,
         default_credential: null,
         allow_invalid_certs: false,
-        use_virtual_chassis_name: true,
         use_master_primary_ip: false,
         show_devices_without_primary_ip: false,
       };

@@ -3,10 +3,10 @@
  * (issue #14).
  *
  * Shows an allow-list of connection details only: hostname/IP, port,
- * platform, virtual-chassis member count for NetBox hosts, and OS version
- * when set. NOTE: OS version is included by explicit user request — the
- * tooltip intentionally extends issue #14's original three values. Do not
- * "fix" it back to three.
+ * platform, virtual-chassis details for NetBox hosts (member count and member
+ * names), and OS version when set. NOTE: OS version is included by explicit
+ * user request — the tooltip intentionally extends issue #14's original three
+ * values. Do not "fix" it back to three.
  *
  * Site/location, folder/group path, username, and every other Host field
  * are deliberately excluded: hostTooltipRows() only reads the allowed
@@ -54,14 +54,20 @@ export function hostTooltipRows(host: Host): HostTooltipRow[] {
   return rows;
 }
 
-/** Escaped inner-HTML for the tooltip's rows. */
+/** Escaped inner-HTML for the tooltip's rows, plus the chassis member list. */
 export function renderHostTooltipHtml(host: Host): string {
-  return hostTooltipRows(host)
+  const rows = hostTooltipRows(host)
     .map(
       (r) =>
         `<div class="nav-host-tip-row"><span class="nav-host-tip-label">${escHtml(r.label)}</span><span class="nav-host-tip-value">${escHtml(r.value)}</span></div>`,
     )
     .join("");
+  const members = host.netbox_chassis_members ?? [];
+  if (members.length === 0) return rows;
+  const list = members
+    .map((name) => `<span class="nav-host-tip-member">${escHtml(name)}</span>`)
+    .join("");
+  return `${rows}<div class="nav-host-tip-members">${list}</div>`;
 }
 
 /**

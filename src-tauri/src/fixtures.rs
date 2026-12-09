@@ -242,6 +242,7 @@ pub(crate) fn mk_host(name: &str, hostname: &str) -> Host {
         source: None,
         netbox_chassis_member_count: None,
         netbox_device_name: None,
+        netbox_chassis_members: None,
     }
 }
 

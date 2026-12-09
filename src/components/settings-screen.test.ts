@@ -27,7 +27,6 @@ async function renderNetbox(showEmptyFolders = false) {
     default_port: 22,
     default_credential: null,
     allow_invalid_certs: false,
-    use_virtual_chassis_name: true,
     use_master_primary_ip: false,
     show_devices_without_primary_ip: false,
   };
@@ -98,27 +97,6 @@ describe("SettingsScreen — NetBox folder visibility", () => {
 });
 
 describe("SettingsScreen — NetBox virtual-chassis host names", () => {
-  it("defaults on, autosaves the change, and refreshes the tree", async () => {
-    const { h, container, screen } = await renderNetbox();
-    const toggle = container.querySelector<HTMLInputElement>("#netbox-chassis-name")!;
-    expect(toggle.checked).toBe(true);
-    const onTreeChanged = vi.fn();
-    screen.onTreeChanged = onTreeChanged;
-
-    toggle.click();
-
-    await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
-    const calls = h.ipc.calls("netbox_save_config");
-    expect((calls[0].args.config as NetBoxConfig).use_virtual_chassis_name).toBe(false);
-
-    // Persisted, and the re-rendered form reflects it.
-    screen.setItem("general");
-    screen.setItem("netbox");
-    await vi.waitFor(() => {
-      expect(container.querySelector<HTMLInputElement>("#netbox-chassis-name")?.checked).toBe(false);
-    });
-  });
-
   it("defaults 'use only the master's IP' off and persists it", async () => {
     const { h, container, screen } = await renderNetbox();
     const toggle = container.querySelector<HTMLInputElement>("#netbox-master-ip")!;
@@ -149,7 +127,6 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
       default_port: 22,
       default_credential: null,
       allow_invalid_certs: false,
-      use_virtual_chassis_name: true,
       use_master_primary_ip: false,
       show_devices_without_primary_ip: false,
     };
@@ -172,7 +149,7 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     await screen.mount(container);
     screen.setItem("netbox");
     const toggle = await vi.waitFor(() => {
-      const el = container.querySelector<HTMLInputElement>("#netbox-chassis-name");
+      const el = container.querySelector<HTMLInputElement>("#netbox-master-ip");
       expect(el).not.toBeNull();
       return el!;
     });
@@ -184,17 +161,17 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     const onTreeChanged = vi.fn();
     screen.onTreeChanged = onTreeChanged;
 
-    toggle.click(); // off — first save starts and is held
+    toggle.click(); // on — first save starts and is held
     await vi.waitFor(() => expect(savedCount()).toBe(1));
-    toggle.click(); // on — queued behind the first save
-    holds[0](); // first commit: off reaches the tree
+    toggle.click(); // off — queued behind the first save
+    holds[0](); // first commit: on reaches the tree
     await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledTimes(1));
 
     await vi.waitFor(() => expect(savedCount()).toBe(2));
-    holds[1](); // second commit: on must reach the tree too
+    holds[1](); // second commit: off must reach the tree too
     await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledTimes(2));
-    expect(stored().use_virtual_chassis_name).toBe(true);
-    expect(toggle.checked).toBe(true);
+    expect(stored().use_master_primary_ip).toBe(false);
+    expect(toggle.checked).toBe(false);
   });
 
   it("reverts the switch and refreshes from the persisted value when a save fails before writing", async () => {
@@ -208,7 +185,7 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     toggle.click();
 
     await vi.waitFor(() => expect(document.body.textContent).toContain("Failed to save NetBox settings"));
-    await vi.waitFor(() => expect(toggle.checked).toBe(true));
+    await vi.waitFor(() => expect(toggle.checked).toBe(false));
     expect(onTreeChanged).not.toHaveBeenCalled();
   });
 
@@ -228,8 +205,8 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     toggle.click();
 
     await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(toggle.checked).toBe(false));
-    expect(committed!.use_virtual_chassis_name).toBe(false);
+    await vi.waitFor(() => expect(toggle.checked).toBe(true));
+    expect(committed!.use_master_primary_ip).toBe(true);
     expect(document.body.textContent).toContain("Failed to save NetBox settings");
   });
 });
@@ -278,7 +255,6 @@ describe("SettingsScreen — NetBox devices with no primary IP", () => {
     default_port: 22,
     default_credential: null,
     allow_invalid_certs: false,
-    use_virtual_chassis_name: true,
     use_master_primary_ip: false,
     show_devices_without_primary_ip: false,
     ...over,
@@ -382,7 +358,6 @@ describe("SettingsScreen — NetBox enabled flag persistence (#11)", () => {
       default_port: 22,
       default_credential: null,
       allow_invalid_certs: false,
-      use_virtual_chassis_name: true,
       use_master_primary_ip: false,
       show_devices_without_primary_ip: false,
       ...initial,
