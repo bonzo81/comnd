@@ -1572,6 +1572,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_mock_chassis_scenario_matches_the_netbox_virtual_chassis_shape() {
+        let mock = crate::netbox::mock::MockNetBox::start().await;
+        let client = NetBoxClient::new(&mock.base_url, "nbt_v2.ro", false).unwrap();
+        mock.set_scenario("chassis").unwrap();
+
+        let fetch = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .unwrap();
+        assert_eq!(fetch.devices.len(), 2);
+        assert_eq!(fetch.no_primary_ip, 0);
+        // Both members resolve the same chassis; 401 read the nested brief
+        // object and 402 needed the detail lookup.
+        for device in &fetch.devices {
+            assert_eq!(
+                device.chassis_name.as_deref(),
+                Some(crate::netbox::mock::CHASSIS_NAME)
+            );
+            assert_eq!(
+                device.chassis_member_count,
+                Some(crate::netbox::mock::CHASSIS_MEMBER_COUNT as u32)
+            );
+        }
+        let addresses: Vec<&str> = fetch.devices.iter().map(|d| d.address.as_str()).collect();
+        assert_eq!(addresses, vec!["127.0.0.1", "127.0.0.2"]);
+
+        // The detail endpoint carries the official top-level fields too.
+        let detail = client.fetch_virtual_chassis(900).await.unwrap();
+        assert_eq!(detail.name.as_deref(), Some("stack-core"));
+        assert_eq!(detail.member_count, Some(2));
+
+        let requests = mock.requests();
+        assert!(requests.iter().all(|r| r.method == "GET"), "{:?}", requests);
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.path.starts_with("/api/dcim/virtual-chassis/")),
+            "the id-only reference must trigger the detail lookup: {:?}",
+            requests
+        );
+        mock.stop();
+    }
+
+    #[tokio::test]
+    async fn test_mock_chassis_lookup_error_scenario_keeps_both_devices() {
+        let mock = crate::netbox::mock::MockNetBox::start().await;
+        let client = NetBoxClient::new(&mock.base_url, "nbt_v2.ro", false).unwrap();
+        mock.set_scenario("chassis-lookup-error").unwrap();
+
+        let fetch = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .expect("a failed chassis lookup must not fail the fetch");
+        assert_eq!(fetch.devices.len(), 2, "no member is dropped");
+        // 401 kept its complete nested reference; 402's lookup failed, so it
+        // keeps its own device name.
+        assert_eq!(
+            fetch.devices[0].chassis_name.as_deref(),
+            Some(crate::netbox::mock::CHASSIS_NAME)
+        );
+        assert_eq!(fetch.devices[1].name, "stack-core-2");
+        assert_eq!(fetch.devices[1].chassis_name, None);
+        mock.stop();
+    }
+
+    #[tokio::test]
     async fn test_fetch_devices_follows_pagination() {
         let (base, server) = start_mock(|base| {
             Arc::new(move |_, path, _| {

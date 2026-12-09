@@ -314,6 +314,85 @@ fn device_tab_devices() -> Vec<serde_json::Value> {
     vec![device_tab_device()]
 }
 
+/// `chassis` scenario: two members of one virtual chassis, both on a mapped
+/// platform with a distinct primary IP. Ids and addresses are synthetic.
+pub(crate) const CHASSIS_ID: u64 = 900;
+pub(crate) const CHASSIS_NAME: &str = "stack-core";
+pub(crate) const CHASSIS_MEMBER_COUNT: u64 = 2;
+
+/// The brief nested `virtual_chassis` object NetBox 3.7 and 4.x put on a
+/// device (`{'id', 'url', 'display', 'name', 'master', 'description',
+/// 'member_count'}`).
+fn chassis_reference(master_id: u64) -> serde_json::Value {
+    serde_json::json!({
+        "id": CHASSIS_ID,
+        "url": format!("http://netbox.invalid/api/dcim/virtual-chassis/{}/", CHASSIS_ID),
+        "display": CHASSIS_NAME,
+        "name": CHASSIS_NAME,
+        "master": { "id": master_id, "url": format!("http://netbox.invalid/api/dcim/devices/{}/", master_id), "display": format!("stack-core-{}", master_id - 400), "name": format!("stack-core-{}", master_id - 400) },
+        "description": "Synthetic two-member stack",
+        "member_count": CHASSIS_MEMBER_COUNT
+    })
+}
+
+/// The full `VirtualChassisSerializer` object (the detail endpoint). The
+/// client only reads `name` and `member_count`; the rest keeps the shape
+/// faithful to NetBox.
+fn virtual_chassis_detail() -> serde_json::Value {
+    serde_json::json!({
+        "id": CHASSIS_ID,
+        "url": format!("http://netbox.invalid/api/dcim/virtual-chassis/{}/", CHASSIS_ID),
+        "display": CHASSIS_NAME,
+        "name": CHASSIS_NAME,
+        "domain": null,
+        "master": { "id": 401, "url": "http://netbox.invalid/api/dcim/devices/401/", "display": "stack-core-1", "name": "stack-core-1" },
+        "description": "Synthetic two-member stack",
+        "owner": null,
+        "comments": "",
+        "tags": [],
+        "custom_fields": {},
+        "created": "2026-01-01T00:00:00Z",
+        "last_updated": "2026-01-01T00:00:00Z",
+        "member_count": CHASSIS_MEMBER_COUNT,
+        "members": [
+            { "id": 401, "url": "http://netbox.invalid/api/dcim/devices/401/", "display": "stack-core-1", "name": "stack-core-1" },
+            { "id": 402, "url": "http://netbox.invalid/api/dcim/devices/402/", "display": "stack-core-2", "name": "stack-core-2" }
+        ]
+    })
+}
+
+/// The two scenarios that serve the virtual-chassis fixtures.
+fn is_chassis_scenario(scenario: &str) -> bool {
+    scenario == "chassis" || scenario == "chassis-lookup-error"
+}
+
+/// Two members of `CHASSIS_NAME`. 401 carries the complete nested reference;
+/// 402 carries only the chassis id, so the sync's detail lookup fills its
+/// name and member count.
+fn chassis_devices() -> Vec<serde_json::Value> {
+    let mut member1 = device(
+        401,
+        "stack-core-1",
+        Some("127.0.0.1/32"),
+        Some("cisco-ios"),
+        Some("dc1"),
+        Some("rack-1"),
+        &["prod"],
+    );
+    member1["virtual_chassis"] = chassis_reference(401);
+    let mut member2 = device(
+        402,
+        "stack-core-2",
+        Some("127.0.0.2/32"),
+        Some("cisco-ios"),
+        Some("dc1"),
+        Some("rack-1"),
+        &["prod"],
+    );
+    member2["virtual_chassis"] = serde_json::json!({ "id": CHASSIS_ID });
+    vec![member1, member2]
+}
+
 /// One address with the brief nested interface and device a `fields=` request
 /// returns. Ids 201 and 202 exercise the client's virtual-chassis filter.
 fn device_tab_ip(
@@ -509,6 +588,17 @@ fn device_detail_id(path: &str) -> Option<u64> {
     id.parse().ok()
 }
 
+/// Virtual-chassis id from its detail path
+/// (`/api/dcim/virtual-chassis/900/`), never from the list path.
+fn virtual_chassis_detail_id(path: &str) -> Option<u64> {
+    let rest = path.strip_prefix("/api/dcim/virtual-chassis/")?;
+    let id = rest.split(['/', '?']).next()?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
+}
+
 fn region_nodes() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "id": 1, "name": "EMEA", "slug": "emea", "parent": null,
@@ -589,10 +679,12 @@ fn error_response(scenario: &str) -> Option<ErrorResponse> {
 /// Scenarios the app-level suite can drive. `ok` is the initial state;
 /// switching keeps the base URL stable so a refresh reuses the same
 /// configured instance.
-pub(crate) const SCENARIOS: [&str; 8] = [
+pub(crate) const SCENARIOS: [&str; 10] = [
     "ok",
     "refresh",
     "device-tab",
+    "chassis",
+    "chassis-lookup-error",
     "unauthorized",
     "forbidden",
     "throttled",
@@ -698,7 +790,13 @@ fn respond(state: &MockState, _method: &str, path: &str) -> (u16, String, Vec<(S
             return (
                 200,
                 serde_json::json!({
-                    "count": if scenario == "device-tab" { 1 } else { DEVICE_COUNT },
+                    "count": if scenario == "device-tab" {
+                        1
+                    } else if is_chassis_scenario(&scenario) {
+                        CHASSIS_MEMBER_COUNT
+                    } else {
+                        DEVICE_COUNT
+                    },
                     "next": null,
                     "previous": null,
                     "results": []
@@ -725,6 +823,8 @@ fn respond(state: &MockState, _method: &str, path: &str) -> (u16, String, Vec<(S
         let device_tab = scenario == "device-tab";
         let (first, second) = if device_tab {
             (device_tab_devices(), vec![])
+        } else if is_chassis_scenario(&scenario) {
+            (chassis_devices(), vec![])
         } else if scenario == "refresh" {
             (refresh_page1(), refresh_page2())
         } else {
@@ -739,7 +839,7 @@ fn respond(state: &MockState, _method: &str, path: &str) -> (u16, String, Vec<(S
             }
             return page(None, second);
         }
-        let next = if device_tab {
+        let next = if device_tab || is_chassis_scenario(&scenario) {
             None
         } else {
             Some(format!(
@@ -748,6 +848,18 @@ fn respond(state: &MockState, _method: &str, path: &str) -> (u16, String, Vec<(S
             ))
         };
         return page(next, first);
+    }
+    if path.starts_with("/api/dcim/virtual-chassis/") {
+        // The detail lookup the sync makes only for a reference missing its
+        // name or member count. `chassis-lookup-error` proves a failed lookup
+        // keeps the device under its own name.
+        if scenario == "chassis-lookup-error" {
+            return (500, r#"{"detail":"Server error"}"#.to_string(), vec![]);
+        }
+        return match virtual_chassis_detail_id(path) {
+            Some(id) if id == CHASSIS_ID => (200, virtual_chassis_detail().to_string(), vec![]),
+            _ => (404, r#"{"detail":"Not found"}"#.to_string(), vec![]),
+        };
     }
     if path.starts_with("/api/ipam/ip-addresses/") {
         if scenario == "device-tab" {
