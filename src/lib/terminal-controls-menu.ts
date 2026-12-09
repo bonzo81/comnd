@@ -222,9 +222,9 @@ export function buildControlsMenu(): HTMLElement {
   const nav = document.createElement("span");
   nav.className = "ctx-search-nav";
   nav.hidden = true;
-  for (const [step, label, glyph] of [
-    ["prev", "Previous match", "↑"],
-    ["next", "Next match", "↓"],
+  for (const [step, label] of [
+    ["prev", "Previous match"],
+    ["next", "Next match"],
   ] as const) {
     const button = document.createElement("button");
     button.type = "button";
@@ -232,7 +232,7 @@ export function buildControlsMenu(): HTMLElement {
     button.dataset.step = step;
     button.setAttribute("aria-label", label);
     button.title = label;
-    button.textContent = glyph;
+    button.innerHTML = icons.chevron;
     nav.appendChild(button);
   }
 

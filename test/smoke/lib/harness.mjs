@@ -393,7 +393,7 @@ export async function expandNavGroup(browser, groupId) {
   const collapsed = () => browser.execute((sel) => {
     const row = document.querySelector(sel);
     if (!row) return true;
-    return (row.querySelector(".nav-toggle")?.textContent ?? "").includes("▸");
+    return row.querySelector(".nav-item")?.getAttribute("aria-expanded") !== "true";
   }, selector);
   if (await collapsed()) {
     await actOn(browser, `${selector} .nav-item`);

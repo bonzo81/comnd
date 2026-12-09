@@ -70,18 +70,38 @@
   outline-offset: -1px;
 }
 
-/* Platform tag. A tracked uppercase label in the UI face, not a bracketed
-   mono token: brackets are terminal decoration, and the accent colour already
-   carries the platform identity. */
+/* Platform identity as a faceplate: a fixed 44×20 plate the column can align
+   on, a hairline bezel drawn in the platform's own colour, and the monogram
+   engraved inside it. Still a tracked word in the UI face, not a bracketed
+   mono token — but now every row starts at the same edge whatever the code
+   length, and a five-letter JUNOS no longer stretches its row. The plate is
+   never filled, so the row's own hover and selection tints show through it. */
 .hs-host-badge {
-  font-size: var(--font-size-xs);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 20px;
+  padding: 0 var(--space-1);
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-accent);
+  font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--font-tracking-label);
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
-  color: var(--color-accent);
-  min-width: 44px;
-  text-align: center;
-  flex-shrink: 0;
+}
+
+.hs-host-badge::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  opacity: 0.26;
+  pointer-events: none;
 }
 
 .hs-host-info {

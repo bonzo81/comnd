@@ -44,20 +44,28 @@
 }
 
 .title-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 44px;
   height: 44px;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-2xl);
-  line-height: var(--font-leading-solid);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 
 .title-bar-btn:hover {
   background: var(--color-surface-hover);
   color: var(--color-text-primary);
+}
+
+/* Pressed reads as contact: the mark gives 1px, the same reflex the icon-only
+   buttons carry. */
+.title-bar-btn:active {
+  transform: scale(0.92);
 }
 
 .title-bar-btn:last-child:hover {
@@ -168,12 +176,44 @@
   color: var(--color-text-secondary);
 }
 
-.sb-dot {
-  color: var(--color-text-tertiary);
+/* Live-session LED. A port light, not a bullet: hollow when the app holds no
+   session, solid success when one is up, breathing while a session dials. The
+   ring is a border on the element itself, so nothing glows — at 7px a halo is
+   decoration, and this reads as a physical indicator instead. */
+.sb-led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--color-text-tertiary);
+  border-radius: 50%;
+  background: transparent;
+  box-sizing: border-box;
 }
 
-.sb-dot.on {
-  color: var(--color-success);
+.sb-led.is-lit {
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.sb-led.is-connecting {
+  border-color: var(--color-text-secondary);
+  background: var(--color-text-secondary);
+  animation: sb-led-dial 1.6s ease-in-out infinite;
+}
+
+@keyframes sb-led-dial {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-led.is-connecting {
+    animation: none;
+  }
+  .title-bar-btn {
+    transition: none;
+  }
 }
 
 .statusbar-btn {
@@ -296,6 +336,11 @@
   transition: color 0.12s ease, transform 0.12s ease;
 }
 
+.session-menu-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
 .session-menu-trigger[aria-expanded="true"] .session-menu-chevron {
   color: var(--color-accent);
   transform: rotate(90deg);
@@ -346,10 +391,11 @@
   vertical-align: -2px;
 }
 
+/* The window controls are drawn on their own 10px grid (src/lib/icons.ts), so
+   each mark is a 1px hairline instead of a 24px path scaled down to blur. */
 .title-bar-btn svg {
-  width: 20px !important;
-  height: 20px !important;
-  vertical-align: -3px;
+  width: 10px;
+  height: 10px;
 }
 
 /* ─── Import job indicator (title bar, docs/10 UX) ─── */

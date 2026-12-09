@@ -6,7 +6,27 @@
 const svg = (inner: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 
+/**
+ * Window controls get their own 10×10 grid because they are drawn, not scaled:
+ * a 24px path shrunk to 10px lands stroke 2 on 0.83 device px and blurs. On the
+ * native grid every mark is a 1px hairline on integer boundaries, the geometry
+ * Windows uses for the same buttons in a 44px hit target.
+ */
+const winSvg = (inner: string) =>
+  `<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${inner}</svg>`;
+
 export const icons = {
+  /** Disclosure chevron: right at rest, rotated 90° by CSS when open. */
+  chevron: svg('<path d="m9 18 6-6-6-6"/>'),
+  arrowRight: svg('<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>'),
+  terminal: svg('<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>'),
+  folderPlus: svg(
+    '<path d="M4 7a2 2 0 0 1 2-2h3.2a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z"/><path d="M12 11v4M10 13h4"/>',
+  ),
+  winMinimize: winSvg('<path d="M1 5.5h8"/>'),
+  winMaximize: winSvg('<rect x="1.5" y="1.5" width="7" height="7"/>'),
+  winRestore: winSvg('<path d="M3.5 3.5v-2h5v5h-2"/><rect x="1.5" y="3.5" width="5" height="5"/>'),
+  winClose: winSvg('<path d="m1.5 1.5 7 7M8.5 1.5l-7 7"/>'),
   panelLeft: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>'),
   events: svg('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3" cy="6" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="3" cy="18" r="1"/>'),
   sun: svg(
