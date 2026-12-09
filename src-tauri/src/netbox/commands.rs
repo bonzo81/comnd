@@ -147,7 +147,19 @@ async fn netbox_sync_impl(state: &AppState) -> Result<SyncReport, String> {
         let platforms = state.platforms.lock().map_err(|e| e.to_string())?;
         config.platform_policy(&platforms)
     };
-    NetBoxInventory::sync(&state.netbox, config, token, policy).await
+    let report = NetBoxInventory::sync(&state.netbox, config, token, policy).await?;
+    // The setting can be turned off while the sync awaits HTTP. The cache is
+    // published by the sync using its snapshot, so re-read the saved value
+    // and prune here when it no longer allows addressless rows.
+    let include_without_primary_ip = {
+        let store = state.config.lock().map_err(|e| e.to_string())?;
+        NetBoxConfig::from_json(store.host_source_config("netbox")).show_devices_without_primary_ip
+    };
+    if !include_without_primary_ip {
+        let mut netbox = state.netbox.lock().map_err(|e| e.to_string())?;
+        netbox.retain_with_primary_ip()?;
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -376,10 +388,13 @@ mod tests {
             )
             .unwrap();
 
-        // Turning the setting off drops the entries it cached.
+        // Turning the setting off drops the entries it cached. A Password
+        // credential with no supplied secret keeps the keyring step a no-op,
+        // so this test never touches (or clears) a real default password.
         let config = NetBoxConfig {
             enabled: true,
             show_devices_without_primary_ip: false,
+            default_credential: Some(CredentialSource::Password),
             ..Default::default()
         };
         netbox_save_config_impl(&state, config, None).unwrap();

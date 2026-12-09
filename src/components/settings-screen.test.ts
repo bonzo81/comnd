@@ -189,6 +189,28 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     expect(onTreeChanged).not.toHaveBeenCalled();
   });
 
+  it("saves a queued edit after the pane is switched away", async () => {
+    const { container, screen, toggle, holds, savedCount, stored } = await renderHeldSaves();
+    const username = container.querySelector<HTMLInputElement>("#netbox-default-username")!;
+
+    // First save is held; the second edit queues behind it with its own
+    // captured form, then the pane is torn down.
+    username.value = "netadmin";
+    username.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(savedCount()).toBe(1));
+    toggle.click();
+    screen.setItem("general");
+
+    holds[0]();
+    await vi.waitFor(() => expect(savedCount()).toBe(2));
+    holds[1]();
+
+    await vi.waitFor(() => {
+      expect(stored().default_username).toBe("netadmin");
+      expect(stored().use_master_primary_ip).toBe(true);
+    });
+  });
+
   it("refreshes the tree when a save fails after committing", async () => {
     const { h, screen, toggle } = await renderHeldSaves();
     // Models netbox_save_config_impl: the config write lands, then keyring
@@ -207,6 +229,9 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     await vi.waitFor(() => expect(onTreeChanged).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(toggle.checked).toBe(true));
     expect(committed!.use_master_primary_ip).toBe(true);
+    // The recovery re-reads the cache, so a prune that landed with the
+    // committed config is reflected instead of assumed away.
+    await vi.waitFor(() => expect(h.ipc.calls("netbox_get_devices").length).toBeGreaterThan(0));
     expect(document.body.textContent).toContain("Failed to save NetBox settings");
   });
 });

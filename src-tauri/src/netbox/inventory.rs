@@ -63,6 +63,26 @@ pub(crate) fn build_entries(
         fetched: raw.len(),
         ..Default::default()
     };
+    // The chassis roster is taken from the whole device list, before any row
+    // is filtered out, so the tooltip can name members this cache does not
+    // hold (no primary IP, or a platform policy that skips them).
+    let mut rosters: HashMap<u64, Vec<(u32, u64, String)>> = HashMap::new();
+    for d in raw {
+        if let Some(chassis_id) = d.chassis_id {
+            rosters.entry(chassis_id).or_default().push((
+                d.vc_position.unwrap_or(u32::MAX),
+                d.netbox_id,
+                sanitize_name(&d.name, d.netbox_id),
+            ));
+        }
+    }
+    let rosters: HashMap<u64, Vec<String>> = rosters
+        .into_iter()
+        .map(|(id, mut members)| {
+            members.sort_by_key(|(position, netbox_id, _)| (*position, *netbox_id));
+            (id, members.into_iter().map(|(_, _, name)| name).collect())
+        })
+        .collect();
     let mut entries = Vec::with_capacity(raw.len());
     for d in raw {
         if d.address.is_none() {
@@ -93,6 +113,10 @@ pub(crate) fn build_entries(
                 chassis_name: d.chassis_name.clone(),
                 chassis_member_count: d.chassis_member_count,
                 chassis_master: d.chassis_master,
+                chassis_members: d
+                    .chassis_id
+                    .and_then(|id| rosters.get(&id).cloned())
+                    .unwrap_or_default(),
                 vc_position: d.vc_position,
                 enabled: true,
                 overlay: DeviceOverlay::default(),
@@ -207,16 +231,25 @@ impl NetBoxInventory {
             .iter()
             .map(|d| (d.netbox_id, (d.enabled, d.overlay.clone())))
             .collect();
+        // Preferences of rows pruned while the device was addressless come
+        // back with the device; entries for devices still present at the end
+        // are dropped.
+        let mut pruned = std::mem::take(&mut cache.pruned);
         cache.devices = devices
             .into_iter()
             .map(|mut d| {
                 if let Some((enabled, overlay)) = old.get(&d.netbox_id) {
                     d.enabled = *enabled;
                     d.overlay = overlay.clone();
+                    pruned.remove(&d.netbox_id);
+                } else if let Some(saved) = pruned.remove(&d.netbox_id) {
+                    d.enabled = saved.enabled;
+                    d.overlay = saved.overlay;
                 }
                 d
             })
             .collect();
+        cache.pruned = pruned;
         cache.version = CACHE_VERSION;
         cache.geo = geo;
         cache.includes_without_primary_ip = includes_without_primary_ip;
@@ -234,20 +267,41 @@ impl NetBoxInventory {
 
     /// Drop cached devices that have no primary IP. Used when the user turns
     /// `show_devices_without_primary_ip` off, so the cache matches the
-    /// setting without another sync.
+    /// setting without another sync. Each removed row's enable flag and
+    /// overlay are kept for a later refresh. The cache is only published
+    /// after the write succeeds, and a flag-only change is still saved.
     pub fn retain_with_primary_ip(&mut self) -> Result<(), String> {
-        let cache = self.store.get_mut();
-        let before = cache.devices.len();
-        cache.devices.retain(|d| d.address.is_some());
-        let removed = before - cache.devices.len();
-        cache.includes_without_primary_ip = false;
-        if removed > 0 {
-            self.store.save()?;
-            log::info!(
-                "NetBox cache pruned {} device(s) without a primary IP",
-                removed
+        let mut next = self.store.get().clone();
+        let before = next.devices.len();
+        let mut kept = Vec::with_capacity(before);
+        let mut removed = Vec::new();
+        for device in std::mem::take(&mut next.devices) {
+            if device.address.is_some() {
+                kept.push(device);
+            } else {
+                removed.push(device);
+            }
+        }
+        next.devices = kept;
+        for device in &removed {
+            next.pruned.insert(
+                device.netbox_id,
+                super::cache::PrunedPreferences {
+                    enabled: device.enabled,
+                    overlay: device.overlay.clone(),
+                },
             );
         }
+        let flag_changed = next.includes_without_primary_ip;
+        next.includes_without_primary_ip = false;
+        if removed.is_empty() && !flag_changed {
+            return Ok(());
+        }
+        self.store.replace(next)?;
+        log::info!(
+            "NetBox cache pruned {} device(s) without a primary IP",
+            removed.len()
+        );
         Ok(())
     }
 
@@ -334,6 +388,7 @@ mod tests {
                 chassis_name: Some("core-sw".into()),
                 chassis_member_count: Some(2),
                 chassis_master: true,
+                chassis_master_known: true,
                 vc_position: Some(1),
             },
             RawNetBoxDevice {
@@ -350,6 +405,7 @@ mod tests {
                 chassis_name: None,
                 chassis_member_count: None,
                 chassis_master: false,
+                chassis_master_known: false,
                 vc_position: None,
             },
         ];
@@ -682,6 +738,87 @@ mod tests {
         assert_eq!(devices[0].name, "core-sw-1");
         assert_eq!(devices[0].chassis_name, None, "device name is preserved");
         assert_eq!(devices[0].chassis_member_count, None);
+    }
+
+    /// The chassis roster is taken from the whole device list, so it names
+    /// members the cache does not hold and orders them by VC position.
+    #[test]
+    fn test_build_entries_carries_the_full_chassis_roster() {
+        let member = |id: u64, name: &str, address: Option<&str>, position: u32| RawNetBoxDevice {
+            netbox_id: id,
+            name: name.into(),
+            address: address.map(str::to_string),
+            platform_slug: Some("cisco-ios".into()),
+            site_slug: Some("dc1".into()),
+            location_slug: None,
+            tags: vec![],
+            status: "active".into(),
+            description: String::new(),
+            chassis_id: Some(900),
+            chassis_name: Some("core-sw".into()),
+            chassis_member_count: Some(3),
+            chassis_master: position == 2,
+            chassis_master_known: true,
+            vc_position: Some(position),
+        };
+        let raw = vec![
+            member(11, "core-sw-1", None, 3),
+            member(12, "core-sw-2", Some("10.0.0.2"), 2),
+            member(13, "core-sw-3", Some("10.0.0.3"), 1),
+        ];
+        let (entries, report) = build_entries(&raw, &PlatformPolicy::default(), false);
+        // The addressless member is not cached, but it is in every roster.
+        assert_eq!(entries.len(), 2);
+        assert_eq!(report.no_primary_ip, 1);
+        let roster: Vec<String> = ["core-sw-3", "core-sw-2", "core-sw-1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(entries.iter().all(|e| e.chassis_members == roster));
+    }
+
+    /// Preferences of a pruned addressless row survive a later sync.
+    #[test]
+    fn test_prune_keeps_preferences_and_a_later_sync_restores_them() {
+        let dir = TempDir::new("netbox-prune-prefs");
+        let mut store = NetBoxInventory::new(&dir).unwrap();
+        let mut ip_less = sample_entry(2, true);
+        ip_less.address = None;
+        ip_less.enabled = false;
+        ip_less.overlay.notes = Some("lab switch".into());
+        store
+            .apply_sync(
+                SyncReport::default(),
+                vec![sample_entry(1, true), ip_less.clone()],
+                NetBoxGeo::default(),
+                true,
+            )
+            .unwrap();
+
+        store.retain_with_primary_ip().unwrap();
+        assert_eq!(store.get().devices.len(), 1);
+        let saved = store.get().pruned.get(&2).expect("preferences kept");
+        assert!(!saved.enabled);
+        assert_eq!(saved.overlay.notes.as_deref(), Some("lab switch"));
+
+        // The device returns in a later sync: its preferences come back.
+        store
+            .apply_sync(
+                SyncReport::default(),
+                vec![sample_entry(1, true), ip_less],
+                NetBoxGeo::default(),
+                true,
+            )
+            .unwrap();
+        let restored = store
+            .get()
+            .devices
+            .iter()
+            .find(|d| d.netbox_id == 2)
+            .expect("device restored");
+        assert!(!restored.enabled, "the disabled flag survives the prune");
+        assert_eq!(restored.overlay.notes.as_deref(), Some("lab switch"));
+        assert!(store.get().pruned.is_empty());
     }
 
     #[test]

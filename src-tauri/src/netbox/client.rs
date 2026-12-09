@@ -42,8 +42,13 @@ pub struct RawNetBoxDevice {
     /// Number of devices in the chassis.
     pub chassis_member_count: Option<u32>,
     /// True when this device is the chassis master (NetBox
-    /// `virtual_chassis.master`).
+    /// `virtual_chassis.master`). Unknown references are completed from the
+    /// chassis detail, which is why `chassis_master_known` exists.
     pub chassis_master: bool,
+    /// Whether the device list told us who the chassis master is. The detail
+    /// fallback may fill it later.
+    #[serde(default)]
+    pub chassis_master_known: bool,
     /// Device position inside the chassis (NetBox `vc_position`), used to
     /// order members deterministically.
     pub vc_position: Option<u32>,
@@ -156,6 +161,7 @@ fn parse_device(v: &serde_json::Value) -> Option<RawNetBoxDevice> {
         chassis_name: chassis.name,
         chassis_member_count: chassis.member_count,
         chassis_master: chassis.master_id == Some(netbox_id),
+        chassis_master_known: chassis.master_id.is_some(),
         vc_position,
     })
 }
@@ -687,6 +693,7 @@ mod readonly_http {
 
     /// GET-only wrapper around `reqwest::Client`. The private field makes
     /// the write verbs unreachable outside this module.
+    #[derive(Clone)]
     pub struct ReadOnlyHttp {
         inner: reqwest::Client,
     }
@@ -724,6 +731,7 @@ mod readonly_http {
 }
 use readonly_http::ReadOnlyHttp;
 
+#[derive(Clone)]
 pub struct NetBoxClient {
     base_url: String,
     token: String,
@@ -731,6 +739,11 @@ pub struct NetBoxClient {
 }
 
 const MAX_PAGES: usize = 200;
+/// Incomplete chassis references are completed this many at a time.
+const CHASSIS_LOOKUP_CONCURRENCY: usize = 4;
+/// Total time the optional chassis enrichment may add to a sync. Rows from
+/// lookups that finished before the deadline keep their metadata.
+const CHASSIS_LOOKUP_DEADLINE: Duration = Duration::from_secs(15);
 
 impl NetBoxClient {
     /// 30s-timeout client. `base_url` must be `http://` or `https://` —
@@ -906,37 +919,75 @@ impl NetBoxClient {
     /// NetBox's nested `virtual_chassis` object normally carries both `name`
     /// and `member_count`, so a normal sync makes no extra request. When a
     /// deployment (or an older/proxied API shape) returns a reference missing
-    /// either field, fetch the chassis detail once per distinct chassis and
-    /// fill in only what the list omitted. Every failure is logged and
+    /// any of that, the chassis detail fills in only what the list omitted.
+    ///
+    /// The lookups run four at a time and share one deadline: a stalled detail
+    /// endpoint delays cache publication by at most that deadline, and rows
+    /// from lookups that completed are kept. Every failure is logged and
     /// ignored: the device keeps its own name and stays in the sync.
     async fn resolve_incomplete_chassis(&self, devices: &mut [RawNetBoxDevice]) {
         let mut ids: Vec<u64> = devices
             .iter()
             .filter(|d| {
                 d.chassis_id.is_some()
-                    && (d.chassis_name.is_none() || d.chassis_member_count.is_none())
+                    && (d.chassis_name.is_none()
+                        || d.chassis_member_count.is_none()
+                        || !d.chassis_master_known)
             })
             .filter_map(|d| d.chassis_id)
             .collect();
         ids.sort_unstable();
         ids.dedup();
-        for id in ids {
-            match self.fetch_virtual_chassis(id).await {
-                Ok(chassis) => {
-                    for d in devices.iter_mut().filter(|d| d.chassis_id == Some(id)) {
-                        if d.chassis_name.is_none() {
-                            d.chassis_name = chassis.name.clone();
-                        }
-                        if d.chassis_member_count.is_none() {
-                            d.chassis_member_count = chassis.member_count;
-                        }
+        if ids.is_empty() {
+            return;
+        }
+
+        let work = async {
+            for chunk in ids.chunks(CHASSIS_LOOKUP_CONCURRENCY) {
+                let mut lookups = tokio::task::JoinSet::new();
+                for id in chunk {
+                    let id = *id;
+                    let client = self.clone();
+                    lookups.spawn(async move { (id, client.fetch_virtual_chassis(id).await) });
+                }
+                while let Some(joined) = lookups.join_next().await {
+                    match joined {
+                        Ok((id, Ok(chassis))) => Self::apply_chassis(devices, id, &chassis),
+                        Ok((id, Err(e))) => log::warn!(
+                            "NetBox virtual chassis {} lookup failed: {} — device keeps its own name",
+                            id,
+                            e
+                        ),
+                        Err(e) => log::warn!("NetBox chassis lookup task failed: {}", e),
                     }
                 }
-                Err(e) => log::warn!(
-                    "NetBox virtual chassis {} lookup failed: {} — device keeps its own name",
-                    id,
-                    e
-                ),
+            }
+        };
+        if tokio::time::timeout(CHASSIS_LOOKUP_DEADLINE, work)
+            .await
+            .is_err()
+        {
+            log::warn!(
+                "NetBox chassis enrichment passed its {}s deadline — the device list keeps the metadata it has",
+                CHASSIS_LOOKUP_DEADLINE.as_secs()
+            );
+        }
+    }
+
+    /// Fill only the chassis fields the device list omitted.
+    fn apply_chassis(devices: &mut [RawNetBoxDevice], id: u64, chassis: &ChassisRef) {
+        for device in devices.iter_mut().filter(|d| d.chassis_id == Some(id)) {
+            if device.chassis_name.is_none() {
+                device.chassis_name = chassis.name.clone();
+            }
+            if device.chassis_member_count.is_none() {
+                device.chassis_member_count = chassis.member_count;
+            }
+            if !device.chassis_master_known {
+                if let Some(master_id) = chassis.master_id {
+                    device.chassis_master = master_id == device.netbox_id;
+                    device.chassis_master_known = true;
+                }
             }
         }
     }
@@ -1769,7 +1820,8 @@ mod tests {
                     if path.starts_with("/api/dcim/devices") {
                         let mut d = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
                         d["virtual_chassis"] = serde_json::json!({
-                            "id": 77, "name": "core-sw", "member_count": 2
+                            "id": 77, "name": "core-sw", "member_count": 2,
+                            "master": { "id": 1, "name": "core-sw-1" }
                         });
                         page(None, vec![d])
                     } else {
@@ -1870,6 +1922,54 @@ mod tests {
             "the nested name wins; only the missing field is filled"
         );
         assert_eq!(result.devices[0].chassis_member_count, Some(2));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn test_fetch_devices_fills_the_master_from_the_detail_response() {
+        // The list carries only the chassis id, so neither member is known to
+        // be the master; the detail names device 2, and only 2 may be flagged.
+        let (base, server) = start_mock(|_| {
+            Arc::new(|_, path, _| {
+                if path.starts_with("/api/dcim/devices") {
+                    let mut first = device_json(1, Some("core-sw-1"), Some("10.0.0.1/24"));
+                    first["virtual_chassis"] = serde_json::json!({ "id": 77 });
+                    let mut second = device_json(2, Some("core-sw-2"), Some("10.0.0.2/24"));
+                    second["virtual_chassis"] = serde_json::json!({ "id": 77 });
+                    page(None, vec![first, second])
+                } else if path.starts_with("/api/dcim/virtual-chassis/77") {
+                    (
+                        200,
+                        serde_json::json!({
+                            "id": 77,
+                            "name": "core-sw",
+                            "master": { "id": 2, "name": "core-sw-2" },
+                            "member_count": 2
+                        })
+                        .to_string(),
+                        vec![],
+                    )
+                } else {
+                    page(None, vec![])
+                }
+            })
+        })
+        .await;
+
+        let client = NetBoxClient::new(&base, "t", false).unwrap();
+        let result = client
+            .fetch_devices(&NetBoxFilters::default())
+            .await
+            .unwrap();
+        assert!(
+            !result.devices[0].chassis_master,
+            "device 1 is not the master"
+        );
+        assert!(
+            result.devices[1].chassis_master,
+            "the detail response names device 2 the master"
+        );
+        assert!(result.devices.iter().all(|d| d.chassis_master_known));
         server.abort();
     }
 

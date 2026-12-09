@@ -132,6 +132,21 @@ describe("nav panel virtual chassis", () => {
     expect(cbs.onConnectHost).toHaveBeenCalledWith("netbox:vc:900");
   });
 
+  it("reveals a matching member while the chassis stays collapsed", async () => {
+    await panel.refresh();
+    expect(row("netbox:2")).toBeNull();
+
+    const input = container.querySelector<HTMLInputElement>("#nav-host-search")!;
+    input.value = "core-sw-2";
+    input.dispatchEvent(new Event("input"));
+
+    await wait(0);
+    expect(row("netbox:2")).toBeTruthy();
+    expect(row("netbox:vc:900")).toBeTruthy();
+    // The reveal is temporary, not saved state.
+    expect(localStorage.getItem("comnd.nav.expandedChassis")).toBeNull();
+  });
+
   it("renders exactly one badge for the chassis branch", async () => {
     await panel.refresh();
     expect(container.querySelectorAll(".nav-host-badge")).toHaveLength(1);
@@ -149,5 +164,69 @@ describe("nav panel virtual chassis", () => {
     panel.refreshSessionDots();
     expect(dot.getAttribute("title")).toBe("No primary IP — cannot connect");
     expect(dot.classList.contains("dot-ok")).toBe(false);
+  });
+});
+
+describe("nav panel incremental group expansion", () => {
+  it("does not duplicate nested members when a group expands", async () => {
+    const h = createHarness();
+    h.ipc.mock("get_host_groups", [h.fixtures.hostGroup({ id: "g1", name: "DC1", parent_id: null })]);
+    const parent = { group_id: "g1", parent_host_id: "netbox:vc:900" };
+    h.ipc.mock("get_hosts", [
+      h.fixtures.host({
+        id: "netbox:vc:900",
+        display_name: "core-sw",
+        hostname: "",
+        source: "netbox",
+        group_id: "g1",
+        netbox_chassis_member_count: 2,
+      }),
+      h.fixtures.host({
+        id: "netbox:1",
+        display_name: "core-sw-1",
+        hostname: "10.0.0.1",
+        source: "netbox",
+        netbox_chassis_member_count: 2,
+        ...parent,
+      }),
+      h.fixtures.host({
+        id: "netbox:2",
+        display_name: "core-sw-2",
+        hostname: "10.0.0.2",
+        source: "netbox",
+        netbox_chassis_member_count: 2,
+        ...parent,
+      }),
+    ]);
+    localStorage.removeItem("comnd.nav.expandedGroups");
+    localStorage.removeItem("comnd.nav.expandedChassis");
+    const container = h.mount();
+    const panel = new NavPanel(container, {
+      onSelectHost: vi.fn(),
+      onConnectHost: vi.fn(),
+      onEditHost: vi.fn(),
+      onKbTab: vi.fn(),
+      onOpenReplay: vi.fn(),
+      onNewConnection: vi.fn(),
+      onAddHostToGroup: vi.fn(),
+      onTreeChanged: vi.fn(),
+      getActiveSessions: () => new Set<string>(),
+    });
+    await panel.refresh();
+
+    // Expanding the group inserts the chassis, then re-renders its members.
+    container.querySelector<HTMLElement>('.nav-group-row[data-group-id="g1"] > .nav-item')!.click();
+    await wait(0);
+
+    for (const id of ["netbox:vc:900", "netbox:1", "netbox:2"]) {
+      const count = container.querySelectorAll(`.nav-host-row[data-host-id="${id}"]`).length;
+      expect(count, `${id} rendered once`).toBeLessThanOrEqual(1);
+    }
+    // Expanding the chassis adds its members once each.
+    container.querySelector<HTMLElement>('.nav-item[data-host-id="netbox:vc:900"]')!.click();
+    await wait(260);
+    for (const id of ["netbox:1", "netbox:2"]) {
+      expect(container.querySelectorAll(`.nav-host-row[data-host-id="${id}"]`).length, id).toBe(1);
+    }
   });
 });

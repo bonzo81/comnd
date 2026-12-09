@@ -1130,8 +1130,10 @@ class App {
   private async onConnect(host: Host) {
     // A chassis row is a tree node with no address of its own: its members
     // are the connect targets. A NetBox device with no primary IP is listed
-    // for visibility only.
+    // for visibility only. Both leave the host-list keys as connectToHost()
+    // left them, so restore them before refusing.
     if (host.id.startsWith("netbox:vc:")) {
+      this.restoreConnectionsKeyboard();
       log.info(LogTag.Netbox, `Connect blocked: ${host.id} is a chassis row`);
       showToast(
         "This is a virtual chassis — connect to one of its members",
@@ -1141,6 +1143,7 @@ class App {
       return;
     }
     if (isNetboxHostId(host.id) && host.hostname.trim() === "") {
+      this.restoreConnectionsKeyboard();
       log.info(LogTag.Netbox, `Connect blocked: ${host.id} has no primary IP`);
       showToast(
         "This device has no primary IP in NetBox — set one to connect",

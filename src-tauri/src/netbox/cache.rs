@@ -14,6 +14,22 @@ use super::{NetBoxDeviceEntry, NetBoxGeo, SyncReport};
 
 pub(crate) const CACHE_VERSION: u32 = 2;
 
+/// User-owned device preferences kept after the device row is pruned. Turning
+/// "Show devices with no primary IP" off drops those rows, but the device can
+/// return on a later refresh; its enable flag and overlay must survive (issue
+/// #326 review).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrunedPreferences {
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub overlay: super::DeviceOverlay,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetBoxCache {
     #[serde(default)]
@@ -24,6 +40,10 @@ pub struct NetBoxCache {
     pub sync_report: Option<SyncReport>,
     #[serde(default)]
     pub devices: Vec<NetBoxDeviceEntry>,
+    /// Preferences of rows pruned by turning the addressless-device setting
+    /// off, keyed by NetBox device id. Restored when the device returns.
+    #[serde(default)]
+    pub pruned: std::collections::HashMap<u64, PrunedPreferences>,
     /// Geography tables for the nav-tree hierarchy (v2): regions, sites,
     /// locations with parent links. Empty on pre-v2 caches — the tree
     /// degrades to slug-named site → flat locations.
@@ -79,6 +99,18 @@ impl NetBoxCacheStore {
                 log::error!("Failed to write netbox cache to {}: {}", path.display(), e);
                 format!("Failed to write netbox cache: {}", e)
             })?;
+        }
+        Ok(())
+    }
+
+    /// Publish `next` only if it reaches disk: a failed write leaves the
+    /// in-memory cache exactly as it was, so a retry still sees the work it
+    /// has to do.
+    pub(crate) fn replace(&mut self, next: NetBoxCache) -> Result<(), String> {
+        let previous = std::mem::replace(&mut self.cache, next);
+        if let Err(e) = self.save() {
+            self.cache = previous;
+            return Err(e);
         }
         Ok(())
     }

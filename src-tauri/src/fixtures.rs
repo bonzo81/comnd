@@ -275,6 +275,7 @@ pub(crate) fn sample_entry(id: u64, enabled: bool) -> NetBoxDeviceEntry {
         chassis_name: None,
         chassis_member_count: None,
         chassis_master: false,
+        chassis_members: Vec::new(),
         vc_position: None,
         enabled,
         overlay: DeviceOverlay::default(),

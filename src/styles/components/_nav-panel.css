@@ -557,7 +557,7 @@ body.nav-resizing * {
    connection is unavailable. */
 .nav-host-dot-empty {
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--color-text-tertiary);
+  box-shadow: var(--shadow-inset-ring);
 }
 
 /* A virtual-chassis row: the stack glyph takes the connection dot's slot

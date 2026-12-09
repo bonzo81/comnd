@@ -16,7 +16,7 @@ switch into several unrelated hosts in the tree.
 
 | Key | Label | Default | Effect |
 |---|---|---|---|
-| `use_master_primary_ip` | Show only the master member | off | Lists just the chassis host and hides the other members. Off shows them beneath the chassis host, each connectable by its own address. |
+| `use_master_primary_ip` | Show only the master member | off | Lists just the chassis host and hides the other members **that have a primary IP**. Members with no primary IP stay listed while `show_devices_without_primary_ip` is on. |
 | `show_devices_without_primary_ip` | Show devices with no primary IP | off | Caches devices with no primary IP so they can be listed. Applies to every device, chassis or not. Turning it on needs a refresh; turning it off prunes the entries immediately. |
 
 The chassis model itself has no switch: a virtual chassis is always one host
@@ -33,16 +33,28 @@ what to cache:
 
 - a device with no address is counted in `SyncReport.no_primary_ip` and cached
   only when `show_devices_without_primary_ip` is on;
+- every cached device carries the **chassis roster** — the names of all
+  members, in `vc_position` order, taken from the full device list before any
+  row is filtered. The tooltip can name members the cache does not hold (no
+  primary IP, disabled, or skipped by the platform policy);
 - the cache records `includes_without_primary_ip`, so the settings UI can tell
   "the last sync included them" from "refresh needed" instead of guessing;
-- `NetBoxInventory::retain_with_primary_ip` prunes those entries when the
-  setting is turned off, without a sync.
+- `NetBoxInventory::retain_with_primary_ip` prunes those rows when the setting
+  is turned off, without a sync. Each pruned row's enable flag and overlay move
+  to `cache.pruned` and come back with the device on a later sync. The prune is
+  written to disk before the in-memory cache is published, and a flag-only
+  change is still saved;
+- a sync whose snapshot allowed addressless rows re-reads the saved setting
+  before returning and prunes again when it has been turned off in the
+  meantime.
 
 Chassis data comes from the nested `virtual_chassis` object on the device list
 (name, member count, master id) plus the device's `vc_position`. When a
-deployment returns only the chassis id, one `GET /api/dcim/virtual-chassis/<id>/`
-per distinct chassis fills the missing fields; any failure is logged and the
-device keeps its own name.
+deployment returns only the chassis id, the chassis detail fills the missing
+name, member count and master; lookups run four at a time under a 15-second
+whole-enrichment deadline, so a stalled detail endpoint cannot hold the cache
+hostage. Rows from lookups that finished keep their metadata, and any failure
+is logged: the device keeps its own name.
 
 ## Tree
 
@@ -68,12 +80,15 @@ Members are grouped by chassis id and ordered by `vc_position`, then device id:
    lists and global search, which stay connect targets.
 
 A chassis with no name (failed or absent lookup) is not treated as a chassis:
-its members stay ordinary hosts with their device names.
+the device whose own chassis name is missing stays an ordinary host even when
+its siblings form a chassis, so a failed lookup can never hide it.
 
 Devices outside a chassis, and members of an unnamed chassis, are listed when
 they have an address, or when `show_devices_without_primary_ip` is on. An
-address-less row is non-connectable: the tooltip shows `Hostname/IP —`, and the
-connect path refuses with a toast before any IPC.
+address-less row is non-connectable: its connection dot is hollow (ring
+3.75:1), the tooltip shows `Hostname/IP —`, and both the connect path and
+`resolve_connect_params` refuse with a toast/error before any IPC or credential
+lookup.
 
 ## Tests
 
@@ -81,11 +96,15 @@ connect path refuses with a toast before any IPC.
   `vc_position`, the detail fallback and its failure, the `chassis` and
   `chassis-lookup-error` mock scenarios.
 - `netbox/mod.rs`: chassis host, nested members, master-only, master-without-IP
-  fallback, show-without-IP, unnamed chassis, disabled member, member names.
-- `netbox/inventory.rs`: the sync gate, the cache flag, pruning.
+  fallback, show-without-IP, unnamed chassis, disabled member, member roster,
+  connect params without an address.
+- `netbox/inventory.rs`: the sync gate, the cache flag, pruning, pruned
+  preferences, the roster.
 - `hosts.rs`: handler-level merge for the chassis host and its children.
-- `nav-panel-virtual-chassis.test.ts`: badge, single-click expansion, collapse.
-- `settings-screen.test.ts`: toggle persistence, refresh hint, list pruning.
+- `nav-panel-virtual-chassis.test.ts`: badge, single-click expansion, collapse,
+  search reveal, incremental expansion without duplicates.
+- `settings-screen.test.ts`: toggle persistence, refresh hint, list pruning,
+  queued-save snapshot, failure recovery.
 - `host-tooltip.test.ts`: member count and the em dash for no address.
 
 ## Mock scenarios (debug builds)

@@ -79,6 +79,9 @@
   /* Shadows */
   --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
   --shadow-lg: 0 8px 24px rgba(0,0,0,0.5);
+  /* Hollow connection dot: a device listed without a primary IP cannot be
+     connected. The 1px inset ring follows --color-text-tertiary per theme. */
+  --shadow-inset-ring: inset 0 0 0 1px var(--color-text-tertiary);
 
   /* Ambient chrome tint (platform-specific, set via JS) */
   --color-chrome-tint: transparent;

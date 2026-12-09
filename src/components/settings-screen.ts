@@ -898,7 +898,7 @@ export class SettingsScreen {
 
           ${this.group("Devices")}
           ${this.switchRow("netbox-master-ip", "Show only the master member",
-            "Lists just the virtual-chassis host and hides the other members. Off shows every member beneath the chassis, each connecting by its own primary IP.",
+            "Lists just the virtual-chassis host and hides the other members that have a primary IP. Members with no primary IP stay listed while \"Show devices with no primary IP\" is on.",
             !!cfg?.use_master_primary_ip)}
           ${this.switchRow("netbox-show-no-ip", "Show devices with no primary IP",
             "Lists NetBox devices that have no primary IP, including chassis members. They are cached by a sync, so turning this on needs a refresh. They cannot be connected until NetBox has an address for them.",
@@ -1961,12 +1961,14 @@ export class SettingsScreen {
     return { config, password };
   }
 
-  /** Queue one autosave behind the previous one. Without this, two overlapping
-   *  saves both compare against the same committed config and the second can
-   *  skip the tree refresh that its own commit needed. */
+  /** Queue one autosave behind the previous one. The form is captured when
+   *  the edit happens: a queued save must not read a pane the user has since
+   *  switched away from, nor a switch restored by a failed save. */
   private queueNetboxAutosave(): void {
+    if (!this.container?.querySelector("#netbox-enabled")) return;
+    const { config, password } = this.collectNetboxConfig();
     this.netboxAutosaveQueue = this.netboxAutosaveQueue
-      .then(() => this.autosaveNetboxConfig())
+      .then(() => this.autosaveNetboxConfig(config, password))
       .catch(() => {});
   }
 
@@ -2018,9 +2020,10 @@ export class SettingsScreen {
   /** Silent config write for the auto-save fields (enable, filters, platform,
    *  default auth, certs). The URL is taken from the saved config, not the
    *  field — it only changes via Save Connection. No toast, no re-render. */
-  private async autosaveNetboxConfig(): Promise<void> {
-    if (!this.container?.querySelector("#netbox-enabled")) return;
-    const { config, password } = this.collectNetboxConfig();
+  private async autosaveNetboxConfig(
+    config: NetBoxConfig,
+    password: string | null,
+  ): Promise<void> {
     const showIpLessWasOff = !(this.netboxConfig?.show_devices_without_primary_ip ?? false);
     // What the tree currently shows. Used when this is the first save of the
     // session, before any tree state has been recorded.
@@ -2054,11 +2057,29 @@ export class SettingsScreen {
       this.refreshNetboxTree(treeBefore);
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
-      // A save can commit and then fail (keyring cleanup); read back the
-      // persisted value instead of assuming rejection means no write.
+      // A save can commit and then fail (keyring cleanup), and a committed
+      // setting off may already have pruned the cache. Read back the config,
+      // the cache status and the device list instead of assuming rejection
+      // means no write.
       try {
         this.netboxConfig = (await netboxGetConfig()).config;
+        try {
+          const status = await netboxGetStatus();
+          this.netboxIncludesIpLess = status.includes_without_primary_ip;
+          this.netboxLastSynced = status.last_synced;
+        } catch (statusErr) {
+          log.warn(LogTag.Netbox, "autosave status reload failed", statusErr);
+        }
+        try {
+          this.netboxDevices = await netboxGetDevices();
+        } catch (devicesErr) {
+          log.warn(LogTag.Netbox, "autosave device reload failed", devicesErr);
+        }
         this.restoreNetboxTreeSwitches();
+        this.updateNetboxNoIpHint();
+        const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
+        if (list) list.innerHTML = this.renderNetBoxDeviceList();
+        this.bindNetboxDeviceToggles();
         this.refreshNetboxTree(treeBefore);
       } catch (readErr) {
         log.error(LogTag.Netbox, "autosave reconciliation failed", readErr);

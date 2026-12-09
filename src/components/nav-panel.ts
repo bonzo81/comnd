@@ -750,7 +750,11 @@ export class NavPanel {
     const isChassis = host.id.startsWith("netbox:vc:");
     const children = this.childrenOf(host.id);
     const hasChildren = children.length > 0;
-    const expanded = this.expandedHosts.has(host.id);
+    // A search match inside a collapsed chassis reveals it, without touching
+    // the saved expansion state.
+    const searchReveal =
+      this.searchQuery !== "" && children.some((c) => this.hostVisible(c));
+    const expanded = this.expandedHosts.has(host.id) || searchReveal;
     const count = host.netbox_chassis_member_count;
     const badge =
       count != null && !host.parent_host_id
@@ -856,7 +860,9 @@ export class NavPanel {
     const depth = (parseInt(row.querySelector<HTMLElement>(".nav-item")?.style.paddingLeft ?? "12", 10) - 12) / 14;
     const children = this.groups.filter((g) => g.parent_id === groupId && (!keep || keep.has(g.id)));
     const groupHosts = sortByRecent(
-      this.hosts.filter((h) => h.group_id === groupId && this.hostVisible(h)),
+      this.hosts.filter(
+        (h) => h.group_id === groupId && !h.parent_host_id && this.hostBranchVisible(h),
+      ),
     );
     const frag = document.createDocumentFragment();
     for (const child of children) {
