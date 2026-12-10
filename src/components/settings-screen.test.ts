@@ -211,6 +211,81 @@ describe("SettingsScreen — NetBox virtual-chassis host names", () => {
     });
   });
 
+  it("keeps a newer queued switch when the save before it fails", async () => {
+    const h = createHarness();
+    let stored: NetBoxConfig = {
+      enabled: true,
+      show_empty_folders: false,
+      base_url: "https://netbox.example.com",
+      filters: { status: null, sites: [], roles: [], tags: [] },
+      platform_policy: "skip",
+      platform_fallback: null,
+      platform_overrides: {},
+      default_username: null,
+      default_port: 22,
+      default_credential: null,
+      allow_invalid_certs: false,
+      use_master_primary_ip: false,
+      show_devices_without_primary_ip: false,
+    };
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    h.ipc.mockImpl("netbox_get_config", () => ({ config: structuredClone(stored), has_token: false }));
+    h.ipc.mock("netbox_get_status", {
+      has_token: false,
+      has_default_pw: false,
+      last_synced: null,
+      includes_without_primary_ip: false,
+    });
+    h.ipc.mock("netbox_get_devices", []);
+    h.ipc.mock("list_providers", []);
+    const holds: Array<() => void> = [];
+    let saves = 0;
+    h.ipc.mockImpl("netbox_save_config", async (args) => {
+      saves += 1;
+      const fail = saves === 1;
+      await new Promise<void>((resolve) => holds.push(resolve));
+      // The first save is rejected before it writes anything, so the
+      // persisted switch stays off while the second save carries it on.
+      if (fail) throw new Error("validation failed");
+      stored = structuredClone(args.config as NetBoxConfig);
+      return structuredClone(stored);
+    });
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    screen.setItem("netbox");
+    const toggle = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>("#netbox-master-ip");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const username = container.querySelector<HTMLInputElement>("#netbox-default-username")!;
+
+    // A: switch on (held, then rejected). B: another edit queued behind it,
+    // whose snapshot also carries the switch.
+    toggle.click();
+    await vi.waitFor(() => expect(saves).toBe(1));
+    username.value = "netadmin";
+    username.dispatchEvent(new Event("change"));
+
+    holds[0](); // A fails: its recovery must not reset B's switch
+    await vi.waitFor(() => expect(saves).toBe(2));
+    expect(toggle.checked).toBe(true);
+
+    holds[1](); // B commits the queued value
+    await vi.waitFor(() => expect(stored.use_master_primary_ip).toBe(true));
+    expect(toggle.checked).toBe(true);
+
+    // A later unrelated edit keeps the committed switch.
+    username.value = "other-admin";
+    username.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(saves).toBe(3));
+    holds[2]();
+    await vi.waitFor(() => expect(stored.default_username).toBe("other-admin"));
+    expect(stored.use_master_primary_ip).toBe(true);
+  });
+
   it("refreshes the tree when a save fails after committing", async () => {
     const { h, screen, toggle } = await renderHeldSaves();
     // Models netbox_save_config_impl: the config write lands, then keyring
@@ -308,6 +383,51 @@ describe("SettingsScreen — NetBox devices with no primary IP", () => {
       notes: null,
       legacy_ssh: { kex: false, group1: false, mac: false, cipher: false },
     },
+  });
+
+  it("reconciles the device list and status line after a save that commits then fails", async () => {
+    const h = createHarness();
+    let config = baseConfig({ show_devices_without_primary_ip: true });
+    let devices = [device(1, "core-sw-1", "10.0.0.1"), device(2, "core-sw-2", null)];
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    h.ipc.mockImpl("netbox_get_config", () => ({ config: structuredClone(config), has_token: false }));
+    h.ipc.mockImpl("netbox_get_status", () => ({
+      has_token: false,
+      has_default_pw: false,
+      last_synced: null,
+      includes_without_primary_ip: devices.some((d) => d.address === null),
+    }));
+    h.ipc.mockImpl("netbox_get_devices", () => structuredClone(devices));
+    h.ipc.mock("list_providers", []);
+    let saves = 0;
+    h.ipc.mockImpl("netbox_save_config", (args) => {
+      saves += 1;
+      config = structuredClone(args.config as NetBoxConfig);
+      // The committed setting off pruned the addressless row before the
+      // keyring cleanup failed.
+      devices = devices.filter((d) => d.address !== null);
+      throw new Error("keyring cleanup failed");
+    });
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    screen.setItem("netbox");
+    await vi.waitFor(() => expect(container.querySelector("#netbox-show-no-ip")).not.toBeNull());
+    expect(container.querySelectorAll(".netbox-device-row")).toHaveLength(2);
+    const loadsBefore = h.ipc.calls("netbox_get_devices").length;
+
+    container.querySelector<HTMLInputElement>("#netbox-show-no-ip")!.click();
+
+    await vi.waitFor(() => expect(saves).toBe(1));
+    // The recovery re-read the cache rather than trusting the rejection.
+    await vi.waitFor(() =>
+      expect(h.ipc.calls("netbox_get_devices").length).toBeGreaterThan(loadsBefore),
+    );
+    await vi.waitFor(() => expect(container.querySelectorAll(".netbox-device-row")).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(container.querySelector("#netbox-status-line")?.textContent).toContain("1 device cached"),
+    );
   });
 
   it("defaults off and asks for a refresh when enabled", async () => {

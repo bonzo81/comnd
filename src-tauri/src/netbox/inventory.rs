@@ -801,11 +801,16 @@ mod tests {
         assert!(!saved.enabled);
         assert_eq!(saved.overlay.notes.as_deref(), Some("lab switch"));
 
-        // The device returns in a later sync: its preferences come back.
+        // The device returns in a later sync as a fresh row with default
+        // preferences: only the restore can bring them back.
+        let mut returned = sample_entry(2, true);
+        returned.address = None;
+        assert!(returned.enabled, "the fresh row starts enabled");
+        assert_eq!(returned.overlay.notes, None);
         store
             .apply_sync(
                 SyncReport::default(),
-                vec![sample_entry(1, true), ip_less],
+                vec![sample_entry(1, true), returned],
                 NetBoxGeo::default(),
                 true,
             )

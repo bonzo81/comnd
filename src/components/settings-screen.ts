@@ -1961,14 +1961,23 @@ export class SettingsScreen {
     return { config, password };
   }
 
+  /** Monotonic id of each queued autosave, so a finished save can tell
+   *  whether a newer edit is still waiting. Only the newest request may write
+   *  the switches back to the DOM: a failed older save must not erase the
+   *  value a newer queued edit is about to persist. */
+  private netboxRequestSeq = 0;
+  private netboxLatestRequest = 0;
+
   /** Queue one autosave behind the previous one. The form is captured when
    *  the edit happens: a queued save must not read a pane the user has since
    *  switched away from, nor a switch restored by a failed save. */
   private queueNetboxAutosave(): void {
     if (!this.container?.querySelector("#netbox-enabled")) return;
     const { config, password } = this.collectNetboxConfig();
+    const seq = ++this.netboxRequestSeq;
+    this.netboxLatestRequest = seq;
     this.netboxAutosaveQueue = this.netboxAutosaveQueue
-      .then(() => this.autosaveNetboxConfig(config, password))
+      .then(() => this.autosaveNetboxConfig(config, password, seq))
       .catch(() => {});
   }
 
@@ -2017,12 +2026,19 @@ export class SettingsScreen {
     hint.hidden = text === "";
   }
 
+  /** Re-render the cached-device count after the cache changed. */
+  private updateNetboxStatusLine(): void {
+    const line = this.container?.querySelector<HTMLElement>("#netbox-status-line");
+    if (line) line.textContent = this.netboxStatusLine();
+  }
+
   /** Silent config write for the auto-save fields (enable, filters, platform,
    *  default auth, certs). The URL is taken from the saved config, not the
    *  field — it only changes via Save Connection. No toast, no re-render. */
   private async autosaveNetboxConfig(
     config: NetBoxConfig,
     password: string | null,
+    seq: number,
   ): Promise<void> {
     const showIpLessWasOff = !(this.netboxConfig?.show_devices_without_primary_ip ?? false);
     // What the tree currently shows. Used when this is the first save of the
@@ -2054,6 +2070,10 @@ export class SettingsScreen {
       const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
       if (list) list.innerHTML = this.renderNetBoxDeviceList();
       this.bindNetboxDeviceToggles();
+      this.updateNetboxStatusLine();
+      // Only the newest edit may write the switches back: an older save that
+      // finished after a newer edit must leave that edit's visible value.
+      if (seq === this.netboxLatestRequest) this.restoreNetboxTreeSwitches();
       this.refreshNetboxTree(treeBefore);
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
@@ -2075,11 +2095,14 @@ export class SettingsScreen {
         } catch (devicesErr) {
           log.warn(LogTag.Netbox, "autosave device reload failed", devicesErr);
         }
-        this.restoreNetboxTreeSwitches();
+        // A newer queued edit owns the switches until it commits; only the
+        // newest request reconciles the DOM with the persisted values.
+        if (seq === this.netboxLatestRequest) this.restoreNetboxTreeSwitches();
         this.updateNetboxNoIpHint();
         const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
         if (list) list.innerHTML = this.renderNetBoxDeviceList();
         this.bindNetboxDeviceToggles();
+        this.updateNetboxStatusLine();
         this.refreshNetboxTree(treeBefore);
       } catch (readErr) {
         log.error(LogTag.Netbox, "autosave reconciliation failed", readErr);
