@@ -25,6 +25,11 @@ function device(overlayFlags: NetBoxDeviceEntry["overlay"]["legacy_ssh"]): NetBo
     location: null,
     tags: [],
     status: "active",
+    chassis_id: null,
+    chassis_name: null,
+    chassis_member_count: null,
+    chassis_master: false,
+    vc_position: null,
     enabled: true,
     overlay: {
       username: null,

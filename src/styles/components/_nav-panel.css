@@ -571,6 +571,53 @@ body.nav-resizing * {
   background: var(--color-accent);
 }
 
+/* A listed device with no primary IP: a hollow dot in the same 6px slot. The
+   ring measures 3.7:1 on the nav surface (non-text graphics need 3:1), and
+   the label keeps full contrast because the row stays selectable — only the
+   connection is unavailable. */
+.nav-host-dot-empty {
+  background: transparent;
+  box-shadow: var(--shadow-inset-ring);
+}
+
+/* A virtual-chassis row: the stack glyph takes the connection dot's slot
+   (dot 6px + its 4px margins) so chassis, member and plain-host labels share
+   one text column. */
+.nav-vc-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+
+.nav-vc-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The chassis is the parent of its members: a weight step, not a colour
+   change, so hover/selection keep their existing treatment. */
+.nav-vc-label {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Member-count chip on a chassis row. A surface tint, not a bordered pill:
+   the fill is decorative, so the count's own 6.3:1 text contrast carries it
+   in every theme without an edge that cannot reach non-text contrast. */
+.nav-host-badge {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--font-leading-solid);
+}
+
 /* â”€â”€â”€ Drag & drop (pointer-based) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /* Source row becomes an invisible placeholder while its clone follows the cursor */
@@ -719,6 +766,22 @@ body.nav-resizing * {
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   word-break: break-all; /* long hostnames wrap instead of overflowing */
+}
+
+/* Virtual-chassis member list under the VC Members row. One name per line so
+   a long stack stays readable inside the tooltip's 280px max width. */
+.nav-host-tip-members {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.nav-host-tip-member {
+  overflow-wrap: anywhere;
 }
 
 /* ─── Reduced motion ──────────────────────────────────────────────────

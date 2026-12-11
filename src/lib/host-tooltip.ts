@@ -3,14 +3,14 @@
  * (issue #14).
  *
  * Shows an allow-list of connection details only: hostname/IP, port,
- * platform, and OS version when set. NOTE: OS version is included by
- * explicit user request — the tooltip intentionally shows FOUR values,
- * extending issue #14's original three. Do not "fix" it back to three.
+ * platform, virtual-chassis details for NetBox hosts (member count and member
+ * names), and OS version when set. NOTE: OS version is included by explicit
+ * user request — the tooltip intentionally extends issue #14's original three
+ * values. Do not "fix" it back to three.
  *
  * Site/location, folder/group path, username, and every other Host field
- * are deliberately excluded: hostTooltipRows() only reads the four
- * allowed fields, so no future Host change can leak anything else into
- * the tooltip.
+ * are deliberately excluded: hostTooltipRows() only reads the allowed
+ * fields, so no future Host change can leak anything else into the tooltip.
  *
  * The popup appears on hover AND keyboard focus (WCAG 2.1 AA target,
  * docs/specs/accessibility.md). A native title attribute alone can't do
@@ -40,25 +40,37 @@ const GAP = 8;
  * never an empty row, never a literal "null".
  */
 export function hostTooltipRows(host: Host): HostTooltipRow[] {
-  const rows: HostTooltipRow[] = [
-    { label: "Hostname/IP", value: host.hostname },
-    { label: "Port", value: String(host.port) },
-    { label: "Platform", value: getPlatformMeta(host.platform).label },
-  ];
+  const rows: HostTooltipRow[] = [];
+  // A chassis row is a tree node, not a host: it has no address and no port,
+  // so those rows would only say "—" and "22".
+  if (!host.id.startsWith("netbox:vc:")) {
+    rows.push({ label: "Hostname/IP", value: host.hostname.trim() === "" ? "—" : host.hostname });
+    rows.push({ label: "Port", value: String(host.port) });
+  }
+  rows.push({ label: "Platform", value: getPlatformMeta(host.platform).label });
+  if (host.netbox_chassis_member_count != null) {
+    rows.push({ label: "VC Members", value: String(host.netbox_chassis_member_count) });
+  }
   if (host.os_version != null && host.os_version !== "") {
     rows.push({ label: "OS Version", value: host.os_version });
   }
   return rows;
 }
 
-/** Escaped inner-HTML for the tooltip's rows. */
+/** Escaped inner-HTML for the tooltip's rows, plus the chassis member list. */
 export function renderHostTooltipHtml(host: Host): string {
-  return hostTooltipRows(host)
+  const rows = hostTooltipRows(host)
     .map(
       (r) =>
         `<div class="nav-host-tip-row"><span class="nav-host-tip-label">${escHtml(r.label)}</span><span class="nav-host-tip-value">${escHtml(r.value)}</span></div>`,
     )
     .join("");
+  const members = host.netbox_chassis_members ?? [];
+  if (members.length === 0) return rows;
+  const list = members
+    .map((name) => `<span class="nav-host-tip-member">${escHtml(name)}</span>`)
+    .join("");
+  return `${rows}<div class="nav-host-tip-members">${list}</div>`;
 }
 
 /**

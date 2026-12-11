@@ -65,6 +65,12 @@ export class NavPanel {
    *  tree state. Without persistence, a reload collapses every group except
    *  All Hosts, which the user perceives as "expand state is flaky". */
   private expandedGroups = new Set<string>(NavPanel.loadExpanded());
+  /** Expanded virtual-chassis host ids. Chassis rows start collapsed; the
+   *  state persists so a reload keeps the stack as the user left it. */
+  private expandedHosts = new Set<string>(NavPanel.loadExpandedHosts());
+  /** Pending single-click expansion of a chassis row, cancelled by a
+   *  double-click (which connects) on the same row. */
+  private pendingChassisToggle: { id: string; timer: number } | null = null;
   private groups: { id: string; name: string; icon: string | null; color: string | null; parent_id: string | null; sort_order: number }[] = [];
   private hosts: Host[] = [];
   private selectedHostId: string | null = null;
@@ -125,6 +131,30 @@ export class NavPanel {
     writeStorage(NavPanel.STORAGE_KEY, JSON.stringify(Array.from(this.expandedGroups)));
   }
 
+  private static HOST_STORAGE_KEY = "comnd.nav.expandedChassis";
+
+  private static loadExpandedHosts(): string[] {
+    const raw = readStorage(NavPanel.HOST_STORAGE_KEY);
+    if (!raw) return [];
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr.filter((x): x is string => typeof x === "string");
+    } catch {
+      // corrupt JSON — fall through to the collapsed default
+    }
+    return [];
+  }
+
+  /** Expand or collapse a virtual-chassis host and persist. */
+  private toggleHostExpanded(id: string) {
+    if (this.expandedHosts.has(id)) this.expandedHosts.delete(id);
+    else this.expandedHosts.add(id);
+    writeStorage(
+      NavPanel.HOST_STORAGE_KEY,
+      JSON.stringify(Array.from(this.expandedHosts)),
+    );
+  }
+
   /** Expand a group and persist. */
   private expandGroup(id: string) {
     this.expandedGroups.add(id);
@@ -173,6 +203,9 @@ export class NavPanel {
       const id = row.dataset.hostId ?? "";
       const dot = row.querySelector<HTMLElement>(".nav-host-dot");
       if (!dot) return;
+      // A device with no primary IP can never hold a session: its hollow dot
+      // and explanatory title are not connection state.
+      if (dot.classList.contains("nav-host-dot-empty")) return;
       const isActive = active.has(id);
       dot.classList.toggle("dot-ok", isActive);
       dot.title = isActive ? "Session active" : "Previously connected";
@@ -493,6 +526,16 @@ export class NavPanel {
     return hostMatches(host, this.searchQuery);
   }
 
+  /** Hosts nested beneath a virtual-chassis host, in cache order. */
+  private childrenOf(hostId: string): Host[] {
+    return sortByRecent(this.hosts.filter((h) => h.parent_host_id === hostId));
+  }
+
+  /** A branch is visible when the host or any of its children matches. */
+  private hostBranchVisible(host: Host): boolean {
+    return this.hostVisible(host) || this.childrenOf(host.id).some((c) => this.hostVisible(c));
+  }
+
   // ─── Render ──────────────────────────────────────────────────────
 
   private render() {
@@ -600,7 +643,7 @@ export class NavPanel {
       if (this.creatingIn === ALL_GROUP_ID) {
         html += this.renderCreateRow(1);
       }
-      const ungrouped = sortByRecent(this.hosts.filter((h) => !h.group_id && this.hostVisible(h)));
+      const ungrouped = sortByRecent(this.hosts.filter((h) => !h.group_id && !h.parent_host_id && this.hostBranchVisible(h)));
       for (const h of ungrouped) {
         html += this.renderHostRow(h, 1);
       }
@@ -628,7 +671,9 @@ export class NavPanel {
     if (keep && !keep.has(group.id)) return "";
     const children = this.groups.filter((g) => g.parent_id === group.id && (!keep || keep.has(g.id)));
     const groupHosts = sortByRecent(
-      this.hosts.filter((h) => h.group_id === group.id && this.hostVisible(h)),
+      this.hosts.filter(
+        (h) => h.group_id === group.id && !h.parent_host_id && this.hostBranchVisible(h),
+      ),
     );
     const hasChildren = children.length > 0 || groupHosts.length > 0;
     const expanded = this.expandedGroups.has(group.id) || keep !== null;
@@ -701,15 +746,49 @@ export class NavPanel {
     // show the same green state for an active session.
     const dotClass = active ? "nav-host-dot dot-ok" : "nav-host-dot";
     const dotTitle = active ? "Session active" : (host.last_connected ? "Previously connected" : "Never connected");
-    return `
+    // A virtual chassis is a host row whose members nest beneath it. The
+    // chassis row carries the count badge and a stack glyph where a host's
+    // connection dot sits; its members are normal host rows.
+    const isChassis = host.id.startsWith("netbox:vc:");
+    const children = this.childrenOf(host.id);
+    const hasChildren = children.length > 0;
+    // A search match inside a collapsed chassis reveals it, without touching
+    // the saved expansion state.
+    const searchReveal =
+      this.searchQuery !== "" && children.some((c) => this.hostVisible(c));
+    const expanded = this.expandedHosts.has(host.id) || searchReveal;
+    const count = host.netbox_chassis_member_count;
+    const badge =
+      count != null && !host.parent_host_id
+        ? `<span class="nav-host-badge" title="${count} members in this virtual chassis" aria-label="${count} member${count === 1 ? "" : "s"}">${count}</span>`
+        : "";
+    // A listed NetBox device with no primary IP can be inspected and
+    // configured but never connected. Its connection dot is hollow, and the
+    // dot's own tooltip says why — the row stays selectable, so it must not
+    // look disabled.
+    const noAddress = host.hostname.trim() === "";
+    const marker = isChassis
+      ? `<span class="nav-vc-icon" aria-hidden="true">${icons.stack}</span>`
+      : noAddress
+        ? `<span class="nav-host-dot nav-host-dot-empty" title="No primary IP — cannot connect"></span>`
+        : `<span class="${dotClass}" title="${escHtml(dotTitle)}"></span>`;
+    const expandedAttr = hasChildren ? ` aria-expanded="${expanded}"` : "";
+    const labelClass = isChassis ? "nav-item-label nav-vc-label" : "nav-item-label";
+    let html = `
       <div class="nav-host-row ${selected ? "nav-selected" : ""}${settle}" data-host-id="${host.id}">
-        <button class="nav-item nav-sub" data-host-id="${host.id}" draggable="true" style="padding-left:${indent}px">
-          <span class="nav-toggle" aria-hidden="true"></span>
-          <span class="${dotClass}" title="${escHtml(dotTitle)}"></span>
-          <span class="nav-item-label">${escHtml(host.display_name)}</span>
+        <button class="nav-item nav-sub" data-host-id="${host.id}" draggable="true" style="padding-left:${indent}px"${expandedAttr}>
+          <span class="nav-toggle" aria-hidden="true">${hasChildren ? icons.chevron : ""}</span>
+          ${marker}
+          <span class="${labelClass}">${escHtml(host.display_name)}</span>${badge}
         </button>
       </div>
     `;
+    if (hasChildren && expanded) {
+      for (const child of children) {
+        html += this.renderHostRow(child, depth + 1);
+      }
+    }
+    return html;
   }
 
   private renderCreateRow(depth: number): string {
@@ -787,7 +866,9 @@ export class NavPanel {
     const depth = (parseInt(row.querySelector<HTMLElement>(".nav-item")?.style.paddingLeft ?? "12", 10) - 12) / 14;
     const children = this.groups.filter((g) => g.parent_id === groupId && (!keep || keep.has(g.id)));
     const groupHosts = sortByRecent(
-      this.hosts.filter((h) => h.group_id === groupId && this.hostVisible(h)),
+      this.hosts.filter(
+        (h) => h.group_id === groupId && !h.parent_host_id && this.hostBranchVisible(h),
+      ),
     );
     const frag = document.createDocumentFragment();
     for (const child of children) {
@@ -1306,6 +1387,39 @@ export class NavPanel {
       });
       el.addEventListener("click", () => {
         if (this.dragMoved) return;
+        // A chassis row is a tree control, not a host: it only expands, and
+        // it is not selected in the content area. The toggle is deferred so a
+        // double-click (connect) cancels it instead of expanding then
+        // collapsing.
+        if (id.startsWith("netbox:vc:")) {
+          // The second click of a double-click: the connect handler owns it.
+          if (this.pendingChassisToggle?.id === id) {
+            window.clearTimeout(this.pendingChassisToggle.timer);
+            this.pendingChassisToggle = null;
+            return;
+          }
+          // A pending toggle on another row is committed, not dropped.
+          if (this.pendingChassisToggle) {
+            window.clearTimeout(this.pendingChassisToggle.timer);
+            this.toggleHostExpanded(this.pendingChassisToggle.id);
+            this.pendingChassisToggle = null;
+          }
+          this.pendingChassisToggle = {
+            id,
+            timer: window.setTimeout(() => {
+              this.pendingChassisToggle = null;
+              this.toggleHostExpanded(id);
+              this.render();
+            }, 200),
+          };
+          return;
+        }
+        // A pending chassis expansion is committed when focus moves to a host.
+        if (this.pendingChassisToggle) {
+          window.clearTimeout(this.pendingChassisToggle.timer);
+          this.toggleHostExpanded(this.pendingChassisToggle.id);
+          this.pendingChassisToggle = null;
+        }
         // Re-clicking the selected host must not replay the settle fade: the
         // row is rebuilt either way, and the fade starts from transparent, so
         // an unchanged selection would read as the highlight blinking off.
@@ -1316,6 +1430,11 @@ export class NavPanel {
       });
       el.addEventListener("dblclick", () => {
         if (this.dragMoved) return;
+        // The connect attempt owns the double-click: drop its pending expand.
+        if (this.pendingChassisToggle?.id === id) {
+          window.clearTimeout(this.pendingChassisToggle.timer);
+          this.pendingChassisToggle = null;
+        }
         this.cb.onConnectHost(id);
       });
       // Detail tooltip (issue #14). Two independent triggers — hover and
@@ -1778,6 +1897,18 @@ export class NavPanel {
             );
             if (first) this.focusEl(first);
           } else if (ae?.classList.contains("nav-item")) {
+            // A virtual-chassis row: expand it (tree semantics).
+            const hostId = ae.dataset.hostId;
+            if (hostId) {
+              if (
+                this.childrenOf(hostId).length > 0 &&
+                !this.expandedHosts.has(hostId)
+              ) {
+                this.toggleHostExpanded(hostId);
+                this.render();
+              }
+              break;
+            }
             // Closed group with children: expand it
             const groupId = ae.dataset.groupId;
             if (groupId && !this.expandedGroups.has(groupId)) {
@@ -1803,6 +1934,25 @@ export class NavPanel {
             const prev = headers[Math.max(0, idx - 1)];
             if (prev) this.focusEl(prev);
           } else {
+            // A virtual-chassis row: collapse it, or step out to its parent.
+            const hostId = ae?.dataset.hostId;
+            if (hostId && this.expandedHosts.has(hostId)) {
+              this.toggleHostExpanded(hostId);
+              this.render();
+              break;
+            }
+            if (hostId) {
+              const parent = this.hosts.find((h) => h.id === hostId)?.parent_host_id;
+              if (parent) {
+                const row = this.container.querySelector<HTMLElement>(
+                  `.nav-host-row[data-host-id="${parent}"] > .nav-item`,
+                );
+                if (row) {
+                  this.focusEl(row);
+                  break;
+                }
+              }
+            }
             // From an item: collapse its section, focus its header
             const section = ae?.closest<HTMLElement>(".nav-section")?.dataset.section as NavSection | undefined;
             if (section) {

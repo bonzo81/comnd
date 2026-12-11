@@ -77,6 +77,25 @@ pub struct Host {
     /// `None` = user-created. NetBox hosts are guarded against save/delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Virtual-chassis member count for a NetBox-sourced host, shown in the
+    /// nav tooltip. `None` for user hosts and for devices with no chassis, so
+    /// hosts.json stays byte-identical for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_chassis_member_count: Option<u32>,
+    /// The NetBox device name for a NetBox-sourced host, kept apart from
+    /// `display_name` because a chassis rename replaces the latter. Peer
+    /// matching uses this as the device-name identity. `None` for user hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_device_name: Option<String>,
+    /// Names of every cached member of the host's virtual chassis, in
+    /// `vc_position` order, for the nav tooltip. `None` for user hosts and
+    /// devices outside a chassis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_chassis_members: Option<Vec<String>>,
+    /// Host id of the chassis host this NetBox member is shown beneath. `None`
+    /// for user hosts, chassis hosts and devices outside a chassis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_host_id: Option<String>,
 }
 
 fn default_port() -> u16 {
@@ -422,9 +441,7 @@ fn get_hosts_impl(state: &AppState) -> Result<Vec<Host>, String> {
     };
     if enabled {
         let netbox = state.netbox.lock().map_err(|e| e.to_string())?;
-        for device in netbox.get().devices.iter().filter(|d| d.enabled) {
-            all.push(netbox::materialize_host(device, &netbox_cfg));
-        }
+        all.extend(netbox::materialize_all(&netbox.get().devices, &netbox_cfg));
     }
     Ok(all)
 }
@@ -523,7 +540,7 @@ fn get_host_groups_impl(state: &AppState) -> Result<Vec<HostGroup>, String> {
         groups.extend(netbox::synthetic_groups(
             &netbox.get().devices,
             &netbox.get().geo,
-            netbox_config.show_empty_folders,
+            &netbox_config,
         ));
     }
     Ok(groups)
@@ -1100,6 +1117,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(id, enabled)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
     }
@@ -1109,7 +1127,7 @@ mod tests {
             .netbox
             .lock()
             .unwrap()
-            .apply_sync(SyncReport::default(), entries, NetBoxGeo::default())
+            .apply_sync(SyncReport::default(), entries, NetBoxGeo::default(), false)
             .unwrap();
     }
 
@@ -1221,6 +1239,75 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(dir.join("hosts.json")).unwrap())
                 .unwrap();
         assert_eq!(on_disk.len(), 1, "the merge is never written to hosts.json");
+    }
+
+    #[test]
+    fn get_hosts_impl_nests_members_under_the_chassis_host_and_collapses_to_one() {
+        let dir = TempDir::new("hosts-chassis-names");
+        let state = AppState::for_test(&dir);
+
+        // Two physical members of one virtual chassis: same chassis, distinct
+        // primary IPs, the first one the master.
+        let mut member1 = sample_entry(1, true);
+        member1.name = "core-sw-1".into();
+        member1.address = Some("10.0.0.11".into());
+        member1.chassis_id = Some(900);
+        member1.chassis_name = Some("core-sw".into());
+        member1.chassis_member_count = Some(2);
+        member1.chassis_master = true;
+        member1.vc_position = Some(1);
+        let mut member2 = sample_entry(2, true);
+        member2.name = "core-sw-2".into();
+        member2.address = Some("10.0.0.12".into());
+        member2.chassis_id = Some(900);
+        member2.chassis_name = Some("core-sw".into());
+        member2.chassis_member_count = Some(2);
+        member2.vc_position = Some(2);
+        seed_devices(&state, vec![member1, member2]);
+        enable_netbox(&state, false);
+
+        // Default: the chassis row named by the chassis, with every member
+        // (the master included) beneath it under its own device name.
+        let hosts = get_hosts_impl(&state).unwrap();
+        let chassis = hosts
+            .iter()
+            .find(|h| h.id == "netbox:vc:900")
+            .expect("chassis row");
+        assert_eq!(chassis.display_name, "core-sw");
+        assert_eq!(chassis.hostname, "", "the chassis node has no address");
+        assert!(chassis.parent_host_id.is_none());
+        assert_eq!(chassis.netbox_chassis_member_count, Some(2));
+        for (id, name) in [("netbox:1", "core-sw-1"), ("netbox:2", "core-sw-2")] {
+            let member = hosts.iter().find(|h| h.id == id).expect(id);
+            assert_eq!(member.display_name, name);
+            assert_eq!(member.parent_host_id.as_deref(), Some("netbox:vc:900"));
+        }
+        assert!(hosts
+            .iter()
+            .all(|h| h.group_id.as_deref() == Some("__netbox__:loc:rack-1")));
+        let groups = get_host_groups_impl(&state).unwrap();
+        assert!(
+            !groups.iter().any(|g| g.id.contains(":vc:")),
+            "a chassis is a host with children, not a folder"
+        );
+
+        // Master-only: the same cache, the chassis host alone, no children.
+        let master_only = NetBoxConfig {
+            enabled: true,
+            use_master_primary_ip: true,
+            ..Default::default()
+        };
+        state
+            .config
+            .lock()
+            .unwrap()
+            .save_host_source_config("netbox", serde_json::to_value(&master_only).unwrap())
+            .unwrap();
+        let hosts = get_hosts_impl(&state).unwrap();
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].display_name, "core-sw");
+        assert_eq!(hosts[0].hostname, "10.0.0.11");
+        assert!(hosts[0].parent_host_id.is_none());
     }
 
     #[test]

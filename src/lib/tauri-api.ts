@@ -33,6 +33,14 @@ export interface Host {
   legacy_ssh: LegacySshAlgorithms;
   /** Host source integration that materialized this host ("netbox"), null for user hosts. */
   source?: string | null;
+  /** Virtual-chassis member count for a NetBox host, shown in the nav tooltip. */
+  netbox_chassis_member_count?: number | null;
+  /** NetBox device name for a NetBox host, independent of a chassis display name. */
+  netbox_device_name?: string | null;
+  /** Names of the host's virtual-chassis members, in VC position order. */
+  netbox_chassis_members?: string[] | null;
+  /** Host id of the chassis host a NetBox member is nested beneath. */
+  parent_host_id?: string | null;
 }
 
 /** Legacy SSH algorithm families offered after russh's modern defaults. */
@@ -717,6 +725,10 @@ export interface NetBoxConfig {
   default_credential: CredentialSource | null;
   /** Accept self-signed/unverifiable TLS certs (home labs; off by default). */
   allow_invalid_certs: boolean;
+  /** Collapse a multi-IP chassis to its master member's primary IP. */
+  use_master_primary_ip: boolean;
+  /** Cache devices with no primary IP. Turning it on needs a refresh. */
+  show_devices_without_primary_ip: boolean;
 }
 
 export interface NetBoxConfigState {
@@ -750,12 +762,23 @@ export interface DeviceOverlay {
 export interface NetBoxDeviceEntry {
   netbox_id: number;
   name: string;
-  address: string;
+  /** Primary IP without its CIDR mask; null when the device has none. */
+  address: string | null;
   platform: string;
   site: string | null;
   location: string | null;
   tags: string[];
   status: string;
+  /** Virtual chassis id, when the device belongs to one. */
+  chassis_id: number | null;
+  /** Virtual chassis name, when the device belongs to one. */
+  chassis_name: string | null;
+  /** Devices in the virtual chassis, for the host tooltip. */
+  chassis_member_count: number | null;
+  /** True when NetBox names this device the chassis master. */
+  chassis_master: boolean;
+  /** Position inside the chassis (NetBox vc_position). */
+  vc_position: number | null;
   enabled: boolean;
   overlay: DeviceOverlay;
 }
@@ -766,6 +789,8 @@ export interface NetBoxStatus {
   has_default_pw: boolean;
   last_synced: string | null;
   device_count: number;
+  /** Whether the last sync cached devices with no primary IP. */
+  includes_without_primary_ip: boolean;
 }
 
 export async function netboxGetConfig(): Promise<NetBoxConfigState> {

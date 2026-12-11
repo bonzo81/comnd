@@ -140,9 +140,21 @@ export class SettingsScreen {
   // ── NetBox state ──
   private netboxConfig: NetBoxConfig | null = null;
   private netboxToggleRequest = 0;
+  /** Serializes autosaves so each one compares against the previous commit. */
+  private netboxAutosaveQueue: Promise<void> = Promise.resolve();
+  /** The NetBox settings the host tree was last shown with. A committed save
+   *  refreshes it only when one of these actually moved, so an overlapping
+   *  off-then-on pair cannot leave the tree on the intermediate value. */
+  private netboxTreeSettings: {
+    showEmptyFolders: boolean;
+    masterIpOnly: boolean;
+    showIpLess: boolean;
+  } | null = null;
   private netboxHasToken = false;
   private netboxDefaultPwSaved = false;
   private netboxLastSynced: string | null = null;
+  /** Whether the last sync cached devices with no primary IP. */
+  private netboxIncludesIpLess = false;
   private netboxDevices: NetBoxDeviceEntry[] = [];
   private netboxDeviceSearch = "";
   private netboxTestLine: { text: string; ok: boolean } | null = null;
@@ -697,9 +709,11 @@ export class SettingsScreen {
       this.netboxHasToken = status.has_token;
       this.netboxDefaultPwSaved = status.has_default_pw;
       this.netboxLastSynced = status.last_synced;
+      this.netboxIncludesIpLess = status.includes_without_primary_ip;
     } catch {
       this.netboxDefaultPwSaved = false;
       this.netboxLastSynced = null;
+      this.netboxIncludesIpLess = false;
     }
     try {
       this.netboxDevices = await netboxGetDevices();
@@ -886,6 +900,13 @@ export class SettingsScreen {
           })}
 
           ${this.group("Devices")}
+          ${this.switchRow("netbox-master-ip", "Show only the master member",
+            "Lists just the virtual-chassis host and hides the other members that have a primary IP. Members with no primary IP stay listed while \"Show devices with no primary IP\" is on.",
+            !!cfg?.use_master_primary_ip)}
+          ${this.switchRow("netbox-show-no-ip", "Show devices with no primary IP",
+            "Lists NetBox devices that have no primary IP, including chassis members. They are cached by a sync, so turning this on needs a refresh. They cannot be connected until NetBox has an address for them.",
+            !!cfg?.show_devices_without_primary_ip)}
+          <span class="settings-row-desc settings-block-intro" id="netbox-no-ip-hint" ${this.netboxNoIpHintText() ? "" : "hidden"}>${escHtml(this.netboxNoIpHintText())}</span>
           ${this.switchRow("netbox-show-empty-folders", "Show empty folders",
             "Show all cached regions, sites, and locations, including folders with no enabled hosts.",
             !!cfg?.show_empty_folders)}
@@ -905,6 +926,13 @@ export class SettingsScreen {
     return this.netboxConfig?.default_credential?.type === "password" && this.netboxDefaultPwSaved;
   }
 
+  /** Why the show-without-IP toggle cannot take effect yet, or "". */
+  private netboxNoIpHintText(): string {
+    if (!this.netboxConfig?.show_devices_without_primary_ip) return "";
+    if (this.netboxIncludesIpLess) return "";
+    return "Cached devices were synced before this setting was on. Click Refresh now to include devices with no primary IP.";
+  }
+
   private netboxStatusLine(): string {
     const devices = this.netboxDevices;
     if (!this.netboxConfig?.enabled) return "Off. Turn on NetBox above, then click Refresh now to sync devices.";
@@ -920,7 +948,7 @@ export class SettingsScreen {
       if (!q) return true;
       return (
         d.name.toLowerCase().includes(q) ||
-        d.address.toLowerCase().includes(q) ||
+        (d.address ?? "").toLowerCase().includes(q) ||
         (d.site ?? "").toLowerCase().includes(q) ||
         (d.location ?? "").toLowerCase().includes(q) ||
         d.platform.toLowerCase().includes(q) ||
@@ -933,7 +961,8 @@ export class SettingsScreen {
     return devices
       .map((d) => {
         const meta = [
-          d.address,
+          d.address ?? "No primary IP",
+          d.chassis_name ? `${d.chassis_name}${d.chassis_master ? " (master)" : ""}` : null,
           [d.site, d.location].filter(Boolean).join(" / "),
           d.status,
         ]
@@ -1699,6 +1728,8 @@ export class SettingsScreen {
     // saves only the toggle, merged onto the saved config.
     const autosaveFields = [
       "#netbox-show-empty-folders",
+      "#netbox-master-ip",
+      "#netbox-show-no-ip",
       "#netbox-invalid-certs",
       "#netbox-filter-status", "#netbox-filter-sites", "#netbox-filter-roles", "#netbox-filter-tags",
       "#netbox-platform-policy", "#netbox-platform-fallback", "#netbox-platform-overrides",
@@ -1711,7 +1742,7 @@ export class SettingsScreen {
       const el = this.container?.querySelector<HTMLElement>(sel);
       if (!el) return;
       const ev = el.tagName === "TEXTAREA" || el.tagName === "INPUT" ? "change" : "change";
-      el.addEventListener(ev, () => void this.autosaveNetboxConfig());
+      el.addEventListener(ev, () => this.queueNetboxAutosave());
     });
 
     // Multi-select filter wiring (sites / roles / tags)
@@ -1836,7 +1867,7 @@ export class SettingsScreen {
     this.container?.querySelectorAll<HTMLInputElement>('input[name="netbox_auth_type"]').forEach((radio) => {
       radio.addEventListener("change", () => {
         this.updateNetboxAuthVisibility();
-        void this.autosaveNetboxConfig();
+        this.queueNetboxAutosave();
       });
     });
 
@@ -1946,26 +1977,159 @@ export class SettingsScreen {
       default_port: parseInt(val("netbox-default-port"), 10) || 22,
       default_credential: credential,
       allow_invalid_certs: !!q("netbox-invalid-certs")?.checked,
+      use_master_primary_ip: !!q("netbox-master-ip")?.checked,
+      show_devices_without_primary_ip: !!q("netbox-show-no-ip")?.checked,
     };
     const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "") || null;
     return { config, password };
   }
 
+  /** Monotonic id of each queued autosave, so a finished save can tell
+   *  whether a newer edit is still waiting. Only the newest request may write
+   *  the switches back to the DOM: a failed older save must not erase the
+   *  value a newer queued edit is about to persist. */
+  private netboxRequestSeq = 0;
+  private netboxLatestRequest = 0;
+
+  /** Queue one autosave behind the previous one. The form is captured when
+   *  the edit happens: a queued save must not read a pane the user has since
+   *  switched away from, nor a switch restored by a failed save. */
+  private queueNetboxAutosave(): void {
+    if (!this.container?.querySelector("#netbox-enabled")) return;
+    const { config, password } = this.collectNetboxConfig();
+    const seq = ++this.netboxRequestSeq;
+    this.netboxLatestRequest = seq;
+    this.netboxAutosaveQueue = this.netboxAutosaveQueue
+      .then(() => this.autosaveNetboxConfig(config, password, seq))
+      .catch(() => {});
+  }
+
+  /** Refresh the host tree when the committed settings differ from the ones
+   *  the tree was last shown with, then record the new set. */
+  private refreshNetboxTree(before: {
+    showEmptyFolders: boolean;
+    masterIpOnly: boolean;
+    showIpLess: boolean;
+  }): void {
+    const after = {
+      showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
+      masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
+      showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
+    };
+    if (
+      after.showEmptyFolders === before.showEmptyFolders &&
+      after.masterIpOnly === before.masterIpOnly &&
+      after.showIpLess === before.showIpLess
+    ) {
+      return;
+    }
+    this.netboxTreeSettings = after;
+    this.onTreeChanged();
+  }
+
+  /** Put the tree-affecting switches back to the persisted values after a
+   *  failed save, so the form never shows a setting that was not stored. */
+  private restoreNetboxTreeSwitches(): void {
+    const set = (id: string, checked: boolean) => {
+      const el = this.container?.querySelector<HTMLInputElement>(`#${id}`);
+      if (el) el.checked = checked;
+    };
+    set("netbox-master-ip", this.netboxConfig?.use_master_primary_ip ?? false);
+    set("netbox-show-no-ip", this.netboxConfig?.show_devices_without_primary_ip ?? false);
+    set("netbox-show-empty-folders", this.netboxConfig?.show_empty_folders ?? false);
+    this.updateNetboxNoIpHint();
+  }
+
+  /** Show or hide the "refresh required" note under the show-without-IP row. */
+  private updateNetboxNoIpHint(): void {
+    const hint = this.container?.querySelector<HTMLElement>("#netbox-no-ip-hint");
+    if (!hint) return;
+    const text = this.netboxNoIpHintText();
+    hint.textContent = text;
+    hint.hidden = text === "";
+  }
+
+  /** Re-render the cached-device count after the cache changed. */
+  private updateNetboxStatusLine(): void {
+    const line = this.container?.querySelector<HTMLElement>("#netbox-status-line");
+    if (line) line.textContent = this.netboxStatusLine();
+  }
+
   /** Silent config write for the auto-save fields (enable, filters, platform,
    *  default auth, certs). The URL is taken from the saved config, not the
    *  field — it only changes via Save Connection. No toast, no re-render. */
-  private async autosaveNetboxConfig(): Promise<void> {
-    if (!this.container?.querySelector("#netbox-enabled")) return;
-    const { config, password } = this.collectNetboxConfig();
-    const foldersChanged = config.show_empty_folders !== this.netboxConfig?.show_empty_folders;
+  private async autosaveNetboxConfig(
+    config: NetBoxConfig,
+    password: string | null,
+    seq: number,
+  ): Promise<void> {
+    const showIpLessWasOff = !(this.netboxConfig?.show_devices_without_primary_ip ?? false);
+    // What the tree currently shows. Used when this is the first save of the
+    // session, before any tree state has been recorded.
+    const treeBefore = this.netboxTreeSettings ?? {
+      showEmptyFolders: this.netboxConfig?.show_empty_folders ?? false,
+      masterIpOnly: this.netboxConfig?.use_master_primary_ip ?? false,
+      showIpLess: this.netboxConfig?.show_devices_without_primary_ip ?? false,
+    };
     log.debug(LogTag.Netbox, "autosave fired", { enabled: config.enabled, base_url: config.base_url });
     try {
       this.netboxConfig = await netboxSaveConfig(config, password);
       log.debug(LogTag.Netbox, "autosave saved ok", { enabled: this.netboxConfig.enabled });
       if (config.default_credential?.type !== "password") this.netboxDefaultPwSaved = false;
-      if (foldersChanged) this.onTreeChanged();
+      if (!config.show_devices_without_primary_ip) {
+        // The backend pruned the entries this setting had cached.
+        this.netboxDevices = this.netboxDevices.filter((d) => d.address !== null);
+        this.netboxIncludesIpLess = false;
+      } else if (showIpLessWasOff && !this.netboxIncludesIpLess) {
+        // The sync that filled the cache predates the setting, so there is
+        // nothing to show until the next refresh.
+        showToast(
+          "Refresh now to include devices with no primary IP",
+          "info",
+          8000,
+        );
+      }
+      this.updateNetboxNoIpHint();
+      const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
+      if (list) list.innerHTML = this.renderNetBoxDeviceList();
+      this.bindNetboxDeviceToggles();
+      this.updateNetboxStatusLine();
+      // Only the newest edit may write the switches back: an older save that
+      // finished after a newer edit must leave that edit's visible value.
+      if (seq === this.netboxLatestRequest) this.restoreNetboxTreeSwitches();
+      this.refreshNetboxTree(treeBefore);
     } catch (e) {
       log.error(LogTag.Netbox, "autosave failed", e);
+      // A save can commit and then fail (keyring cleanup), and a committed
+      // setting off may already have pruned the cache. Read back the config,
+      // the cache status and the device list instead of assuming rejection
+      // means no write.
+      try {
+        this.netboxConfig = (await netboxGetConfig()).config;
+        try {
+          const status = await netboxGetStatus();
+          this.netboxIncludesIpLess = status.includes_without_primary_ip;
+          this.netboxLastSynced = status.last_synced;
+        } catch (statusErr) {
+          log.warn(LogTag.Netbox, "autosave status reload failed", statusErr);
+        }
+        try {
+          this.netboxDevices = await netboxGetDevices();
+        } catch (devicesErr) {
+          log.warn(LogTag.Netbox, "autosave device reload failed", devicesErr);
+        }
+        // A newer queued edit owns the switches until it commits; only the
+        // newest request reconciles the DOM with the persisted values.
+        if (seq === this.netboxLatestRequest) this.restoreNetboxTreeSwitches();
+        this.updateNetboxNoIpHint();
+        const list = this.container?.querySelector<HTMLElement>("#netbox-device-list");
+        if (list) list.innerHTML = this.renderNetBoxDeviceList();
+        this.bindNetboxDeviceToggles();
+        this.updateNetboxStatusLine();
+        this.refreshNetboxTree(treeBefore);
+      } catch (readErr) {
+        log.error(LogTag.Netbox, "autosave reconciliation failed", readErr);
+      }
       showToast(`Failed to save NetBox settings: ${e}`, "error", 8000);
     }
   }
@@ -1992,6 +2156,8 @@ export class SettingsScreen {
         default_port: 22,
         default_credential: null,
         allow_invalid_certs: false,
+        use_master_primary_ip: false,
+        show_devices_without_primary_ip: false,
       };
       const config: NetBoxConfig = { ...saved, base_url: fieldUrl.trim() };
       const password = (this.container?.querySelector<HTMLInputElement>('input[name="password"]')?.value ?? "").trim() || null;

@@ -240,6 +240,10 @@ pub(crate) fn mk_host(name: &str, hostname: &str) -> Host {
         group_id: None,
         legacy_ssh: crate::hosts::LegacySshAlgorithms::default(),
         source: None,
+        netbox_chassis_member_count: None,
+        netbox_device_name: None,
+        netbox_chassis_members: None,
+        parent_host_id: None,
     }
 }
 
@@ -261,12 +265,18 @@ pub(crate) fn sample_entry(id: u64, enabled: bool) -> NetBoxDeviceEntry {
     NetBoxDeviceEntry {
         netbox_id: id,
         name: format!("dev-{}", id),
-        address: format!("10.0.0.{}", id),
+        address: Some(format!("10.0.0.{}", id)),
         platform: "cisco-iosxe".into(),
         site: Some("dc1".into()),
         location: Some("rack-1".into()),
         tags: vec!["prod".into()],
         status: "active".into(),
+        chassis_id: None,
+        chassis_name: None,
+        chassis_member_count: None,
+        chassis_master: false,
+        chassis_members: Vec::new(),
+        vc_position: None,
         enabled,
         overlay: DeviceOverlay::default(),
     }

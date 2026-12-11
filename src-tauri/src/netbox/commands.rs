@@ -67,6 +67,12 @@ fn netbox_save_config_impl(
             .map_err(|e| format!("Failed to serialize NetBox config: {}", e))?;
         store.save_host_source_config("netbox", json)?;
     }
+    // Turning the show-without-IP setting off prunes the entries it cached,
+    // so the device list and the tree match the setting without a sync.
+    if !config.show_devices_without_primary_ip {
+        let mut netbox = state.netbox.lock().map_err(|e| e.to_string())?;
+        netbox.retain_with_primary_ip()?;
+    }
     // Source-default password: set when supplied, cleared when the default
     // credential is no longer Password. Blank = unchanged.
     match config.default_credential.as_ref() {
@@ -141,7 +147,19 @@ async fn netbox_sync_impl(state: &AppState) -> Result<SyncReport, String> {
         let platforms = state.platforms.lock().map_err(|e| e.to_string())?;
         config.platform_policy(&platforms)
     };
-    NetBoxInventory::sync(&state.netbox, config, token, policy).await
+    let report = NetBoxInventory::sync(&state.netbox, config, token, policy).await?;
+    // The setting can be turned off while the sync awaits HTTP. The cache is
+    // published by the sync using its snapshot, so re-read the saved value
+    // and prune here when it no longer allows addressless rows.
+    let include_without_primary_ip = {
+        let store = state.config.lock().map_err(|e| e.to_string())?;
+        NetBoxConfig::from_json(store.host_source_config("netbox")).show_devices_without_primary_ip
+    };
+    if !include_without_primary_ip {
+        let mut netbox = state.netbox.lock().map_err(|e| e.to_string())?;
+        netbox.retain_with_primary_ip()?;
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -277,7 +295,7 @@ pub async fn netbox_set_device_overlay(
 /// Lock order: config → netbox (nested, both released before the keyring
 /// probes). This nesting is the one nothing pinned before.
 fn netbox_get_status_impl(state: &AppState) -> Result<serde_json::Value, String> {
-    let (enabled, last_synced, device_count) = {
+    let (enabled, last_synced, device_count, includes_without_primary_ip) = {
         let store = state.config.lock().map_err(|e| e.to_string())?;
         let enabled = store.host_source_enabled("netbox");
         let netbox = state.netbox.lock().map_err(|e| e.to_string())?;
@@ -285,6 +303,7 @@ fn netbox_get_status_impl(state: &AppState) -> Result<serde_json::Value, String>
             enabled,
             netbox.get().last_synced.clone(),
             netbox.get().devices.len(),
+            netbox.get().includes_without_primary_ip,
         )
     };
     let has_token = credentials::get_secret(TOKEN_KEY)?.is_some();
@@ -295,6 +314,7 @@ fn netbox_get_status_impl(state: &AppState) -> Result<serde_json::Value, String>
         "has_default_pw": has_default_pw,
         "last_synced": last_synced,
         "device_count": device_count,
+        "includes_without_primary_ip": includes_without_primary_ip,
     }))
 }
 
@@ -346,6 +366,77 @@ mod tests {
         assert!(
             !dir.join("config.json").exists(),
             "a rejected config must not be written to disk"
+        );
+    }
+
+    #[test]
+    fn netbox_save_config_impl_prunes_ip_less_devices_when_the_setting_is_off() {
+        let dir = TempDir::new("netbox-save-prune");
+        let state = AppState::for_test(&dir);
+
+        let mut ip_less = sample_entry(2, true);
+        ip_less.address = None;
+        state
+            .netbox
+            .lock()
+            .unwrap()
+            .apply_sync(
+                SyncReport::default(),
+                vec![sample_entry(1, true), ip_less],
+                NetBoxGeo::default(),
+                true,
+            )
+            .unwrap();
+
+        // Turning the setting off drops the entries it cached. A Password
+        // credential with no supplied secret keeps the keyring step a no-op,
+        // so this test never touches (or clears) a real default password.
+        let config = NetBoxConfig {
+            enabled: true,
+            show_devices_without_primary_ip: false,
+            default_credential: Some(CredentialSource::Password),
+            ..Default::default()
+        };
+        netbox_save_config_impl(&state, config, None).unwrap();
+
+        let netbox = state.netbox.lock().unwrap();
+        assert_eq!(netbox.get().devices.len(), 1);
+        assert!(netbox.get().devices[0].address.is_some());
+        assert!(!netbox.get().includes_without_primary_ip);
+    }
+
+    #[test]
+    fn netbox_status_reports_whether_the_cache_includes_ip_less_devices() {
+        if !crate::credentials::keychain_available_or_skip(
+            "netbox::commands::netbox_status_reports_whether_the_cache_includes_ip_less_devices",
+        ) {
+            return;
+        }
+        let dir = TempDir::new("netbox-status-ip-less");
+        let state = AppState::for_test(&dir);
+        seed_netbox_config(
+            &state,
+            &NetBoxConfig {
+                enabled: true,
+                ..Default::default()
+            },
+        );
+        state
+            .netbox
+            .lock()
+            .unwrap()
+            .apply_sync(
+                SyncReport::default(),
+                vec![sample_entry(1, true)],
+                NetBoxGeo::default(),
+                true,
+            )
+            .unwrap();
+
+        let status = netbox_get_status_impl(&state).unwrap();
+        assert_eq!(
+            status["includes_without_primary_ip"],
+            serde_json::json!(true)
         );
     }
 
@@ -464,6 +555,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(1, true), sample_entry(2, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
 
@@ -503,6 +595,7 @@ mod tests {
                 SyncReport::default(),
                 vec![sample_entry(1, true)],
                 NetBoxGeo::default(),
+                false,
             )
             .unwrap();
         // Password credential with no supplied secret: no keyring write.

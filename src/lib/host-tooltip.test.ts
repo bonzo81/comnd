@@ -49,12 +49,71 @@ describe("hostTooltipRows", () => {
     expect(hostTooltipRows(makeHost({ platform: "cisco-nxos" }))[2].value).toBe("Cisco NX-OS");
     expect(hostTooltipRows(makeHost({ platform: "custom-fw" }))[2].value).toBe("custom-fw");
   });
+
+  it("adds the virtual-chassis member count for a NetBox member", () => {
+    const rows = hostTooltipRows(makeHost({ netbox_chassis_member_count: 2 }));
+    expect(rows[3]).toEqual({ label: "VC Members", value: "2" });
+  });
+
+  it("omits the VC row when the member count is absent", () => {
+    expect(hostTooltipRows(makeHost())[3]).toEqual({ label: "OS Version", value: "17.6" });
+    expect(
+      hostTooltipRows(makeHost({ netbox_chassis_member_count: null, os_version: null })).some(
+        (r) => r.label === "VC Members",
+      ),
+    ).toBe(false);
+  });
+
+  it("shows an em dash for a NetBox device with no primary IP", () => {
+    const rows = hostTooltipRows(makeHost({ hostname: "", source: "netbox" }));
+    expect(rows[0]).toEqual({ label: "Hostname/IP", value: "—" });
+  });
+
+  it("drops the address and port rows for a chassis row", () => {
+    const rows = hostTooltipRows(
+      makeHost({
+        id: "netbox:vc:900",
+        hostname: "",
+        source: "netbox",
+        netbox_chassis_member_count: 4,
+        netbox_chassis_members: ["a (1)", "a (2)", "a (3)", "a (4)"],
+      }),
+    );
+    expect(rows.map((r) => r.label)).toEqual(["Platform", "VC Members", "OS Version"]);
+  });
 });
 
 describe("renderHostTooltipHtml", () => {
   it("renders exactly one row per entry", () => {
     expect(renderHostTooltipHtml(makeHost()).match(/nav-host-tip-row/g)).toHaveLength(4);
     expect(renderHostTooltipHtml(makeHost({ os_version: null })).match(/nav-host-tip-row/g)).toHaveLength(3);
+  });
+
+  it("lists the chassis members under the rows", () => {
+    const html = renderHostTooltipHtml(
+      makeHost({
+        netbox_chassis_member_count: 2,
+        netbox_chassis_members: ["switch-DC-1 (1)", "switch-DC-1 (2)"],
+      }),
+    );
+    expect(html.match(/class="nav-host-tip-member"/g)).toHaveLength(2);
+    expect(html).toContain("switch-DC-1 (1)");
+    expect(html).toContain("switch-DC-1 (2)");
+  });
+
+  it("omits the member block when there is no list", () => {
+    expect(renderHostTooltipHtml(makeHost())).not.toContain("nav-host-tip-members");
+    expect(
+      renderHostTooltipHtml(makeHost({ netbox_chassis_members: [] })),
+    ).not.toContain("nav-host-tip-members");
+  });
+
+  it("escapes html in member names", () => {
+    const html = renderHostTooltipHtml(
+      makeHost({ netbox_chassis_members: ["<img src=x onerror=alert(1)>"] }),
+    );
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 
   it("never includes username, site/location, folder path, or any other host field", () => {

@@ -86,6 +86,52 @@ describe("NetBox peer → host matching", () => {
     ).toBeNull();
   });
 
+  it("does not match a peer on a chassis-derived display name", () => {
+    // Device 2 shows its chassis name (core-sw-1), which collides with the
+    // absent device 1's device name. Matching on the display name would
+    // resolve peer 1 to device 2.
+    const chassisHosts = [
+      {
+        id: "netbox:2",
+        hostname: "10.0.0.12",
+        display_name: "core-sw-1",
+        netbox_device_name: "core-sw-2",
+      },
+    ];
+    expect(
+      resolvePeerHost(peer({ netbox_id: 1, name: "core-sw-1" }), chassisHosts),
+    ).toBeNull();
+    // The member's own device name still matches, and the row keeps its
+    // chassis label.
+    expect(
+      resolvePeerHost(peer({ netbox_id: 3, name: "core-sw-2" }), chassisHosts),
+    ).toEqual({ hostId: "netbox:2", label: "core-sw-1" });
+  });
+
+  it("never resolves a peer to a chassis container row", () => {
+    const chassisHosts = [
+      {
+        id: "netbox:vc:900",
+        hostname: "",
+        display_name: "core-sw",
+        netbox_device_name: null,
+      },
+      {
+        id: "netbox:1",
+        hostname: "10.0.0.1",
+        display_name: "core-sw-1",
+        netbox_device_name: "core-sw-1",
+      },
+    ];
+    // The container shares the chassis name but has no address.
+    expect(
+      resolvePeerHost(peer({ netbox_id: 900, name: "core-sw" }), chassisHosts),
+    ).toBeNull();
+    expect(
+      resolvePeerHost(peer({ netbox_id: 901, name: "core-sw-1" }), chassisHosts)?.hostId,
+    ).toBe("netbox:1");
+  });
+
   it("keeps the id pass ahead of IP and name when all three would match", () => {
     const found = resolvePeerHost(
       peer({ netbox_id: 201, name: "Access-SW", primary_ip: "10.0.0.2/24" }),

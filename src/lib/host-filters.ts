@@ -19,6 +19,14 @@ export function isNetboxHost(host: Host): boolean {
   return host.source === "netbox" || isNetboxHostId(host.id);
 }
 
+/**
+ * The top row of a multi-member virtual chassis: named by the chassis and not
+ * connectable. It is a tree node, so the host lists and global search hide it.
+ */
+export function isChassisContainerHost(host: Host): boolean {
+  return host.id.startsWith("netbox:vc:");
+}
+
 /** Whether the group id is one of the synthetic NetBox groups. */
 export function isNetboxGroup(groupId: string): boolean {
   return groupId.startsWith(NETBOX_GROUP_ID);
