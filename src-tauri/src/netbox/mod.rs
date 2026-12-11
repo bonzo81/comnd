@@ -916,6 +916,7 @@ pub fn materialize_row(
         legacy_ssh: device.overlay.legacy_ssh,
         source: Some("netbox".to_string()),
         netbox_chassis_member_count: device.chassis_member_count,
+        netbox_chassis_name: device.chassis_name.clone(),
         netbox_chassis_members: chassis_members.map(<[String]>::to_vec),
         netbox_device_name: Some(device.name.clone()),
         parent_host_id: parent_host_id.map(str::to_string),
@@ -979,6 +980,7 @@ fn materialize_container(
         legacy_ssh: Default::default(),
         source: Some("netbox".to_string()),
         netbox_chassis_member_count: container.member_count,
+        netbox_chassis_name: Some(container.name.clone()),
         netbox_chassis_members: Some(container.members.clone()),
         netbox_device_name: None,
         parent_host_id: None,
@@ -1686,6 +1688,11 @@ mod tests {
         assert_eq!(hosts[0].hostname, "10.0.0.1");
         assert_eq!(hosts[0].netbox_chassis_member_count, Some(4));
         assert_eq!(
+            hosts[0].netbox_chassis_name.as_deref(),
+            Some("switch-DC-1"),
+            "the tooltip names the chassis, not the member"
+        );
+        assert_eq!(
             hosts[0].netbox_chassis_members.as_deref(),
             Some(
                 [
@@ -1720,6 +1727,7 @@ mod tests {
         assert_eq!(chassis.hostname, "", "the chassis node has no address");
         assert!(chassis.parent_host_id.is_none());
         assert_eq!(chassis.netbox_chassis_member_count, Some(4));
+        assert_eq!(chassis.netbox_chassis_name.as_deref(), Some("switch-DC-1"));
         // Both members hang under the chassis row, under their device names.
         for (id, name, address) in [
             ("netbox:1", "switch-DC-1 (1)", "10.0.0.1"),
@@ -1729,6 +1737,11 @@ mod tests {
             assert_eq!(host.display_name, name);
             assert_eq!(host.hostname, address);
             assert_eq!(host.parent_host_id.as_deref(), Some("netbox:vc:900"));
+            assert_eq!(
+                host.netbox_chassis_name.as_deref(),
+                Some("switch-DC-1"),
+                "a nested member's tooltip names the chassis"
+            );
         }
         assert!(hosts
             .iter()

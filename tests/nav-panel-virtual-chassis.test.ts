@@ -230,3 +230,141 @@ describe("nav panel incremental group expansion", () => {
     }
   });
 });
+
+/**
+ * Issue #327: a virtual-chassis member's tooltip names the chassis and the
+ * count NetBox reports, which can exceed the members Comnd has synced.
+ */
+describe("nav panel host tooltip chassis row", () => {
+  let container: HTMLElement;
+  let panel: NavPanel;
+  let cbs: Record<string, ReturnType<typeof vi.fn>>;
+
+  const waitUntil = async (ok: () => boolean, message: string): Promise<void> => {
+    for (let i = 0; i < 200; i++) {
+      if (ok()) return;
+      await wait(25);
+    }
+    throw new Error(message);
+  };
+
+  const waitForRow = async (id: string): Promise<HTMLElement> => {
+    await waitUntil(() => row(id) !== null, `host row ${id} did not render`);
+    return row(id)!;
+  };
+
+  const waitForTooltip = async (): Promise<HTMLElement> => {
+    await waitUntil(() => {
+      const tip = document.getElementById("nav-host-tooltip");
+      return tip !== null && !tip.hidden;
+    }, "host tooltip did not appear");
+    return document.getElementById("nav-host-tooltip")!;
+  };
+
+  const chassisValue = (tip: HTMLElement): string | null => {
+    const rowNode = Array.from(tip.querySelectorAll(".nav-host-tip-row")).find(
+      (r) => r.querySelector(".nav-host-tip-label")?.textContent === "Virtual chassis",
+    );
+    return rowNode?.querySelector(".nav-host-tip-value")?.textContent ?? null;
+  };
+
+  const row = (id: string) =>
+    container.querySelector<HTMLElement>(`.nav-item[data-host-id="${id}"]`);
+
+  beforeEach(() => {
+    // Each panel appends its own tooltip to document.body; drop stale ones so
+    // getElementById cannot read a previous test's hidden element.
+    document.querySelectorAll("#nav-host-tooltip").forEach((el) => el.remove());
+    const h = createHarness();
+    h.ipc.mock("get_hosts", [
+      h.fixtures.host({
+        id: "netbox:vc:900",
+        display_name: "core-sw",
+        hostname: "",
+        source: "netbox",
+        netbox_chassis_name: "core-sw",
+        netbox_chassis_member_count: 8,
+        netbox_chassis_members: ["core-sw-1", "core-sw-2"],
+      }),
+      h.fixtures.host({
+        id: "netbox:1",
+        display_name: "core-sw-1",
+        hostname: "10.0.0.1",
+        source: "netbox",
+        netbox_chassis_name: "core-sw",
+        netbox_chassis_member_count: 8,
+        netbox_chassis_members: ["core-sw-1", "core-sw-2"],
+        parent_host_id: "netbox:vc:900",
+      }),
+      h.fixtures.host({
+        id: "netbox:9",
+        display_name: "edge-rtr",
+        hostname: "10.0.0.9",
+        source: "netbox",
+      }),
+    ]);
+    h.ipc.mock("get_host_groups", []);
+    cbs = {};
+    for (const k of [
+      "onSelectHost",
+      "onConnectHost",
+      "onEditHost",
+      "onKbTab",
+      "onNewConnection",
+      "onAddHostToGroup",
+      "onTreeChanged",
+    ]) {
+      cbs[k] = vi.fn();
+    }
+    cbs.getActiveSessions = vi.fn(() => new Set<string>());
+    localStorage.removeItem("comnd.nav.expandedGroups");
+    localStorage.removeItem("comnd.nav.expandedChassis");
+    container = h.mount();
+    panel = new NavPanel(container, cbs as unknown as NavCallbacks);
+  });
+
+  it("shows the chassis name and NetBox's count on hover of a member", async () => {
+    await panel.refresh();
+    row("netbox:vc:900")!.click();
+    const member = await waitForRow("netbox:1");
+
+    member.closest(".nav-host-row")!.dispatchEvent(new Event("pointerenter"));
+    const tip = await waitForTooltip();
+
+    // Only two members are synced; NetBox reports eight.
+    expect(chassisValue(tip)).toBe("core-sw (8 members)");
+    expect(tip.textContent).not.toContain("2 members");
+  });
+
+  it("shows the same chassis row on keyboard focus as on hover", async () => {
+    await panel.refresh();
+    row("netbox:vc:900")!.click();
+    const member = await waitForRow("netbox:1");
+
+    const hostRow = member.closest(".nav-host-row") as HTMLElement;
+    hostRow.dispatchEvent(new Event("pointerenter"));
+    const hoverTip = await waitForTooltip();
+    const hoverValue = chassisValue(hoverTip);
+    expect(hoverValue).toBe("core-sw (8 members)");
+
+    hostRow.dispatchEvent(new Event("pointerleave"));
+    await waitUntil(
+      () => document.getElementById("nav-host-tooltip")?.hidden === true,
+      "tooltip did not hide after the hover ended",
+    );
+
+    member.focus();
+    const focusTip = await waitForTooltip();
+    expect(chassisValue(focusTip)).toBe(hoverValue);
+  });
+
+  it("shows no chassis row for a standalone host", async () => {
+    await panel.refresh();
+
+    row("netbox:9")!.focus();
+    const tip = await waitForTooltip();
+
+    expect(tip.textContent).toContain("10.0.0.9");
+    expect(chassisValue(tip)).toBeNull();
+  });
+});

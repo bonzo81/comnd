@@ -35,6 +35,8 @@ export interface Host {
   source?: string | null;
   /** Virtual-chassis member count for a NetBox host, shown in the nav tooltip. */
   netbox_chassis_member_count?: number | null;
+  /** Virtual-chassis name for a NetBox host, shown in the nav tooltip. */
+  netbox_chassis_name?: string | null;
   /** NetBox device name for a NetBox host, independent of a chassis display name. */
   netbox_device_name?: string | null;
   /** Names of the host's virtual-chassis members, in VC position order. */
