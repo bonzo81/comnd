@@ -353,8 +353,8 @@ export async function sftpTransfer(args: SftpTransferArgs): Promise<void> {
   return invoke<void>("sftp_transfer", { request: args });
 }
 
-export async function sftpCancel(transferId: string): Promise<void> {
-  return invoke<void>("sftp_cancel", { transferId });
+export async function sftpCancel(transferId: string, waitForRegistration = false): Promise<void> {
+  return invoke<void>("sftp_cancel", { transferId, waitForRegistration });
 }
 
 export async function sftpLocalList(path: string): Promise<SftpEntry[]> {

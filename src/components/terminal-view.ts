@@ -77,6 +77,7 @@ import {
   type FilesTreeState,
 } from "../lib/side-panel";
 import { chooseFileConflict, type FileConflictChoice } from "../lib/file-conflict-dialog";
+import { remoteChildPath } from "../lib/remote-path";
 import { detectPlatform } from "../lib/updater";
 import { isNetboxHost } from "../lib/netbox-host";
 import { renderSidePanel, type SidePanelHandlers } from "../lib/side-panel-render";
@@ -260,7 +261,9 @@ export class TerminalView {
   private filesPreparing = false;
   private filesConflictChoice: FileConflictChoice | null = null;
   private filesFolderConflictChoice: FileConflictChoice | null = null;
-  private filesFolder: { id: string; cancelled: boolean; active: boolean; registered: boolean; cancelSent: boolean } | null = null;
+  private filesFolder: { id: string; cancelled: boolean; active: boolean; cancelSent: boolean; abort: AbortController } | null = null;
+  private filesNavigationSeq: number | null = null;
+  private filesPendingUploadRefresh: string | null = null;
   private shortcutsChangeHandler: (() => void) | null = null;
   private renderedPanelSnapshot: SidePanelSnapshot | null = null;
   private sidebarResizing = false;
@@ -1409,18 +1412,25 @@ export class TerminalView {
             this.platformIndex?.negation_prefix ?? null,
           );
         }
+        if (this.panelActive && getSidePanelState().open && getSidePanelState().mode === "files") {
+          void this.refreshFilesPanel();
+        }
         break;
       }
 
       case "disconnected": {
         this.filesLoadSeq++;
+        this.filesPendingUploadRefresh = null;
         this.filesPath = null;
         this.filesTreeSessionId = null;
         this.filesTreeGeneration++;
         this.filesTree = null;
         this.filesConflictChoice = null;
         this.filesFolderConflictChoice = null;
-        if (this.filesFolder) this.filesFolder.cancelled = true;
+        if (this.filesFolder) {
+          this.filesFolder.cancelled = true;
+          this.filesFolder.abort.abort();
+        }
         this.filesTransfer = null;
         if (this.panelActive && getSidePanelState().mode === "files") {
           setSidePanelError("Connect to a host to browse files.");
@@ -2103,6 +2113,17 @@ export class TerminalView {
     await this.navigateFiles(sessionId, this.filesPath);
   }
 
+  private refreshFilesAfterUpload(sessionId: number, remotePath: string): void {
+    if (!this.ownsFilesSession(sessionId)) return;
+    this.filesPendingUploadRefresh = remotePath;
+    if (this.filesNavigationSeq !== null) return;
+    this.filesPendingUploadRefresh = null;
+    if (this.filesPath === remoteParentPath(remotePath) ||
+        (this.filesPath && isRemotePathWithin(this.filesPath, remotePath))) {
+      void this.refreshFilesPanel(sessionId);
+    }
+  }
+
   private publishFilesTransfer(): void {
     const state = getSidePanelState();
     if (!this.panelActive || !state.open || state.mode !== "files" ||
@@ -2127,8 +2148,8 @@ export class TerminalView {
       if (!name || name === "." || name === ".." || /[/\\\0]/.test(name)) {
         throw new Error("The selected file has an invalid name.");
       }
-      if (folder) await this.startFolderTransfer(sessionId, "upload", localPath, `${directory}/${name}`, name);
-      else await this.startFileTransfer(sessionId, "upload", localPath, `${directory}/${name}`, name);
+      if (folder) await this.startFolderTransfer(sessionId, "upload", localPath, remoteChildPath(directory, name), name);
+      else await this.startFileTransfer(sessionId, "upload", localPath, remoteChildPath(directory, name), name);
     } catch (error) {
       showToast(`Could not upload ${folder ? "folder" : "file"}: ${String(error)}`, "error", 10000);
     } finally {
@@ -2139,9 +2160,13 @@ export class TerminalView {
   async downloadFile(sessionId: number, remotePath: string, name: string, folder = false): Promise<void> {
     if (!this.ownsFilesSession(sessionId) || this.filesPreparing || this.filesTransfer) return;
     const snapshot = getSidePanelState().snapshot;
+    const parent = remoteParentPath(remotePath);
+    const entries = snapshot.kind === "files"
+      ? snapshot.tree?.branches[parent]?.entries ??
+        (parent === snapshot.directory.path ? snapshot.directory.entries : []) : [];
     if (getSidePanelState().mode !== "files" || snapshot.kind !== "files" ||
-        snapshot.sessionId !== sessionId || remotePath !== `${snapshot.directory.path}/${name}` ||
-        !snapshot.directory.entries.some((entry) => entry.kind === (folder ? "directory" : "file") && entry.name === name)) return;
+        snapshot.sessionId !== sessionId || remotePath !== remoteChildPath(parent, name) ||
+        !entries.some((entry) => entry.kind === (folder ? "directory" : "file") && entry.name === name)) return;
     this.filesPreparing = true;
     try {
       if (!validLocalTransferName(name)) {
@@ -2164,7 +2189,7 @@ export class TerminalView {
     sessionId: number, direction: SftpDirection, localPath: string, remotePath: string, name: string,
   ): Promise<void> {
     const id = crypto.randomUUID();
-    const folder = { id, cancelled: false, active: false, registered: false, cancelSent: false };
+    const folder = { id, cancelled: false, active: false, cancelSent: false, abort: new AbortController() };
     const skipped: string[] = [];
     let skippedConflicts = 0;
     let processedFolders = 0;
@@ -2173,20 +2198,11 @@ export class TerminalView {
       if (!connected()) throw new Error("The SSH session is no longer connected");
       if (folder.cancelled) throw new Error("Transfer cancelled");
     };
-    const cancelActive = () => {
-      if (!folder.active || !folder.registered || folder.cancelSent) return;
-      folder.cancelSent = true;
-      void sftpCancel(id).catch((error: unknown) => {
-        log.warn(LogTag.Terminal, `Could not cancel folder transfer: ${String(error)}`);
-      });
-    };
     const unlisten = await listen<{ transfer_id: string; session_id: number; transferred: number; total: number }>(
       "sftp-progress", ({ payload }) => {
         if (payload.transfer_id !== id || payload.session_id !== sessionId || this.filesTransfer?.id !== id) return;
-        folder.registered = true;
         this.filesTransfer = { ...this.filesTransfer, transferred: payload.transferred, total: payload.total };
         this.publishFilesTransfer();
-        if (folder.cancelled) cancelActive();
       },
     );
     try {
@@ -2205,7 +2221,7 @@ export class TerminalView {
         if (destination === "directory") {
           let choice = this.filesFolderConflictChoice;
           if (!choice) {
-            const answer = await chooseFileConflict(direction === "upload" ? current.remote : current.local, true);
+            const answer = await chooseFileConflict(direction === "upload" ? current.remote : current.local, true, folder.abort.signal);
             ensureRunning();
             if (!answer) throw new Error("Transfer cancelled");
             choice = answer.choice;
@@ -2215,22 +2231,23 @@ export class TerminalView {
             skippedConflicts++;
             continue;
           }
-        } else {
+        }
+        const entries = direction === "upload"
+          ? await sftpLocalList(current.local)
+          : (await sftpListFolder(sessionId, current.remote)).entries;
+        ensureRunning();
+        if (destination === "missing") {
           const created = await sftpFolderDestination({ ...args, create: true });
           if (created !== "missing") throw new Error("The destination folder changed during transfer; nothing was overwritten");
           ensureRunning();
         }
         processedFolders++;
-        const entries = direction === "upload"
-          ? await sftpLocalList(current.local)
-          : (await sftpListFolder(sessionId, current.remote)).entries;
-        ensureRunning();
         for (const entry of entries) {
           ensureRunning();
           if (!entry.name || entry.name === "." || entry.name === ".." || /[/\\\0]/.test(entry.name)) {
             throw new Error(`Invalid file name in folder: ${entry.name}`);
           }
-          const remote = `${current.remote}/${entry.name}`;
+          const remote = remoteChildPath(current.remote, entry.name);
           if (entry.kind === "symlink" || entry.kind === "other") {
             skipped.push(direction === "upload" ? await join(current.local, entry.name) : remote);
             continue;
@@ -2250,7 +2267,7 @@ export class TerminalView {
           if (exists) {
             let choice = this.filesConflictChoice;
             if (!choice) {
-              const answer = await chooseFileConflict(direction === "upload" ? remote : local);
+              const answer = await chooseFileConflict(direction === "upload" ? remote : local, false, folder.abort.signal);
               ensureRunning();
               if (!answer) throw new Error("Transfer cancelled");
               choice = answer.choice;
@@ -2267,7 +2284,6 @@ export class TerminalView {
             this.publishFilesTransfer();
           }
           folder.active = true;
-          folder.registered = false;
           folder.cancelSent = false;
           try {
             await sftpTransfer({ ...transfer, transferId: id, overwrite });
@@ -2293,7 +2309,7 @@ export class TerminalView {
         this.filesTransfer = null;
         this.publishFilesTransfer();
       }
-      if (direction === "upload" && this.ownsFilesSession(sessionId)) void this.refreshFilesPanel(sessionId);
+      if (direction === "upload") this.refreshFilesAfterUpload(sessionId, remotePath);
     }
   }
 
@@ -2343,7 +2359,7 @@ export class TerminalView {
         this.filesTransfer = null;
         this.publishFilesTransfer();
       }
-      if (direction === "upload" && this.ownsFilesSession(sessionId)) void this.refreshFilesPanel(sessionId);
+      if (direction === "upload") this.refreshFilesAfterUpload(sessionId, remotePath);
     }
   }
 
@@ -2355,12 +2371,14 @@ export class TerminalView {
     if (this.filesFolder?.id === transferId) {
       const folder = this.filesFolder;
       folder.cancelled = true;
-      if (!folder.active || !folder.registered || folder.cancelSent) return;
+      folder.abort.abort();
+      if (!folder.active || folder.cancelSent) return;
       folder.cancelSent = true;
       try {
-        await sftpCancel(transferId);
+        await sftpCancel(transferId, true);
       } catch (error) {
         log.warn(LogTag.Terminal, `Could not cancel folder transfer: ${String(error)}`);
+        showToast(`Could not cancel active file: ${String(error)}`, "error");
       }
       return;
     }
@@ -2377,7 +2395,8 @@ export class TerminalView {
 
   async navigateFiles(sessionId: number | null, path: string | null): Promise<void> {
     if (!this.panelActive || !getSidePanelState().open || getSidePanelState().mode !== "files") return;
-    if (sessionId === null || this.channel.state !== "connected" || this.channel.sessionId !== sessionId) {
+    if (sessionId !== this.channel.sessionId) return;
+    if (sessionId === null || this.channel.state !== "connected") {
       setSidePanelError("Connect to a host to browse files.");
       return;
     }
@@ -2387,6 +2406,7 @@ export class TerminalView {
       this.filesTree = null;
     }
     const seq = ++this.filesLoadSeq;
+    this.filesNavigationSeq = seq;
     const current = () => seq === this.filesLoadSeq && this.panelActive &&
       this.channel.sessionId === sessionId && this.channel.state === "connected" &&
       getSidePanelState().open && getSidePanelState().mode === "files";
@@ -2416,6 +2436,13 @@ export class TerminalView {
         loadingPath: undefined, transfer: this.filesTransfer ?? undefined, error: message,
       });
       else setSidePanelError(message);
+    } finally {
+      if (this.filesNavigationSeq === seq) {
+        this.filesNavigationSeq = null;
+        if (this.filesPendingUploadRefresh) {
+          this.refreshFilesAfterUpload(sessionId, this.filesPendingUploadRefresh);
+        }
+      }
     }
   }
 
@@ -2457,8 +2484,9 @@ export class TerminalView {
       branches: { ...tree.branches, [path]: { ...branch, expanded: true, loading: true, error: undefined } },
     };
     this.publishFilesTree(sessionId);
-    const current = () => generation === this.filesTreeGeneration && this.ownsFilesSession(sessionId) &&
-      this.filesTreeSessionId === sessionId && getSidePanelState().open && getSidePanelState().mode === "files";
+    const current = () => generation === this.filesTreeGeneration &&
+      this.channel.state === "connected" && this.channel.sessionId === sessionId &&
+      this.filesTreeSessionId === sessionId;
     try {
       const directory = await sftpList(sessionId, path);
       if (!current() || !this.filesTree) return;
@@ -2486,7 +2514,9 @@ export class TerminalView {
   }
 
   private publishFilesTree(sessionId: number): void {
-    const snapshot = getSidePanelState().snapshot;
+    const state = getSidePanelState();
+    if (!this.ownsFilesSession(sessionId) || !state.open || state.mode !== "files") return;
+    const snapshot = state.snapshot;
     if (snapshot.kind === "files" && snapshot.sessionId === sessionId && this.filesTree) {
       setSidePanelSnapshot({ ...snapshot, tree: this.filesTree });
     }

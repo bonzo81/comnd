@@ -320,6 +320,24 @@ describe("renderSidePanel files", () => {
     expect(filesCancel).toHaveBeenCalledWith(42, "transfer-id");
   });
 
+  it("updates download availability without rebuilding the tree", () => {
+    const root = document.createElement("div");
+    const snapshot: Extract<SidePanelSnapshot, { kind: "files" }> = {
+      kind: "files", sessionId: 42,
+      directory: { path: "/home", entries: [{ name: "config.txt", kind: "file", size: 12 }] },
+    };
+    renderSidePanel(root, snapshot, handlers());
+    const download = root.querySelector<HTMLButtonElement>(".files-download")!;
+    renderSidePanel(root, { ...snapshot, transfer: {
+      id: "transfer", direction: "download", name: "file", transferred: 0, total: 12,
+      cancellable: true, cancelling: false,
+    } }, handlers());
+    expect(root.querySelector(".files-download")).toBe(download);
+    expect(download.disabled).toBe(true);
+    renderSidePanel(root, snapshot, handlers());
+    expect(download.disabled).toBe(false);
+  });
+
   it("preserves keyboard focus and reveals only newly opened folder contents", () => {
     const root = document.createElement("div");
     document.body.append(root);

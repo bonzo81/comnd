@@ -3,8 +3,20 @@ import { openModal } from "./modal";
 
 export type FileConflictChoice = "replace" | "skip";
 
-export function chooseFileConflict(name: string, folder = false): Promise<{ choice: FileConflictChoice; remember: boolean } | null> {
+export function chooseFileConflict(name: string, folder = false, signal?: AbortSignal): Promise<{ choice: FileConflictChoice; remember: boolean } | null> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+    const dismiss = () => {
+      signal?.removeEventListener("abort", abort);
+      resolve(null);
+    };
+    const abort = () => {
+      modal.close();
+      dismiss();
+    };
     const modal = openModal({
       panelClass: "delete-confirm",
       content: `
@@ -17,11 +29,13 @@ export function chooseFileConflict(name: string, folder = false): Promise<{ choi
           <button type="button" class="btn-primary file-conflict-replace">${folder ? "Merge" : "Replace"}</button>
         </div>`,
       initialFocus: ".file-conflict-cancel",
-      onDismiss: () => resolve(null),
+      onDismiss: dismiss,
     });
+    signal?.addEventListener("abort", abort, { once: true });
     modal.panel.setAttribute("aria-labelledby", "file-conflict-title");
     const finish = (choice: FileConflictChoice | null) => {
       const remember = modal.panel.querySelector<HTMLInputElement>(".file-conflict-remember")!.checked;
+      signal?.removeEventListener("abort", abort);
       modal.close();
       resolve(choice ? { choice, remember } : null);
     };

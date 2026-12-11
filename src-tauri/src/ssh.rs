@@ -690,14 +690,35 @@ pub(crate) fn connect_failure_message(
     }
 }
 
+struct SftpSetupChannel(Option<russh::Channel<client::Msg>>);
+
+impl Drop for SftpSetupChannel {
+    fn drop(&mut self) {
+        if let Some(channel) = self.0.take() {
+            tokio::spawn(async move {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), channel.close()).await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        log::warn!("Could not close failed SFTP setup channel: {error}")
+                    }
+                    Err(_) => log::warn!("Timed out closing failed SFTP setup channel"),
+                }
+            });
+        }
+    }
+}
+
 impl SshSession {
     pub async fn open_sftp(&self) -> Result<russh_sftp::client::SftpSession, String> {
         let open = async {
-            let mut channel = self
+            let channel = self
                 .session
                 .channel_open_session()
                 .await
                 .map_err(|e| format!("Could not open an SFTP channel: {e}"))?;
+            let mut guard = SftpSetupChannel(Some(channel));
+            let channel = guard.0.as_mut().expect("SFTP setup owns its channel");
             channel
                 .request_subsystem(true, "sftp")
                 .await
@@ -719,9 +740,15 @@ impl SshSession {
                     _ => {}
                 }
             }
-            russh_sftp::client::SftpSession::new(channel.into_stream())
-                .await
-                .map_err(|e| format!("Could not start SFTP: {e}"))
+            russh_sftp::client::SftpSession::new(
+                guard
+                    .0
+                    .take()
+                    .expect("SFTP setup owns its channel")
+                    .into_stream(),
+            )
+            .await
+            .map_err(|e| format!("Could not start SFTP: {e}"))
         };
         tokio::time::timeout(std::time::Duration::from_secs(15), open)
             .await
@@ -2083,6 +2110,60 @@ mod tests {
             }
         };
         tokio::time::timeout(limit, poll).await.is_ok()
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn cancelled_sftp_setup_closes_the_acquired_channel() {
+        struct TrustTestKey;
+        impl client::Handler for TrustTestKey {
+            type Error = russh::Error;
+            async fn check_server_key(
+                &mut self,
+                _key: &russh::keys::PublicKeyOrCertificate,
+            ) -> Result<bool, Self::Error> {
+                Ok(true)
+            }
+        }
+        let (port, server, _, closed, _) =
+            crate::test_server::start_smoke_mock_server(false, false).await;
+        let mut session = client::connect(
+            Arc::new(client::Config::default()),
+            ("127.0.0.1", port),
+            TrustTestKey,
+        )
+        .await
+        .unwrap();
+        session
+            .authenticate_keyboard_interactive_start("tester", None::<String>)
+            .await
+            .unwrap();
+        assert!(matches!(
+            session
+                .authenticate_keyboard_interactive_respond(vec![String::new()])
+                .await
+                .unwrap(),
+            KeyboardInteractiveAuthResponse::Success
+        ));
+        let channel = session.channel_open_session().await.unwrap();
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        let setup = tokio::spawn(async move {
+            let _guard = SftpSetupChannel(Some(channel));
+            ready_tx.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        ready_rx.await.unwrap();
+        setup.abort();
+        let _ = setup.await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !closed.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("cancelled SFTP setup did not send channel close");
+        drop(session);
+        server.abort();
     }
 
     /// Issue #136: russh copies every inbound channel packet both to

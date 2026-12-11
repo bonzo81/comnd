@@ -346,7 +346,7 @@ const cases: WrapperCase[] = [
   { name: "sftpTransfer", cmd: "sftp_transfer",
     run: () => api.sftpTransfer({ transferId: "id", sessionId: 42, direction: "upload", localPath: "C:\\a", remotePath: "/a", overwrite: false }),
     args: { request: { transferId: "id", sessionId: 42, direction: "upload", localPath: "C:\\a", remotePath: "/a", overwrite: false } } },
-  { name: "sftpCancel", cmd: "sftp_cancel", run: () => api.sftpCancel("id"), args: { transferId: "id" } },
+  { name: "sftpCancel", cmd: "sftp_cancel", run: () => api.sftpCancel("id"), args: { transferId: "id", waitForRegistration: false } },
   { name: "sftpLocalList", cmd: "sftp_local_list", run: () => api.sftpLocalList("C:\\a"), args: { path: "C:\\a" } },
   { name: "sftpListFolder", cmd: "sftp_list_folder", run: () => api.sftpListFolder(42, "/a"), args: { sessionId: 42, path: "/a" } },
   { name: "sftpFolderDestination", cmd: "sftp_folder_destination",

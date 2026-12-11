@@ -70,14 +70,25 @@ pub fn cancel_session_transfers(session_id: u64) {
 }
 
 #[tauri::command]
-pub async fn sftp_cancel(transfer_id: String) -> Result<(), String> {
-    let active = transfers().lock().map_err(|error| error.to_string())?;
-    let Some((_, cancel)) = active.get(&transfer_id) else {
-        return Err("The transfer is no longer running".to_string());
-    };
-    cancel
-        .send(true)
-        .map_err(|_| "The transfer is no longer running".to_string())
+pub async fn sftp_cancel(
+    transfer_id: String,
+    wait_for_registration: Option<bool>,
+) -> Result<(), String> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        {
+            let active = transfers().lock().map_err(|error| error.to_string())?;
+            if let Some((_, cancel)) = active.get(&transfer_id) {
+                return cancel
+                    .send(true)
+                    .map_err(|_| "The transfer is no longer running".to_string());
+            }
+        }
+        if !wait_for_registration.unwrap_or(false) || tokio::time::Instant::now() >= deadline {
+            return Err("The transfer is no longer running".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 async fn remote_exists(sftp: &SftpSession, path: &str) -> Result<bool, String> {
@@ -168,19 +179,68 @@ fn local_temporary_path(destination: &Path) -> Result<PathBuf, String> {
 
 async fn install_local(temp: &Path, destination: &Path, overwrite: bool) -> Result<(), String> {
     if overwrite {
+        #[cfg(unix)]
+        match tokio::fs::symlink_metadata(destination).await {
+            Ok(metadata) => {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = metadata.permissions().mode() & 0o600;
+                tokio::fs::set_permissions(temp, std::fs::Permissions::from_mode(mode))
+                    .await
+                    .map_err(|error| format!("Could not protect the local replacement: {error}"))?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect local replacement permissions: {error}"
+                ))
+            }
+        }
         tokio::fs::rename(temp, destination)
             .await
             .map_err(|error| format!("Could not replace the local destination: {error}"))
     } else {
-        tokio::fs::hard_link(temp, destination)
-            .await
-            .map_err(|error| format!("Could not create the local destination: {error}"))?;
+        if tokio::fs::hard_link(temp, destination).await.is_err() {
+            install_local_copy(temp, destination).await?;
+        }
         tokio::fs::remove_file(temp).await.map_err(|error| {
             format!(
                 "File saved, but could not remove temporary file {}: {error}",
                 temp.display()
             )
         })
+    }
+}
+
+async fn create_private_file(path: &Path) -> Result<tokio::fs::File, String> {
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options
+        .open(path)
+        .await
+        .map_err(|error| format!("Could not create local file {}: {error}", path.display()))
+}
+
+async fn install_local_copy(temp: &Path, destination: &Path) -> Result<(), String> {
+    let mut source = tokio::fs::File::open(temp)
+        .await
+        .map_err(|error| format!("Could not open the completed download: {error}"))?;
+    let mut target = create_private_file(destination).await?;
+    let result = async {
+        tokio::io::copy(&mut source, &mut target)
+            .await
+            .map_err(|error| format!("Could not save the local download: {error}"))?;
+        target
+            .shutdown()
+            .await
+            .map_err(|error| format!("Could not finish the local download: {error}"))
+    }
+    .await;
+    drop(target);
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => Err(cleanup_local(destination, error).await),
     }
 }
 
@@ -369,12 +429,7 @@ pub async fn sftp_transfer(
                 .await
                 .map_err(|error| format!("Could not open remote file: {error}"))?;
             let temp = local_temporary_path(&local)?;
-            let mut target = tokio::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)
-                .await
-                .map_err(|error| format!("Could not create local temporary file: {error}"))?;
+            let mut target = create_private_file(&temp).await?;
             let emit = |transferred| {
                 if let Err(error) = app.emit(
                     "sftp-progress",
@@ -636,6 +691,59 @@ async fn list_remote_directory(sftp: &SftpSession, path: String) -> Result<Direc
 mod tests {
     use super::*;
     use crate::fixtures::TempDir;
+
+    #[tokio::test]
+    async fn copy_install_supports_destinations_without_hard_links() {
+        let dir = TempDir::new("sftp-copy-install");
+        let source = dir.join("completed");
+        let destination = dir.join("destination");
+        tokio::fs::write(&source, b"new").await.unwrap();
+        install_local_copy(&source, &destination).await.unwrap();
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"new");
+        tokio::fs::write(&source, b"replacement").await.unwrap();
+        assert!(install_local_copy(&source, &destination).await.is_err());
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn downloads_are_private_and_retain_restrictive_replacement_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("sftp-private-download");
+        let temp = dir.join("partial");
+        let destination = dir.join("destination");
+        let mut file = create_private_file(&temp).await.unwrap();
+        file.write_all(b"private").await.unwrap();
+        drop(file);
+        assert_eq!(
+            std::fs::metadata(&temp).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        tokio::fs::write(&destination, b"old").await.unwrap();
+        std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o400)).unwrap();
+        install_local(&temp, &destination, true).await.unwrap();
+        assert_eq!(
+            std::fs::metadata(&destination)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o400
+        );
+    }
+
+    #[tokio::test]
+    async fn cancellation_can_arrive_before_transfer_registration() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let cancel_id = id.clone();
+        let cancel_task = tokio::spawn(async move { sftp_cancel(cancel_id, Some(true)).await });
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        let (sender, receiver) = watch::channel(false);
+        transfers().lock().unwrap().insert(id.clone(), (1, sender));
+        let _guard = TransferGuard(id);
+        cancel_task.await.unwrap().unwrap();
+        assert!(*receiver.borrow());
+    }
 
     #[tokio::test]
     async fn local_folder_listing_identifies_entries_without_following_links() {

@@ -12,6 +12,7 @@
 
 import { escAttr, escHtml } from "./format";
 import { icons } from "./icons";
+import { remoteChildPath } from "./remote-path";
 import { renderReplayTemplate } from "./replay";
 import { SidebarContent, wireExampleCopy, wireReferenceLink } from "./sidebar-content";
 import type { FilesTreeBranch, FilesTransfer, SidePanelSnapshot } from "./side-panel";
@@ -67,10 +68,6 @@ function cancelFilesClick(root: HTMLElement): void {
   const timer = filesClickTimers.get(root);
   if (timer !== undefined) window.clearTimeout(timer);
   filesClickTimers.delete(root);
-}
-
-function remoteChildPath(parentPath: string, name: string): string {
-  return `${parentPath.endsWith("/") ? parentPath : `${parentPath}/`}${name}`;
 }
 
 function renderFilesEntries(
@@ -321,6 +318,9 @@ function renderFilesPanel(root: HTMLElement, snapshot: FilesSnapshot, handlers: 
       (target ?? root.querySelector<HTMLButtonElement>(".files-parent"))?.focus({ preventScroll: true });
     }
   }
+  root.querySelectorAll<HTMLButtonElement>(".files-download").forEach((button) => {
+    button.disabled = Boolean(snapshot.transfer);
+  });
 
   if (previous?.transfer?.id !== snapshot.transfer?.id) {
     root.querySelector<HTMLElement>(".sftp-transfer-slot")!.innerHTML =

@@ -64,6 +64,8 @@ Open **Files** in the terminal side panel to browse the connected host and uploa
 
 The host must provide an SFTP server and grant the account access. On F5 devices, the account also needs Advanced Shell permission. Remote replacement requires the server's `posix-rename@openssh.com` extension.
 
+New local downloads are private on Unix. Replacement does not widen group or other-user access. Downloads to filesystems without hard links use an exclusive-create copy; the destination can appear before that final copy completes, but an existing file is never replaced without approval.
+
 ### NetBox hosts
 
 Don't duplicate your hosts. Sync from your source of truth.
