@@ -8,6 +8,7 @@
 
 import { Host, Command, getHosts, listKbPlatforms, getAllKbCommands } from "../lib/tauri-api";
 import { escHtml } from "../lib/format";
+import { isChassisContainerHost } from "../lib/host-filters";
 import { moveListItem } from "../lib/listbox-nav";
 import { icons } from "../lib/icons";
 import { getSearchIncludeTags } from "../lib/search-prefs";
@@ -190,6 +191,8 @@ export class GlobalSearch {
     }
     if (this.input.value.toLowerCase().trim() !== q) return; // stale
     this.rows = hosts
+      // A chassis container is a tree node, not a connect target.
+      .filter((h) => !isChassisContainerHost(h))
       .filter(
         (h) =>
           h.display_name.toLowerCase().includes(q) ||

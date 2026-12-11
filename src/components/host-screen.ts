@@ -30,7 +30,7 @@ import { confirmDialog } from "../lib/confirm-dialog";
 import { openModal, type ModalHandle } from "../lib/modal";
 import { moveListItem } from "../lib/listbox-nav";
 import { renderCredentialFieldset, updateCredentialVisibility, collectCredential } from "../lib/credential-fieldset";
-import { ALL_GROUP_ID, recentHosts, isNetboxHostId } from "../lib/host-filters";
+import { ALL_GROUP_ID, recentHosts, isNetboxHostId, isChassisContainerHost } from "../lib/host-filters";
 import { icons } from "../lib/icons";
 import { renderLegacySshFieldset, wireLegacySshFieldset, readLegacySshFieldset } from "../lib/legacy-ssh";
 import { initContextMenu } from "../lib/a11y";
@@ -151,9 +151,14 @@ export class HostScreen {
 
   // ─── Data Loading ────────────────────────────────────────────────
 
+  /** The merged host list minus chassis container rows (tree nodes only). */
+  private async loadHosts(): Promise<Host[]> {
+    return (await getHosts()).filter((h) => !isChassisContainerHost(h));
+  }
+
   private async loadData() {
     try {
-      this.hosts = await getHosts();
+      this.hosts = await this.loadHosts();
     } catch {
       this.hosts = [];
     }
@@ -427,7 +432,7 @@ export class HostScreen {
             break;
           case "configure":
             void new NetBoxConfigureDialog(ctx.id, async () => {
-              this.hosts = await getHosts();
+              this.hosts = await this.loadHosts();
               this.recent = recentHosts(this.hosts);
               this.render();
             }).open();
@@ -760,7 +765,7 @@ export class HostScreen {
         await saveCredential(saved.id, password);
       }
 
-      this.hosts = await getHosts();
+      this.hosts = await this.loadHosts();
       this.recent = recentHosts(this.hosts);
       this.closeForm();
       this._onHostsChanged?.();
@@ -797,7 +802,7 @@ export class HostScreen {
         group_id: original.group_id,
         legacy_ssh: original.legacy_ssh,
       });
-      this.hosts = await getHosts();
+      this.hosts = await this.loadHosts();
       this.recent = recentHosts(this.hosts);
       this.render();
       this._onHostsChanged?.();
@@ -826,7 +831,7 @@ export class HostScreen {
     }
     try {
       await deleteHost(hostId);
-      this.hosts = await getHosts();
+      this.hosts = await this.loadHosts();
       this.recent = recentHosts(this.hosts);
       this.render();
       this._onHostsChanged?.();

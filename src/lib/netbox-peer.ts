@@ -7,15 +7,24 @@
  * resolved `hostId`/`label` and never looks anything up.
  *
  * Match order is the issue's: NetBox id (`netbox:<id>`), then primary IP
- * against `host.hostname`, then name against `host.display_name`. First match
- * wins. Comparisons ignore a CIDR mask and surrounding whitespace; the name
- * pass is case-insensitive because display names are free text.
+ * against `host.hostname`, then name against the host's device name. First
+ * match wins. Comparisons ignore a CIDR mask and surrounding whitespace; the
+ * name pass is case-insensitive because display names are free text.
+ *
+ * The name pass compares a NetBox host's own device name, never its display
+ * name: a virtual chassis renames the display of every member to the chassis
+ * name, which may equal another member's device name, so matching on it would
+ * resolve a peer to the wrong device. User hosts have no device name and keep
+ * matching on their display name.
  */
 
 import type { Host, NetBoxDevicePeer } from "./tauri-api";
 
 /** The subset of a Comnd host the matcher needs. */
-export type PeerHostRef = Pick<Host, "id" | "hostname" | "display_name">;
+export type PeerHostRef = Pick<
+  Host,
+  "id" | "hostname" | "display_name" | "netbox_device_name"
+>;
 
 /** The Comnd host a peer resolved to. */
 export interface NetBoxPeerMatch {
@@ -128,19 +137,23 @@ export function resolvePeerHost(
   peer: NetBoxDevicePeer,
   hosts: readonly PeerHostRef[],
 ): NetBoxPeerMatch | null {
-  const byId = hosts.find((host) => host.id === `netbox:${peer.netbox_id}`);
+  // A chassis container is a tree row with no address; a peer can only ever
+  // resolve to a connectable member.
+  const candidates = hosts.filter((host) => !host.id.startsWith("netbox:vc:"));
+
+  const byId = candidates.find((host) => host.id === `netbox:${peer.netbox_id}`);
   if (byId) return match(byId);
 
   const primary = peer.primary_ip ? bareAddress(peer.primary_ip) : "";
   if (primary) {
-    const byIp = hosts.find((host) => bareAddress(host.hostname) === primary);
+    const byIp = candidates.find((host) => bareAddress(host.hostname) === primary);
     if (byIp) return match(byIp);
   }
 
   const name = peer.name.trim().toLowerCase();
   if (name) {
-    const byName = hosts.find(
-      (host) => host.display_name.trim().toLowerCase() === name,
+    const byName = candidates.find(
+      (host) => (host.netbox_device_name ?? host.display_name).trim().toLowerCase() === name,
     );
     if (byName) return match(byName);
   }

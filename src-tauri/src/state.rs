@@ -100,7 +100,7 @@ mod tests {
             .netbox
             .lock()
             .unwrap()
-            .apply_sync(SyncReport::default(), vec![], NetBoxGeo::default())
+            .apply_sync(SyncReport::default(), vec![], NetBoxGeo::default(), false)
             .unwrap();
 
         // Each store writes into the temp tree, proving it is not the real one.

@@ -46,6 +46,8 @@ const netboxConfig: NetBoxConfig = {
   default_port: 22,
   default_credential: null,
   allow_invalid_certs: false,
+  use_master_primary_ip: false,
+  show_devices_without_primary_ip: false,
 };
 
 const overlay = {

@@ -7,6 +7,7 @@ import { GlobalSearch } from "./components/global-search";
 import { SettingsScreen } from "./components/settings-screen";
 import { ReplayScreen } from "./components/replay-screen";
 import { Host, getLogLevel, getLogStatus } from "./lib/tauri-api";
+import { isNetboxHostId } from "./lib/host-filters";
 import { showToast } from "./lib/toast";
 import { log, LogLevel, LogTag, setLogLevel } from "./lib/logger";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -1128,6 +1129,30 @@ class App {
    * one, or prompt (issue #67).
    */
   private async onConnect(host: Host) {
+    // A chassis row is a tree node with no address of its own: its members
+    // are the connect targets. A NetBox device with no primary IP is listed
+    // for visibility only. Both leave the host-list keys as connectToHost()
+    // left them, so restore them before refusing.
+    if (host.id.startsWith("netbox:vc:")) {
+      this.restoreConnectionsKeyboard();
+      log.info(LogTag.Netbox, `Connect blocked: ${host.id} is a chassis row`);
+      showToast(
+        "This is a virtual chassis — connect to one of its members",
+        "info",
+        6000,
+      );
+      return;
+    }
+    if (isNetboxHostId(host.id) && host.hostname.trim() === "") {
+      this.restoreConnectionsKeyboard();
+      log.info(LogTag.Netbox, `Connect blocked: ${host.id} has no primary IP`);
+      showToast(
+        "This device has no primary IP in NetBox — set one to connect",
+        "info",
+        6000,
+      );
+      return;
+    }
     // Only live sessions count as "already connected": a failed attempt keeps
     // its tab open for Retry but holds no SSH session, so it must neither
     // trigger the prompt nor be focused instead of connecting.
