@@ -177,7 +177,15 @@ fn local_temporary_path(destination: &Path) -> Result<PathBuf, String> {
     Ok(parent.join(format!(".comnd-{}.part", uuid::Uuid::new_v4())))
 }
 
-async fn install_local(temp: &Path, destination: &Path, overwrite: bool) -> Result<(), String> {
+async fn install_local(
+    temp: &Path,
+    destination: &Path,
+    overwrite: bool,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<(), String> {
+    if *cancel.borrow() {
+        return Err("Transfer cancelled".to_string());
+    }
     if overwrite {
         #[cfg(unix)]
         match tokio::fs::symlink_metadata(destination).await {
@@ -200,7 +208,7 @@ async fn install_local(temp: &Path, destination: &Path, overwrite: bool) -> Resu
             .map_err(|error| format!("Could not replace the local destination: {error}"))
     } else {
         if tokio::fs::hard_link(temp, destination).await.is_err() {
-            install_local_copy(temp, destination).await?;
+            install_local_copy(temp, destination, cancel).await?;
         }
         tokio::fs::remove_file(temp).await.map_err(|error| {
             format!(
@@ -222,19 +230,25 @@ async fn create_private_file(path: &Path) -> Result<tokio::fs::File, String> {
         .map_err(|error| format!("Could not create local file {}: {error}", path.display()))
 }
 
-async fn install_local_copy(temp: &Path, destination: &Path) -> Result<(), String> {
+async fn install_local_copy(
+    temp: &Path,
+    destination: &Path,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<(), String> {
     let mut source = tokio::fs::File::open(temp)
         .await
         .map_err(|error| format!("Could not open the completed download: {error}"))?;
     let mut target = create_private_file(destination).await?;
     let result = async {
-        tokio::io::copy(&mut source, &mut target)
-            .await
-            .map_err(|error| format!("Could not save the local download: {error}"))?;
+        copy_stream(&mut source, &mut target, cancel, |_| {}).await?;
         target
             .shutdown()
             .await
-            .map_err(|error| format!("Could not finish the local download: {error}"))
+            .map_err(|error| format!("Could not finish the local download: {error}"))?;
+        if *cancel.borrow() {
+            return Err("Transfer cancelled".to_string());
+        }
+        Ok(())
     }
     .await;
     drop(target);
@@ -458,7 +472,7 @@ pub async fn sftp_transfer(
             .await;
             drop(target);
             let result = match result {
-                Ok(()) => install_local(&temp, &local, overwrite).await,
+                Ok(()) => install_local(&temp, &local, overwrite, &mut cancel).await,
                 Err(error) => Err(error),
             };
             match result {
@@ -698,11 +712,38 @@ mod tests {
         let source = dir.join("completed");
         let destination = dir.join("destination");
         tokio::fs::write(&source, b"new").await.unwrap();
-        install_local_copy(&source, &destination).await.unwrap();
+        let (_sender, mut cancel) = watch::channel(false);
+        install_local_copy(&source, &destination, &mut cancel)
+            .await
+            .unwrap();
         assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"new");
         tokio::fs::write(&source, b"replacement").await.unwrap();
-        assert!(install_local_copy(&source, &destination).await.is_err());
+        assert!(install_local_copy(&source, &destination, &mut cancel)
+            .await
+            .is_err());
         assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"new");
+    }
+
+    #[tokio::test]
+    async fn cancelled_copy_install_removes_only_its_incomplete_destination() {
+        let dir = TempDir::new("sftp-cancel-copy-install");
+        let source = dir.join("completed");
+        let destination = dir.join("destination");
+        tokio::fs::write(&source, b"download").await.unwrap();
+        let (sender, mut cancel) = watch::channel(false);
+        sender.send(true).unwrap();
+        assert!(*cancel.borrow_and_update());
+        assert_eq!(
+            install_local_copy(&source, &destination, &mut cancel).await,
+            Err("Transfer cancelled".to_string())
+        );
+        assert!(!destination.exists());
+        assert_eq!(tokio::fs::read(&source).await.unwrap(), b"download");
+        tokio::fs::write(&destination, b"existing").await.unwrap();
+        assert!(install_local_copy(&source, &destination, &mut cancel)
+            .await
+            .is_err());
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"existing");
     }
 
     #[cfg(unix)]
@@ -721,7 +762,10 @@ mod tests {
         );
         tokio::fs::write(&destination, b"old").await.unwrap();
         std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o400)).unwrap();
-        install_local(&temp, &destination, true).await.unwrap();
+        let (_sender, mut cancel) = watch::channel(false);
+        install_local(&temp, &destination, true, &mut cancel)
+            .await
+            .unwrap();
         assert_eq!(
             std::fs::metadata(&destination)
                 .unwrap()
@@ -782,10 +826,15 @@ mod tests {
         tokio::fs::write(&destination, b"existing").await.unwrap();
         tokio::fs::write(&temp, b"new").await.unwrap();
 
-        assert!(install_local(&temp, &destination, false).await.is_err());
+        let (_sender, mut cancel) = watch::channel(false);
+        assert!(install_local(&temp, &destination, false, &mut cancel)
+            .await
+            .is_err());
         assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"existing");
         assert_eq!(tokio::fs::read(&temp).await.unwrap(), b"new");
-        install_local(&temp, &destination, true).await.unwrap();
+        install_local(&temp, &destination, true, &mut cancel)
+            .await
+            .unwrap();
         assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"new");
         assert!(!temp.exists());
     }
@@ -812,5 +861,24 @@ mod tests {
             Err("Transfer cancelled".to_string())
         );
         assert!(target.is_empty());
+    }
+
+    #[tokio::test]
+    async fn streaming_cancels_while_a_write_is_pending() {
+        let (sender, mut cancel) = watch::channel(false);
+        let (mut target, mut reader) = tokio::io::duplex(1);
+        let copy = tokio::spawn(async move {
+            let mut source = &b"hello"[..];
+            copy_stream(&mut source, &mut target, &mut cancel, |_| {}).await
+        });
+        let mut first = [0];
+        reader.read_exact(&mut first).await.unwrap();
+        assert_eq!(first, [b'h']);
+        sender.send(true).unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), copy)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result, Err("Transfer cancelled".to_string()));
     }
 }

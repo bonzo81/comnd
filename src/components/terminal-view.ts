@@ -263,7 +263,8 @@ export class TerminalView {
   private filesFolderConflictChoice: FileConflictChoice | null = null;
   private filesFolder: { id: string; cancelled: boolean; active: boolean; cancelSent: boolean; abort: AbortController } | null = null;
   private filesNavigationSeq: number | null = null;
-  private filesPendingUploadRefresh: string | null = null;
+  private filesPendingUploadRefresh = new Set<string>();
+  private filesRegisteredSessionId: number | null = null;
   private shortcutsChangeHandler: (() => void) | null = null;
   private renderedPanelSnapshot: SidePanelSnapshot | null = null;
   private sidebarResizing = false;
@@ -1152,6 +1153,7 @@ export class TerminalView {
     }
 
     this.host = host;
+    this.filesRegisteredSessionId = null;
     this.events?.configure(host.platform);
     // A connect (or Reconnect) is a new SSH session: nothing the previous one
     // fetched may be reused, including a summary fetched while this view was
@@ -1231,6 +1233,11 @@ export class TerminalView {
       // Register listeners and open the SSH connection. The tab pre-mints
       // the id so it can key the session before the connection exists.
       await this.channel.connect(host.id, { cols, rows }, sessionId);
+
+      if (!this.connectCancelled && this.host === host) {
+        this.filesRegisteredSessionId = this.channel.sessionId;
+        this.refreshRegisteredFilesPanel();
+      }
 
       // Reconcile PTY dimensions: a font-driven remeasure (fonts.ready gate)
       // can resize the terminal after cols/rows were captured above but before
@@ -1412,15 +1419,14 @@ export class TerminalView {
             this.platformIndex?.negation_prefix ?? null,
           );
         }
-        if (this.panelActive && getSidePanelState().open && getSidePanelState().mode === "files") {
-          void this.refreshFilesPanel();
-        }
+        this.refreshRegisteredFilesPanel();
         break;
       }
 
       case "disconnected": {
         this.filesLoadSeq++;
-        this.filesPendingUploadRefresh = null;
+        this.filesPendingUploadRefresh.clear();
+        this.filesRegisteredSessionId = null;
         this.filesPath = null;
         this.filesTreeSessionId = null;
         this.filesTreeGeneration++;
@@ -2113,13 +2119,23 @@ export class TerminalView {
     await this.navigateFiles(sessionId, this.filesPath);
   }
 
-  private refreshFilesAfterUpload(sessionId: number, remotePath: string): void {
+  private refreshRegisteredFilesPanel(): void {
+    const sessionId = this.filesRegisteredSessionId;
+    if (sessionId !== null && this.ownsFilesSession(sessionId) &&
+        getSidePanelState().open && getSidePanelState().mode === "files") {
+      void this.refreshFilesPanel(sessionId);
+    }
+  }
+
+  private refreshFilesAfterUpload(sessionId: number, remotePath?: string): void {
     if (!this.ownsFilesSession(sessionId)) return;
-    this.filesPendingUploadRefresh = remotePath;
+    if (remotePath !== undefined) this.filesPendingUploadRefresh.add(remotePath);
     if (this.filesNavigationSeq !== null) return;
-    this.filesPendingUploadRefresh = null;
-    if (this.filesPath === remoteParentPath(remotePath) ||
-        (this.filesPath && isRemotePathWithin(this.filesPath, remotePath))) {
+    const affected = [...this.filesPendingUploadRefresh].some((path) =>
+      this.filesPath === remoteParentPath(path) ||
+      (this.filesPath !== null && isRemotePathWithin(this.filesPath, path)));
+    this.filesPendingUploadRefresh.clear();
+    if (affected) {
       void this.refreshFilesPanel(sessionId);
     }
   }
@@ -2439,9 +2455,7 @@ export class TerminalView {
     } finally {
       if (this.filesNavigationSeq === seq) {
         this.filesNavigationSeq = null;
-        if (this.filesPendingUploadRefresh) {
-          this.refreshFilesAfterUpload(sessionId, this.filesPendingUploadRefresh);
-        }
+        this.refreshFilesAfterUpload(sessionId);
       }
     }
   }
