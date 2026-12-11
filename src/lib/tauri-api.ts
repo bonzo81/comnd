@@ -320,6 +320,57 @@ export async function sshResize(sessionId: number, cols: number, rows: number): 
   return invoke<void>("ssh_resize", { sessionId, cols, rows });
 }
 
+export interface SftpEntry {
+  name: string;
+  kind: "directory" | "file" | "symlink" | "other";
+  size: number | null;
+}
+
+export interface SftpDirectory {
+  path: string;
+  entries: SftpEntry[];
+}
+
+export async function sftpList(sessionId: number, path: string | null): Promise<SftpDirectory> {
+  return invoke<SftpDirectory>("sftp_list", { sessionId, path });
+}
+
+export type SftpDirection = "upload" | "download";
+export interface SftpTransferArgs {
+  transferId: string;
+  sessionId: number;
+  direction: SftpDirection;
+  localPath: string;
+  remotePath: string;
+  overwrite: boolean;
+}
+
+export async function sftpDestinationExists(args: Omit<SftpTransferArgs, "transferId" | "overwrite">): Promise<boolean> {
+  return invoke<boolean>("sftp_destination_exists", args);
+}
+
+export async function sftpTransfer(args: SftpTransferArgs): Promise<void> {
+  return invoke<void>("sftp_transfer", { request: args });
+}
+
+export async function sftpCancel(transferId: string): Promise<void> {
+  return invoke<void>("sftp_cancel", { transferId });
+}
+
+export async function sftpLocalList(path: string): Promise<SftpEntry[]> {
+  return invoke<SftpEntry[]>("sftp_local_list", { path });
+}
+
+export async function sftpListFolder(sessionId: number, path: string): Promise<SftpDirectory> {
+  return invoke<SftpDirectory>("sftp_list_folder", { sessionId, path });
+}
+
+export async function sftpFolderDestination(args: {
+  sessionId: number; direction: SftpDirection; localPath: string; remotePath: string; create: boolean;
+}): Promise<"missing" | "directory" | "other"> {
+  return invoke("sftp_folder_destination", args);
+}
+
 /** Answer a pending first-seen host-key (TOFU) confirmation dialog. */
 export async function tofuRespond(sessionId: number, accept: boolean): Promise<void> {
   return invoke<void>("tofu_respond", { sessionId, accept });

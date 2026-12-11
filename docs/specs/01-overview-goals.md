@@ -30,7 +30,7 @@ Unlike generic SSH clients, Comnd understands *what you're connected to* and sur
 * AI/LLM-powered suggestions (post-MVP)
 * Auto-detection of platform from SSH banner (post-MVP)
 * Mobile support (out of scope)
-* Built-in file transfer (out of scope for now)
+* SCP file transfer (SFTP is the supported file-transfer protocol)
 
 
 ### Two Command Stores

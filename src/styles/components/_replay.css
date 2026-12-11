@@ -61,7 +61,6 @@
   font-size: var(--font-size-base);
 }
 
-/* Sidebar tab strip — icon-only tabs at the panel's top right. */
 .sb-toggle {
   display: flex;
   justify-content: flex-end;
