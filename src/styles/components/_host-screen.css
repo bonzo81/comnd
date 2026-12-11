@@ -104,6 +104,25 @@
   pointer-events: none;
 }
 
+/* A custom platform's badge also carries `.badge-custom`, which is styled in
+   main.css for the KB provenance chip: block layout, its own tint fill and a
+   help cursor. That rule loads later and would un-centre and fill the plate, so
+   this pair restates the plate's own geometry at a higher specificity. The
+   colour stays the custom hue, which is what distinguishes the row. */
+.hs-host-badge.badge-custom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0;
+  padding: 0 var(--space-1);
+  background: none;
+  color: var(--color-badge-custom);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--font-tracking-label);
+  vertical-align: baseline;
+  cursor: inherit;
+}
+
 .hs-host-info {
   flex: 1;
   min-width: 0;

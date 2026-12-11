@@ -741,7 +741,13 @@ export class NavPanel {
 
   private setGroupToggle(row: HTMLElement, expanded: boolean) {
     const btn = row.querySelector<HTMLElement>(".nav-item.nav-sub");
-    btn?.setAttribute("aria-expanded", String(expanded));
+    // Only groups with children carry the attribute in markup. A group that an
+    // incremental update just expanded may still be empty (no children to
+    // mount), so writing the attribute here would claim a disclosure state the
+    // next full render drops.
+    if (btn?.hasAttribute("aria-expanded")) {
+      btn.setAttribute("aria-expanded", String(expanded));
+    }
   }
 
   /** Animate-collapse the group's child rows, then re-render once. */

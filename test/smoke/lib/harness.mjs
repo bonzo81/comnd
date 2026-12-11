@@ -390,15 +390,20 @@ export async function openNavSection(browser, section) {
 export async function expandNavGroup(browser, groupId) {
   const selector = `.nav-group-row[data-group-id="${groupId}"]`;
   await waitForSelector(browser, selector, `nav group ${groupId} did not render`);
-  const collapsed = () => browser.execute((sel) => {
+  // The disclosure state lives on the row's button, and only a group with
+  // something to show carries it: a childless group has no chevron and no
+  // aria-expanded, so there is nothing to expand and clicking it does nothing.
+  const expandedState = () => browser.execute((sel) => {
     const row = document.querySelector(sel);
-    if (!row) return true;
-    return row.querySelector(".nav-item")?.getAttribute("aria-expanded") !== "true";
+    if (!row) return null;
+    return row.querySelector(".nav-item")?.getAttribute("aria-expanded") ?? null;
   }, selector);
-  if (await collapsed()) {
+  const state = await expandedState();
+  if (state === null) return;
+  if (state !== "true") {
     await actOn(browser, `${selector} .nav-item`);
   }
-  await browser.waitUntil(async () => !(await collapsed()), {
+  await browser.waitUntil(async () => (await expandedState()) === "true", {
     timeout: WAIT_MS,
     interval: 100,
     timeoutMsg: `the nav group ${groupId} did not expand`,
