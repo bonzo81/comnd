@@ -40,6 +40,28 @@ const addTimings = (total, part) => {
   for (const phase of TIMING_PHASES) total[phase] += part?.[phase] ?? 0;
 };
 
+/**
+ * Delete a scenario's temp data directory, retrying while a process the driver
+ * already detached finishes writing into it.
+ *
+ * `rm -r` fails with ENOTEMPTY when an entry appears between reading a
+ * directory and removing it. On Linux the WebKit web process can outlive the
+ * killed app for a moment and writes into `webview-data/<app>/storage`, so a
+ * single attempt made the cleanup probe flaky on CI even though the teardown
+ * itself was correct. Nothing else is writing by the third pass.
+ */
+async function removeDataDir(dataDir) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rm(dataDir, { recursive: true, force: true });
+      return;
+    } catch (caught) {
+      if (attempt >= 5 || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(caught?.code)) throw caught;
+      await pause(100 * attempt);
+    }
+  }
+}
+
 /** ` (3.4s wall: driver 0.2s, session 1.0s, run 2.0s, …)` for a PASS/FAIL line. */
 const formatTimings = (elapsed, timings) => {
   if (!timings) return ` (${secs(elapsed)})`;
@@ -896,7 +918,7 @@ export async function runCase(test, suite = {}) {
       teardownError = shut.teardownError;
     }
     try {
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     } catch (caught) {
       cleanupError ??= caught;
     }
@@ -944,7 +966,7 @@ export async function runBoots(test, suite = {}) {
     }
   } finally {
     try {
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     } catch (caught) {
       cleanupError ??= caught;
     }
