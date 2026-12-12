@@ -706,6 +706,62 @@ function flagMatchesExactly(word: string, tok: CommandToken): boolean {
   return false;
 }
 
+/**
+ * A single-dash cluster candidate has at least two characters after the dash
+ * (`-ni`); `-`, `-n` and `--long` are never clusters.
+ */
+function isShortFlagClusterWord(word: string): boolean {
+  return word.length >= 3 && word[0] === '-' && word[1] !== '-';
+}
+
+type ClusterSplit =
+  | { kind: 'none' }
+  | { kind: 'invalid' }
+  | { kind: 'flags'; units: number[] };
+
+/**
+ * Decompose a short-flag cluster (`-ni` → `-n` + `-i`) into the command's
+ * declared one-character `choice` flags. `none` means no character names a
+ * declared flag, so the word stays whole (`head -20` still fills a var);
+ * `invalid` means declared and undeclared characters mix (`sed -nz`).
+ */
+function splitShortFlagCluster(
+  word: string,
+  units: FloatingUnit[],
+  used: Set<number>,
+  tokens: CommandToken[],
+): ClusterSplit {
+  if (!isShortFlagClusterWord(word)) return { kind: 'none' };
+  const matched: number[] = [];
+  const taken = new Set(used);
+  let undeclared = 0;
+  for (const ch of word.slice(1)) {
+    const flag = `-${ch}`;
+    let available = -1;
+    let declared = false;
+    for (let u = 0; u < units.length; u++) {
+      const unit = units[u];
+      if (unit.kind !== 'choice') continue;
+      const tok = tokens[unit.idx];
+      if (!isChoice(tok) || !tok.choice.some((option) => option === flag)) continue;
+      declared = true;
+      if (available < 0 && unitAvailable(unit, taken, u)) available = u;
+    }
+    if (!declared) {
+      undeclared++;
+      continue;
+    }
+    // Declared but already spent: a one-shot choice typed twice.
+    if (available < 0) return { kind: 'invalid' };
+    const unit = units[available];
+    if (!(unit.kind === 'choice' && unit.repeatable)) taken.add(available);
+    matched.push(available);
+  }
+  if (undeclared === 0) return { kind: 'flags', units: matched };
+  if (matched.length === 0) return { kind: 'none' };
+  return { kind: 'invalid' };
+}
+
 /** First available keyword unit (choice, lit, pair, pipe) matching a word. */
 function findKeywordUnit(
   word: string,
@@ -910,6 +966,25 @@ function matchFlagsAnywhere(
           uti++;
           previousWasFlag = true;
         }
+        continue;
+      }
+    }
+
+    // 1a. A short-flag cluster (`-ni`) splits into its declared flags and is
+    //     never the value of a required free var. A cluster mixing a declared
+    //     flag with an undeclared character (`sed -nz`) rejects the word.
+    if (!stemPending && isShortFlagClusterWord(word)) {
+      const split = splitShortFlagCluster(word, units, used, tokens);
+      if (split.kind === 'invalid') return null;
+      if (split.kind === 'flags') {
+        for (const u of split.units) {
+          const unit = units[u];
+          if (unit.kind !== 'choice') continue;
+          consumed.push(unit.idx);
+          if (!unit.repeatable) used.add(u);
+        }
+        uti++;
+        previousWasFlag = true;
         continue;
       }
     }
