@@ -18,6 +18,11 @@ const winSvg = (inner: string) =>
 export const icons = {
   /** Disclosure chevron: right at rest, rotated 90° by CSS when open. */
   chevron: svg('<path d="m9 18 6-6-6-6"/>'),
+  /**
+   * Filled, like the transport control it is: an outlined triangle at 12px
+   * reads as a smudge.
+   */
+  play: svg('<path d="M6 3.5v17l14-8.5Z" fill="currentColor" stroke="none"/>'),
   arrowRight: svg('<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>'),
   terminal: svg('<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>'),
   folderPlus: svg(
@@ -79,6 +84,9 @@ export const icons = {
   ),
   folder: svg(
     '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  ),
+  folderUp: svg(
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 16v-6m-3 3 3-3 3 3"/>',
   ),
   copy: svg(
     '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',

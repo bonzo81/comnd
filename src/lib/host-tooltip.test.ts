@@ -50,16 +50,34 @@ describe("hostTooltipRows", () => {
     expect(hostTooltipRows(makeHost({ platform: "custom-fw" }))[2].value).toBe("custom-fw");
   });
 
-  it("adds the virtual-chassis member count for a NetBox member", () => {
-    const rows = hostTooltipRows(makeHost({ netbox_chassis_member_count: 2 }));
-    expect(rows[3]).toEqual({ label: "VC Members", value: "2" });
+  it("shows the chassis name and NetBox's count, not the synced member count", () => {
+    const rows = hostTooltipRows(
+      makeHost({
+        netbox_chassis_name: "core-sw",
+        netbox_chassis_member_count: 8,
+        // Only two members are in Comnd's synced list; NetBox reports eight.
+        netbox_chassis_members: ["core-sw-1", "core-sw-2"],
+      }),
+    );
+    expect(rows[3]).toEqual({ label: "Virtual chassis", value: "core-sw (8 members)" });
+    expect(rows[3].value).not.toContain("2 members");
   });
 
-  it("omits the VC row when the member count is absent", () => {
-    expect(hostTooltipRows(makeHost())[3]).toEqual({ label: "OS Version", value: "17.6" });
+  it("omits the chassis row for a standalone host", () => {
+    const rows = hostTooltipRows(makeHost());
+    expect(rows.some((r) => r.label === "Virtual chassis")).toBe(false);
+    expect(rows[3]).toEqual({ label: "OS Version", value: "17.6" });
+  });
+
+  it("shows no chassis row when the chassis has no name or no count", () => {
     expect(
-      hostTooltipRows(makeHost({ netbox_chassis_member_count: null, os_version: null })).some(
-        (r) => r.label === "VC Members",
+      hostTooltipRows(makeHost({ netbox_chassis_name: "  ", netbox_chassis_member_count: 4 })).some(
+        (r) => r.label === "Virtual chassis",
+      ),
+    ).toBe(false);
+    expect(
+      hostTooltipRows(makeHost({ netbox_chassis_name: "core-sw", netbox_chassis_member_count: null })).some(
+        (r) => r.label === "Virtual chassis",
       ),
     ).toBe(false);
   });
@@ -75,11 +93,13 @@ describe("hostTooltipRows", () => {
         id: "netbox:vc:900",
         hostname: "",
         source: "netbox",
+        netbox_chassis_name: "core-sw",
         netbox_chassis_member_count: 4,
         netbox_chassis_members: ["a (1)", "a (2)", "a (3)", "a (4)"],
       }),
     );
-    expect(rows.map((r) => r.label)).toEqual(["Platform", "VC Members", "OS Version"]);
+    expect(rows.map((r) => r.label)).toEqual(["Platform", "Virtual chassis", "OS Version"]);
+    expect(rows[1].value).toBe("core-sw (4 members)");
   });
 });
 
@@ -111,6 +131,14 @@ describe("renderHostTooltipHtml", () => {
   it("escapes html in member names", () => {
     const html = renderHostTooltipHtml(
       makeHost({ netbox_chassis_members: ["<img src=x onerror=alert(1)>"] }),
+    );
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
+  it("escapes html in the chassis name", () => {
+    const html = renderHostTooltipHtml(
+      makeHost({ netbox_chassis_name: "<img src=x onerror=alert(1)>", netbox_chassis_member_count: 2 }),
     );
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;img");

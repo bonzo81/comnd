@@ -55,6 +55,8 @@ The entire app must be navigable without a mouse. Network engineers work keyboar
 | Shortcut | Action |
 |----------|--------|
 | `↑` / `↓` | Scroll content (when panel is focused) |
+| `Enter` | Enter the focused folder in the Files panel |
+| `Space` | Expand or collapse the focused folder in the Files panel |
 | `Ctrl+Shift+B` | Open / undock / dock the panel — see below |
 | `Escape` | In the undocked panel window: close it (the panel stays undocked for the next open) |
 

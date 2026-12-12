@@ -3,10 +3,11 @@
  * (issue #14).
  *
  * Shows an allow-list of connection details only: hostname/IP, port,
- * platform, virtual-chassis details for NetBox hosts (member count and member
- * names), and OS version when set. NOTE: OS version is included by explicit
- * user request — the tooltip intentionally extends issue #14's original three
- * values. Do not "fix" it back to three.
+ * platform, virtual-chassis details for NetBox hosts (chassis name with its
+ * NetBox-reported member count, and member names), and OS version when set.
+ * NOTE: OS version is included by explicit user request — the tooltip
+ * intentionally extends issue #14's original three values. Do not "fix" it
+ * back to three.
  *
  * Site/location, folder/group path, username, and every other Host field
  * are deliberately excluded: hostTooltipRows() only reads the allowed
@@ -48,8 +49,19 @@ export function hostTooltipRows(host: Host): HostTooltipRow[] {
     rows.push({ label: "Port", value: String(host.port) });
   }
   rows.push({ label: "Platform", value: getPlatformMeta(host.platform).label });
-  if (host.netbox_chassis_member_count != null) {
-    rows.push({ label: "VC Members", value: String(host.netbox_chassis_member_count) });
+  // Membership is a fact about the device, not a naming preference, so this
+  // row shows whether or not the chassis name replaced the device name. The
+  // count is NetBox's `member_count` — members Comnd filters out or never
+  // cached still count, so it must not come from `netbox_chassis_members`.
+  if (
+    host.netbox_chassis_name != null &&
+    host.netbox_chassis_name.trim() !== "" &&
+    host.netbox_chassis_member_count != null
+  ) {
+    rows.push({
+      label: "Virtual chassis",
+      value: `${host.netbox_chassis_name} (${host.netbox_chassis_member_count} members)`,
+    });
   }
   if (host.os_version != null && host.os_version !== "") {
     rows.push({ label: "OS Version", value: host.os_version });

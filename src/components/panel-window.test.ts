@@ -272,7 +272,7 @@ describe("undocked panel window", () => {
   it("renders icon-only tabs, each with an accessible name", () => {
     const { root } = mount();
     const tabs = [...root.querySelectorAll<HTMLButtonElement>(".sb-toggle-btn")];
-    expect(tabs.length).toBe(4);
+    expect(tabs.length).toBe(5);
     for (const tab of tabs) {
       expect(tab.textContent?.trim()).toBe("");
       expect(tab.querySelector("svg")).not.toBeNull();

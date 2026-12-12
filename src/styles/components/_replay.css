@@ -61,7 +61,6 @@
   font-size: var(--font-size-base);
 }
 
-/* Sidebar tab strip — icon-only tabs at the panel's top right. */
 .sb-toggle {
   display: flex;
   justify-content: flex-end;
@@ -181,7 +180,15 @@
   justify-content: flex-end;
 }
 .replay-play {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
+}
+
+.replay-play svg {
+  width: 12px;
+  height: 12px;
 }
 /* The Replay screen's Delete is .rsm-del, which had no rule at all — the
    stylesheet named a .replay-del that nothing used — so Delete looked exactly

@@ -35,6 +35,8 @@ export interface Host {
   source?: string | null;
   /** Virtual-chassis member count for a NetBox host, shown in the nav tooltip. */
   netbox_chassis_member_count?: number | null;
+  /** Virtual-chassis name for a NetBox host, shown in the nav tooltip. */
+  netbox_chassis_name?: string | null;
   /** NetBox device name for a NetBox host, independent of a chassis display name. */
   netbox_device_name?: string | null;
   /** Names of the host's virtual-chassis members, in VC position order. */
@@ -326,6 +328,57 @@ export async function sshAuthRespond(sessionId: number, responses: string[]): Pr
 
 export async function sshResize(sessionId: number, cols: number, rows: number): Promise<void> {
   return invoke<void>("ssh_resize", { sessionId, cols, rows });
+}
+
+export interface SftpEntry {
+  name: string;
+  kind: "directory" | "file" | "symlink" | "other";
+  size: number | null;
+}
+
+export interface SftpDirectory {
+  path: string;
+  entries: SftpEntry[];
+}
+
+export async function sftpList(sessionId: number, path: string | null): Promise<SftpDirectory> {
+  return invoke<SftpDirectory>("sftp_list", { sessionId, path });
+}
+
+export type SftpDirection = "upload" | "download";
+export interface SftpTransferArgs {
+  transferId: string;
+  sessionId: number;
+  direction: SftpDirection;
+  localPath: string;
+  remotePath: string;
+  overwrite: boolean;
+}
+
+export async function sftpDestinationExists(args: Omit<SftpTransferArgs, "transferId" | "overwrite">): Promise<boolean> {
+  return invoke<boolean>("sftp_destination_exists", args);
+}
+
+export async function sftpTransfer(args: SftpTransferArgs): Promise<void> {
+  return invoke<void>("sftp_transfer", { request: args });
+}
+
+export async function sftpCancel(transferId: string, waitForRegistration = false): Promise<void> {
+  return invoke<void>("sftp_cancel", { transferId, waitForRegistration });
+}
+
+export async function sftpLocalList(path: string): Promise<SftpEntry[]> {
+  return invoke<SftpEntry[]>("sftp_local_list", { path });
+}
+
+export async function sftpListFolder(sessionId: number, path: string): Promise<SftpDirectory> {
+  return invoke<SftpDirectory>("sftp_list_folder", { sessionId, path });
+}
+
+export async function sftpFolderDestination(args: {
+  sessionId: number; direction: SftpDirection; localPath: string; remotePath: string; create: boolean;
+}): Promise<"missing" | "directory" | "other"> {
+  return invoke("sftp_folder_destination", args);
 }
 
 /** Answer a pending first-seen host-key (TOFU) confirmation dialog. */

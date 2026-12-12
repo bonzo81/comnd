@@ -82,6 +82,11 @@ pub struct Host {
     /// hosts.json stays byte-identical for them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netbox_chassis_member_count: Option<u32>,
+    /// Name of the virtual chassis a NetBox-sourced host belongs to, shown in
+    /// the nav tooltip. `None` for user hosts, devices outside a chassis and a
+    /// chassis NetBox left unnamed, so hosts.json stays byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netbox_chassis_name: Option<String>,
     /// The NetBox device name for a NetBox-sourced host, kept apart from
     /// `display_name` because a chassis rename replaces the latter. Peer
     /// matching uses this as the device-name identity. `None` for user hosts.
