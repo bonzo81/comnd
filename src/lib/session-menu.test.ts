@@ -58,6 +58,9 @@ describe("session menu model", () => {
 
     expect(model.count).toBe(2);
     expect(model.countLabel).toBe("2 sessions");
+    // One of the two live sessions is still dialling — the status bar's LED
+    // breathes for exactly this case.
+    expect(model.connectingCount).toBe(1);
     expect(model.items.map((item) => (
       item.kind === "session" ? item.sessionId : item.hostId
     ))).toEqual([1, 4]);

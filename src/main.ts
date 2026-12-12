@@ -618,12 +618,12 @@ class App {
     const controls = document.createElement("div");
     controls.className = "title-bar-controls";
 
-    const makeBtn = (label: string, action: () => void, ariaLabel?: string): HTMLButtonElement => {
+    const makeBtn = (markup: string, action: () => void, ariaLabel: string): HTMLButtonElement => {
       const b = document.createElement("button");
       b.className = "title-bar-btn";
       b.style.setProperty("-webkit-app-region", "no-drag");
-      b.textContent = label;
-      if (ariaLabel) b.setAttribute("aria-label", ariaLabel);
+      b.innerHTML = markup;
+      b.setAttribute("aria-label", ariaLabel);
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         try {
@@ -635,9 +635,27 @@ class App {
       controls.appendChild(b);
       return b;
     };
-    makeBtn("–", () => void getCurrentWindow().minimize(), "Minimize");
-    makeBtn("□", () => void getCurrentWindow().toggleMaximize(), "Maximize");
-    makeBtn("×", () => void getCurrentWindow().close(), "Close");
+    /** Maximize is a two-state control: the mark and the name follow the window. */
+    const paintMaximize = (maximized: boolean) => {
+      maximizeBtn.innerHTML = maximized ? icons.winRestore : icons.winMaximize;
+      maximizeBtn.setAttribute("aria-label", maximized ? "Restore" : "Maximize");
+    };
+    makeBtn(icons.winMinimize, () => void getCurrentWindow().minimize(), "Minimize");
+    const maximizeBtn = makeBtn(
+      icons.winMaximize, () => void getCurrentWindow().toggleMaximize(), "Maximize",
+    );
+    makeBtn(icons.winClose, () => void getCurrentWindow().close(), "Close");
+    // A title-bar double-click maximizes too, so the window is the source of
+    // truth rather than the button's own click.
+    void (async () => {
+      try {
+        const win = getCurrentWindow();
+        await win.onResized(() => void win.isMaximized().then(paintMaximize));
+        paintMaximize(await win.isMaximized());
+      } catch {
+        // Tauri not running (unit test) — the default Maximize mark stands.
+      }
+    })();
 
     // The Settings entry point now lives in the nav footer (issue #287). The
     // conditional import and update indicators still sit left of the window
@@ -939,7 +957,10 @@ class App {
     if (!this.sbSessions || !this.sbView) return;
     const model = buildSessionMenuModel(this.sessionMenuTabs(), this.activeTabId);
     const n = model.count;
-    this.sbSessions.innerHTML = `<span class="sb-dot${n > 0 ? " on" : ""}">●</span>${n} session${n === 1 ? "" : "s"}`;
+    // A switch-port LED, not a bullet: dark when nothing is live, solid green
+    // when connected, breathing while a session is still dialling.
+    const led = model.connectingCount > 0 ? " is-connecting" : n > 0 ? " is-lit" : "";
+    this.sbSessions.innerHTML = `<span class="sb-led${led}" aria-hidden="true"></span>${n} session${n === 1 ? "" : "s"}`;
     // The accessible name contains the visible text (WCAG 2.5.3), and the
     // list is only promised while something is live.
     this.sbSessions.title = model.buttonLabel;
@@ -1661,7 +1682,7 @@ class App {
 
       const close = document.createElement("button");
       close.className = "session-tab-close";
-      close.textContent = "×";
+      close.innerHTML = icons.x;
       close.setAttribute("aria-label", `Close session ${naming.accessibleLabel}`);
       close.title = `Close session ${naming.accessibleLabel}`;
       close.addEventListener("click", (e) => {

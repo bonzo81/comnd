@@ -278,6 +278,12 @@ describe("renderSidePanel files", () => {
       .toBe("Download config.txt");
     expect(root.querySelector('.files-download[data-name="config.txt"]')?.textContent?.trim()).toBe("");
     expect(root.querySelector('.files-download[data-name="config.txt"] svg')).not.toBeNull();
+    // The disclosure is the shared chevron, not a ▸/▾ character: the mark is an
+    // SVG and its direction comes from aria-expanded, which CSS rotates.
+    const disclosure = root.querySelector<HTMLButtonElement>(".sftp-disclosure")!;
+    expect(disclosure.querySelector("svg")).not.toBeNull();
+    expect(disclosure.textContent?.trim()).toBe("");
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     root.querySelector<HTMLButtonElement>(".sftp-disclosure")!.click();
     root.querySelector<HTMLButtonElement>('.files-download[data-name="config.txt"]')!.click();
 

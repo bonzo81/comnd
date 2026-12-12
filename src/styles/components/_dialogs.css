@@ -105,9 +105,22 @@
   border-radius: var(--radius-sm);
   background: none;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--font-leading-solid);
   cursor: pointer;
+}
+
+/* One chevron, turned by the step it performs: up for the previous match,
+   down for the next. */
+#tv-control-menu .ctx-search-step svg {
+  width: 12px;
+  height: 12px;
+}
+
+#tv-control-menu .ctx-search-step[data-step="prev"] svg {
+  transform: rotate(-90deg);
+}
+
+#tv-control-menu .ctx-search-step[data-step="next"] svg {
+  transform: rotate(90deg);
 }
 
 #tv-control-menu .ctx-search-step:hover {

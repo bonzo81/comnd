@@ -18,7 +18,7 @@
 
 **List view:**
 
-* Each row shows: **platform icon** (visual indicator — Cisco, F5, Linux icons), **display name** (bold), hostname (muted), **last connected** timestamp, **connection status dot** (green = last connected OK, grey = never connected, red = last attempt failed)
+* Each row shows: **platform plate** (a colour-coded code — `IOS`, `NXOS`, `JUNOS`, `F5`, `BASH` — in a box at least 44×20 that grows with the text scale; see `docs/specs/03-ui-visual-design.md` § Iconography), **display name** (bold), hostname (muted), **last connected** timestamp, **connection status dot** (green = last connected OK, grey = never connected, red = last attempt failed)
 * Search/filter bar at top — filters across display name, hostname, platform, and notes
 * Right-click or `⋮` menu for edit / delete / duplicate
 * **"+ New Connection" button** prominent at top

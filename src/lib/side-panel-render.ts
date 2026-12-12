@@ -105,7 +105,7 @@ function renderFilesEntries(
       <div class="sftp-row">
         <button type="button" class="btn-icon sftp-disclosure" data-files-action="toggle-directory"
           data-path="${escAttr(path)}" aria-label="${expanded ? "Collapse" : "Expand"} ${escAttr(entry.name)}"
-          aria-expanded="${expanded}">${expanded ? "▾" : "▸"}</button>
+          aria-expanded="${expanded}">${icons.chevron}</button>
         <button type="button" class="sftp-entry sftp-entry--directory files-entry ${isCurrent ? "is-current" : ""} ${loading ? "is-loading" : ""}"
           data-files-action="navigate" data-path="${escAttr(path)}" data-name="${escAttr(entry.name)}"
           aria-expanded="${expanded}" aria-busy="${loading}"
@@ -647,7 +647,7 @@ function replayMarkup(items: ReplayCommand[], platform: string): string {
         <div class="replay-item" data-id="${escHtml(c.id)}">
           <code class="replay-cmd">${renderReplayTemplate(c.command)}</code>
           <div class="replay-actions">
-            <button class="btn-text replay-play" data-id="${escHtml(c.id)}" title="Play into terminal" aria-label="Play command into terminal">▶ Play</button>
+            <button class="btn-text replay-play" data-id="${escHtml(c.id)}" title="Play into terminal" aria-label="Play command into terminal">${icons.play}<span>Play</span></button>
           </div>
         </div>`,
     )
