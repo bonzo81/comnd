@@ -163,6 +163,7 @@ Rules that the table implies:
 2. **Terminal View** — Active SSH session. Terminal + suggestion UI. One tab per connected host.
 3. **Knowledge Base** — Browse / edit / import KB commands.
 4. **Settings** — App preferences, KB update channel, theme. Icon-nav layout (see Settings Screen Layout below).
+5. **Files panel** — Browse a remote SFTP filesystem and transfer files and folders.
 
 ## Terminal View Layout
 
@@ -252,6 +253,16 @@ keystroke.
 Hidden by default. Opened via the icon-only panel button at the right end of the session tab bar; closed with the button again or `Escape` (after any open dropdown). Pushes terminal (does not overlay). Resizable by dragging the divider. Default 320px, minimum 240px. The tab strip holds at the default width; at the 240px minimum with the largest UI text scale it wraps its items onto extra rows rather than letting a label paint over its neighbour.
 
 **Undocked window.** The panel can also leave the app window entirely and live in its own OS window — the only form of detachment available: nothing floats inside the app window, and only the panel moves, never a terminal tab. `Ctrl+Shift+B` cycles closed → docked → undocked → docked; the Undock control sits in the docked panel's tab strip and the Dock control heads the undocked window's header, both carrying a word beside their icon so the pair reads as one action. Undocked, the terminal takes the full width back through the same fit → PTY resize path a docked panel uses in reverse, and docking restores the panel at its saved width. The undocked window is frameless, like the main window, so its header is the drag region and carries Dock and Close; it is a single instance, and asking for it again reuses it. It never opens itself at launch, even when the app was quit while undocked — the panel stays hidden, and the next open returns to the window at its saved geometry, clamped back onto a visible monitor if that geometry no longer fits.
+
+### Files panel
+
+The Files tab is a remote SFTP browser. It shows separate file/folder upload actions and a refresh control in the header. The remote path box sits directly above the browser, without a "Current folder" label. A left-aligned folder-up icon button sits between the path box and the tree. The filesystem is a nested list: a single click on a folder name or disclosure expands or collapses its children without changing the current path or upload destination. Double-clicking a folder name enters it, making it the tree root and upload destination. Folder-name mouse clicks wait briefly to distinguish a double-click, so entering a folder does not first expand it. With a folder name focused, Enter enters it and Space expands or collapses it. Disclosures and keyboard actions respond immediately. The folder-up button returns to the parent. File and folder rows offer downloads; long names wrap instead of overlapping controls.
+
+File rows use compact vertical spacing and icon-only download buttons with accessible names and tooltips. Pending folder requests immediately highlight the clicked row and show a spinner, without adding a loading message above the tree or shifting its position. The last accessible folder stays visible until the request succeeds.
+
+An active transfer stays visible above the tree with its current file, progress, and a tertiary Cancel action. Empty folders, loading branches, and branch-expansion errors with retry actions remain in the tree. A current-folder navigation error appears above the tree and leaves the user at the last accessible folder. The same renderer and behavior are used in docked and undocked panels.
+
+Opening a folder briefly reveals its children without delaying interaction. Progress updates and unrelated branch changes do not replay the reveal. Tree updates preserve keyboard focus on the active control. Reduced-motion mode removes the reveal and button transitions.
 
 **Visual hierarchy (top to bottom):**
 

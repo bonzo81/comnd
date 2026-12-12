@@ -4,6 +4,9 @@ import type { SuggestionController } from "../lib/suggestion-controller";
 import type { AutoReconnector } from "../lib/auto-reconnect";
 import type { SessionEvent } from "../lib/session-channel";
 import type { Host } from "../lib/tauri-api";
+import { createHarness } from "../../tests/harness";
+import { __resetSidePanel, closeSidePanel, getSidePanelState, openSidePanel, setSidePanelMode } from "../lib/side-panel";
+import { renderSidePanel } from "../lib/side-panel-render";
 
 /**
  * Issue #314 review: the clipboard read is asynchronous, so a secret or auth
@@ -38,6 +41,742 @@ function stubClipboard() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("TerminalView files navigation", () => {
+  afterEach(() => __resetSidePanel());
+
+  it("loads expanded folders on demand and reuses their cached contents", async () => {
+    __resetSidePanel();
+    const h = createHarness();
+    h.ipc.mockImpl("sftp_list", ({ path }) => {
+      if (path === "/home") {
+        return { path, entries: [{ name: "subdir", kind: "directory", size: null }] };
+      }
+      if (path === "/home/subdir") {
+        return { path, entries: [{ name: "config.txt", kind: "file", size: 12 }] };
+      }
+      throw new Error(`Unexpected SFTP path: ${String(path)}`);
+    });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+
+    await view.toggleFilesDirectory(1, "/home/subdir");
+    let snapshot = getSidePanelState().snapshot;
+    expect(snapshot.kind).toBe("files");
+    if (snapshot.kind !== "files") throw new Error("Expected the Files panel");
+    expect(snapshot.tree?.branches["/home/subdir"]).toMatchObject({
+      expanded: true,
+      entries: [{ name: "config.txt", kind: "file" }],
+    });
+
+    await view.toggleFilesDirectory(1, "/home/subdir");
+    await view.toggleFilesDirectory(1, "/home/subdir");
+    snapshot = getSidePanelState().snapshot;
+    expect(snapshot.kind).toBe("files");
+    if (snapshot.kind !== "files") throw new Error("Expected the Files panel");
+    expect(snapshot.tree?.branches["/home/subdir"]?.expanded).toBe(true);
+    expect(h.ipc.calls("sftp_list")).toHaveLength(2);
+  });
+
+  it("expands folder names without changing the destination and enters on double-click", async () => {
+    const h = createHarness();
+    h.ipc.mockImpl("sftp_list", ({ path }) => {
+      if (path === "/home" || path === "/home/subdir/..") {
+        return { path: "/home", entries: [{ name: "subdir", kind: "directory", size: null }] };
+      }
+      if (path === "/home/subdir") {
+        return { path, entries: [{ name: "config.txt", kind: "file", size: 12 }] };
+      }
+      throw new Error(`Unexpected SFTP path: ${String(path)}`);
+    });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+
+    const root = h.mount();
+    const actions = {
+      filesNavigate: (sessionId: number, path: string) => { void view.navigateFiles(sessionId, path); },
+      filesToggleDirectory: (sessionId: number, path: string) => { void view.toggleFilesDirectory(sessionId, path); },
+      filesUpload: vi.fn(),
+      play: vi.fn(), add: vi.fn(), runExample: vi.fn(), retryNetbox: vi.fn(),
+      refreshNetbox: vi.fn(), connect: vi.fn(), switchSession: vi.fn(), openLink: vi.fn(),
+    };
+    const clickFolder = () => {
+      renderSidePanel(root, getSidePanelState().snapshot, actions);
+      root.querySelector<HTMLButtonElement>('.files-entry[data-path="/home/subdir"]')!.click();
+    };
+    clickFolder();
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home" },
+      tree: { branches: { "/home/subdir": { expanded: true } } },
+    }));
+
+    clickFolder();
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home" },
+      tree: { branches: { "/home/subdir": { expanded: false } } },
+    }));
+
+    clickFolder();
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home" },
+      tree: { branches: { "/home/subdir": { expanded: true } } },
+    }));
+    expect(h.ipc.calls("sftp_list")).toHaveLength(2);
+    renderSidePanel(root, getSidePanelState().snapshot, actions);
+    root.querySelector<HTMLButtonElement>(".files-upload")!.click();
+    expect(actions.filesUpload).toHaveBeenLastCalledWith(1, "/home");
+
+    root.querySelector<HTMLButtonElement>(".files-entry")!.focus();
+    root.querySelector<HTMLButtonElement>(".files-entry")!
+      .dispatchEvent(new MouseEvent("dblclick", { bubbles: true, detail: 2 }));
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home/subdir" },
+      tree: { rootPath: "/home/subdir" },
+    }));
+    renderSidePanel(root, getSidePanelState().snapshot, actions);
+    expect(root.querySelector(".sftp-tree")?.textContent).toContain("config.txt");
+    expect(root.querySelector(".files-entry")).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(".files-parent"));
+    root.querySelector<HTMLButtonElement>(".files-upload")!.click();
+    expect(actions.filesUpload).toHaveBeenLastCalledWith(1, "/home/subdir");
+
+    root.querySelector<HTMLButtonElement>(".files-parent")!.click();
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home" }, tree: { rootPath: "/home" },
+    }));
+  });
+
+  it("keeps the previous folder and navigation controls when access is denied", async () => {
+    __resetSidePanel();
+    const h = createHarness();
+    const directory = {
+      path: "/home/user",
+      entries: [{ name: "private", kind: "directory", size: null }],
+    };
+    h.ipc.mockImpl("sftp_list", ({ path }) => {
+      if (path === "/home/user") return directory;
+      if (path === "/home/user/..") return { path: "/home", entries: [] };
+      return Promise.reject("Permission denied");
+    });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home/user");
+    await view.navigateFiles(1, "/home/user/private");
+
+    const snapshot = getSidePanelState().snapshot;
+    expect(snapshot.kind).toBe("files");
+    const root = h.mount();
+    renderSidePanel(root, snapshot, {
+      filesNavigate: (sessionId, path) => { void view.navigateFiles(sessionId, path); },
+      play: vi.fn(), add: vi.fn(), runExample: vi.fn(), retryNetbox: vi.fn(),
+      refreshNetbox: vi.fn(), connect: vi.fn(), switchSession: vi.fn(), openLink: vi.fn(),
+    });
+    expect(root.textContent).toContain("/home/user");
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
+    expect(root.querySelector(".sftp-navigation-status")).toBeNull();
+    expect(root.querySelector(".sftp-entry.is-loading")).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>(".files-parent")?.disabled).toBe(false);
+    expect(root.querySelector<HTMLButtonElement>(".files-entry")?.disabled).toBe(false);
+    root.querySelector<HTMLButtonElement>(".files-parent")!.click();
+    await flush();
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", sessionId: 1, directory: { path: "/home", entries: [] },
+    });
+  });
+
+  it.each(["success", "denied"])("handles an expansion overlapping navigation: %s", async (outcome) => {
+    const h = createHarness();
+    const directory = { path: "/home/subdir", entries: [{ name: "config.txt", kind: "file", size: 12 }] };
+    let finishExpansion!: (value: typeof directory) => void;
+    let finishNavigation!: (value: typeof directory) => void;
+    let failNavigation!: (reason: string) => void;
+    let requests = 0;
+    h.ipc.mockImpl("sftp_list", ({ path }) => {
+      if (path === "/home") {
+        return { path, entries: [{ name: "subdir", kind: "directory", size: null }] };
+      }
+      if (requests++ === 0) return new Promise((resolve) => { finishExpansion = resolve; });
+      return new Promise((resolve, reject) => {
+        finishNavigation = resolve;
+        failNavigation = reject;
+      });
+    });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const expansion = view.toggleFilesDirectory(1, "/home/subdir");
+    const navigation = view.navigateFiles(1, "/home/subdir");
+
+    if (outcome === "success") {
+      finishNavigation(directory);
+      await navigation;
+      const entered = getSidePanelState().snapshot;
+      finishExpansion({ ...directory, entries: [] });
+      await expansion;
+      expect(getSidePanelState().snapshot).toBe(entered);
+      expect(entered).toMatchObject({
+        kind: "files", directory,
+        tree: { rootPath: "/home/subdir", branches: { "/home/subdir": { entries: directory.entries } } },
+      });
+    } else {
+      finishExpansion(directory);
+      await expansion;
+      failNavigation("Permission denied");
+      await navigation;
+      expect(getSidePanelState().snapshot).toMatchObject({
+        kind: "files", directory: { path: "/home" },
+        error: "Could not browse files: Permission denied",
+        tree: { rootPath: "/home", branches: {
+          "/home/subdir": { loading: false, expanded: true, entries: directory.entries },
+        } },
+      });
+    }
+  });
+
+  it("shows which folder is loading while a slow listing keeps the current folder visible", async () => {
+    const h = createHarness();
+    let finish!: (directory: { path: string; entries: [] }) => void;
+    h.ipc.mockImpl("sftp_list", ({ path }) => path === "/home"
+      ? { path, entries: [{ name: "subdir", kind: "directory", size: null }] }
+      : new Promise((resolve) => { finish = resolve; }));
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+
+    const pending = view.navigateFiles(1, "/home/subdir");
+    const root = h.mount();
+    const actions = {
+      play: vi.fn(), add: vi.fn(), runExample: vi.fn(), retryNetbox: vi.fn(),
+      refreshNetbox: vi.fn(), connect: vi.fn(), switchSession: vi.fn(), openLink: vi.fn(),
+    };
+    renderSidePanel(root, getSidePanelState().snapshot, actions);
+    expect(root.querySelector(".sftp-location-path")?.textContent).toBe("/home");
+    expect(root.querySelector('.files-entry[data-path="/home/subdir"]')?.getAttribute("aria-busy")).toBe("true");
+    expect(root.querySelector(".sftp-entry.is-loading .tii-spinner")).not.toBeNull();
+    expect(root.querySelector(".sftp-navigation-status")).toBeNull();
+
+    finish({ path: "/home/subdir", entries: [] });
+    await pending;
+    renderSidePanel(root, getSidePanelState().snapshot, actions);
+    expect(root.querySelector(".sftp-location-path")?.textContent).toBe("/home/subdir");
+    expect(root.querySelector(".sftp-entry.is-loading")).toBeNull();
+    expect(root.querySelector(".sftp-navigation-status")).toBeNull();
+  });
+
+  it("does not show an old host's failed navigation over the new host", async () => {
+    __resetSidePanel();
+    const h = createHarness();
+    let rejectOld!: (reason: string) => void;
+    h.ipc.mockImpl("sftp_list", ({ sessionId }) => sessionId === 1
+      ? new Promise((_, reject) => { rejectOld = reject; })
+      : { path: "/new-host", entries: [] });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    const oldRequest = view.navigateFiles(1, "/private");
+    priv.channel.sessionId = 2;
+    await view.navigateFiles(2, null);
+    rejectOld("Permission denied");
+    await oldRequest;
+
+    expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", sessionId: 2, directory: { path: "/new-host", entries: [] },
+    });
+  });
+
+  it("ignores an old session's navigation without replacing the current panel", async () => {
+      const h = createHarness();
+      h.ipc.mock("sftp_list", { path: "/current", entries: [] });
+      const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+      priv.channel = { state: "connected", sessionId: 2 };
+      priv.panelActive = true;
+      openSidePanel();
+      setSidePanelMode("files");
+      await view.navigateFiles(2, "/current");
+      const snapshot = getSidePanelState().snapshot;
+      await view.navigateFiles(1, "/old");
+      expect(getSidePanelState().snapshot).toBe(snapshot);
+      expect(h.ipc.calls("sftp_list")).toHaveLength(1);
+  });
+
+  it("settles expanded-folder cache while closed even if reopening fails", async () => {
+      const h = createHarness();
+      let finish!: (value: { path: string; entries: [] }) => void;
+      let rootLoads = 0;
+      h.ipc.mockImpl("sftp_list", ({ path }) => {
+        if (path === "/home/subdir") return new Promise((resolve) => { finish = resolve; });
+        if (rootLoads++ === 0) return { path: "/home", entries: [{ name: "subdir", kind: "directory", size: null }] };
+        throw new Error("Offline");
+      });
+      const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+      priv.channel = { state: "connected", sessionId: 1 };
+      priv.panelActive = true;
+      openSidePanel();
+      setSidePanelMode("files");
+      await view.navigateFiles(1, "/home");
+      const expansion = view.toggleFilesDirectory(1, "/home/subdir");
+      closeSidePanel();
+      finish({ path: "/home/subdir", entries: [] });
+      await expansion;
+      openSidePanel();
+      await view.refreshFilesPanel();
+      expect(getSidePanelState().snapshot).toMatchObject({
+        kind: "files", tree: { branches: { "/home/subdir": { loading: false, entries: [] } } },
+      });
+  });
+
+  it.each(["before", "after"])("reloads Files after registration when the connected event arrives %s IPC completion", async (eventOrder) => {
+      const h = createHarness();
+      let finishConnect!: () => void;
+      h.ipc.mock("get_app_config", h.fixtures.appConfig());
+      h.ipc.mock("touch_host", undefined);
+      h.ipc.mock("query_kb", []);
+      h.ipc.mock("validate_kb", []);
+      h.ipc.mock("load_platform_index", {
+        name: "Linux", prompt_patterns: [], default_mode: "shell",
+      });
+      h.ipc.mockImpl("ssh_connect", ({ sessionId }) => {
+        if (eventOrder === "before") h.emit("ssh-connected", { session_id: sessionId, reason: "ok" });
+        return new Promise<void>((resolve) => { finishConnect = resolve; });
+      });
+      h.ipc.mock("sftp_list", { path: "/home", entries: [] });
+      const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+      const priv = view as unknown as { panelActive: boolean };
+      priv.panelActive = true;
+      openSidePanel();
+      setSidePanelMode("files");
+      const connection = view.connect(h.fixtures.host(), 1);
+      await vi.waitFor(() => expect(h.ipc.calls("ssh_connect")).toHaveLength(1));
+      expect(h.ipc.calls("sftp_list")).toHaveLength(0);
+      finishConnect();
+      await connection;
+      if (eventOrder === "after") {
+        expect(h.ipc.calls("sftp_list")).toHaveLength(0);
+        h.emit("ssh-connected", { session_id: 1, reason: "ok" });
+      }
+      await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+        kind: "files", sessionId: 1, directory: { path: "/home" },
+      }));
+  });
+});
+
+describe("TerminalView file transfers", () => {
+  afterEach(() => {
+    __resetSidePanel();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("reports progress, cancels the active transfer, and clears it when finished", async () => {
+    __resetSidePanel();
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/home", entries: [] });
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_cancel", undefined);
+    let finish!: () => void;
+    h.ipc.mockImpl("sftp_transfer", () => new Promise<void>((resolve) => { finish = resolve; }));
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      panelActive: boolean;
+      startFileTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const transfer = priv.startFileTransfer(1, "upload", "C:\\file", "/home/file", "file");
+    await vi.waitFor(() => expect(h.ipc.calls("sftp_transfer")).toHaveLength(1));
+    const request = h.ipc.calls("sftp_transfer")[0].args.request as { transferId: string };
+    h.emit("sftp-progress", { transfer_id: request.transferId, session_id: 1, transferred: 50, total: 100 });
+    const snapshot = getSidePanelState().snapshot;
+    expect(snapshot.kind === "files" && snapshot.transfer).toMatchObject({ transferred: 50, total: 100, cancellable: true });
+    await view.cancelFileTransfer(1, request.transferId);
+    expect(h.ipc.calls("sftp_cancel")[0].args).toEqual({ transferId: request.transferId, waitForRegistration: false });
+    finish();
+    await transfer;
+    const done = getSidePanelState().snapshot;
+    expect(done.kind === "files" && done.transfer).toBeUndefined();
+  });
+
+  it("remembers a conflict choice for subsequent transfers", async () => {
+    __resetSidePanel();
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/home", entries: [] });
+    h.ipc.mock("sftp_destination_exists", true);
+    h.ipc.mock("sftp_transfer", undefined);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      panelActive: boolean;
+      startFileTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const first = priv.startFileTransfer(1, "upload", "C:\\file", "/home/file", "file");
+    await vi.waitFor(() => expect(document.querySelector(".file-conflict-replace")).not.toBeNull());
+    document.querySelector<HTMLInputElement>(".file-conflict-remember")!.checked = true;
+    document.querySelector<HTMLButtonElement>(".file-conflict-replace")!.click();
+    await first;
+    await priv.startFileTransfer(1, "upload", "C:\\file", "/home/file", "file");
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(2);
+    expect(document.querySelector(".file-conflict-replace")).toBeNull();
+    expect(h.ipc.calls("sftp_transfer")[1].args.request).toMatchObject({ overwrite: true });
+  });
+
+  it("does not start an upload if the active session changes while the picker is open", async () => {
+    __resetSidePanel();
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/home", entries: [] });
+    let choose!: (path: string) => void;
+    h.ipc.mockImpl("plugin:dialog|open", () => new Promise<string>((resolve) => { choose = resolve; }));
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const upload = view.uploadFile(1, "/home");
+    await vi.waitFor(() => expect(h.ipc.calls("plugin:dialog|open")).toHaveLength(1));
+    priv.channel.sessionId = 2;
+    choose("C:\\file");
+    await upload;
+    expect(h.ipc.calls("sftp_destination_exists")).toHaveLength(0);
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(0);
+  });
+
+  it("rejects unsafe download names before opening a file picker", async () => {
+    __resetSidePanel();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows");
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/home", entries: [{ name: "C:unsafe", kind: "file", size: 1 }] });
+    h.ipc.mock("plugin:dialog|open", null);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    await view.downloadFile(1, "/home/C:unsafe", "C:unsafe");
+    expect(h.ipc.calls("plugin:dialog|open")).toHaveLength(0);
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(0);
+  });
+
+  it("asks before merging each existing folder, skips links, and continues after switching tabs", async () => {
+    __resetSidePanel();
+    vi.stubGlobal("crypto", { randomUUID: () => "folder-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/remote", entries: [] });
+    h.ipc.mock("sftp_folder_destination", "directory");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_transfer", undefined);
+    h.ipc.mockImpl("plugin:path|join", ({ paths }) => (paths as string[]).join("/"));
+    h.ipc.mockImpl("sftp_local_list", ({ path }) => path === "/local/root" ? [
+      { name: "file", kind: "file", size: 2 },
+      { name: "child", kind: "directory", size: null },
+      { name: "link", kind: "symlink", size: null },
+    ] : []);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      panelActive: boolean;
+      startFolderTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/remote");
+    const transfer = priv.startFolderTransfer(1, "upload", "/local/root", "/remote/root", "root");
+    await vi.waitFor(() => expect(document.querySelector(".file-conflict-replace")?.textContent).toBe("Merge"));
+    document.querySelector<HTMLButtonElement>(".file-conflict-replace")!.click();
+    priv.panelActive = false;
+    await vi.waitFor(() => expect(document.querySelector(".file-conflict-skip")).not.toBeNull());
+    document.querySelector<HTMLButtonElement>(".file-conflict-skip")!.click();
+    await transfer;
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(1);
+    expect(h.ipc.calls("sftp_transfer")[0].args.request).toMatchObject({ localPath: "/local/root/file", remotePath: "/remote/root/file" });
+    expect(document.getElementById("toast-container")?.textContent).toContain("/local/root/link");
+    expect(h.ipc.calls("sftp_local_list")).toHaveLength(1);
+  });
+
+  it("cancels the current folder file and does not start the next one", async () => {
+    __resetSidePanel();
+    vi.stubGlobal("crypto", { randomUUID: () => "folder-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/remote", entries: [] });
+    h.ipc.mock("sftp_folder_destination", "missing");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_cancel", undefined);
+    h.ipc.mock("sftp_local_list", [
+      { name: "first", kind: "file", size: 1 },
+      { name: "second", kind: "file", size: 1 },
+    ]);
+    h.ipc.mockImpl("plugin:path|join", ({ paths }) => (paths as string[]).join("/"));
+    let finishCurrent!: () => void;
+    let transferCount = 0;
+    h.ipc.mockImpl("sftp_transfer", () => {
+      transferCount++;
+      if (transferCount > 1) return Promise.resolve();
+      return new Promise<void>((resolve) => { finishCurrent = resolve; });
+    });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      panelActive: boolean;
+      startFolderTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/remote");
+    const transfer = priv.startFolderTransfer(1, "upload", "/local/root", "/remote/root", "root");
+    await vi.waitFor(() => expect(h.ipc.calls("sftp_transfer")).toHaveLength(1));
+    const root = h.mount();
+    renderSidePanel(root, getSidePanelState().snapshot, {
+      filesCancel: (sessionId, transferId) => { void view.cancelFileTransfer(sessionId, transferId); },
+    } as Parameters<typeof renderSidePanel>[2]);
+    root.querySelector<HTMLButtonElement>(".files-cancel")!.click();
+    await vi.waitFor(() => expect(h.ipc.calls("sftp_cancel")).toHaveLength(1));
+    expect(h.ipc.calls("sftp_cancel")[0].args).toMatchObject({ waitForRegistration: true });
+    finishCurrent();
+    await transfer;
+    expect(h.ipc.calls("sftp_cancel")).toHaveLength(1);
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(1);
+  });
+
+  it.each(["/", "/home/subdir"])("downloads listed rows in their parent branch %s", async (parent) => {
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    h.ipc.mockImpl("sftp_list", ({ path }) => parent === "/" || path === "/home/subdir"
+      ? { path: parent, entries: [{ name: "config.txt", kind: "file", size: 12 }] }
+      : { path: "/home", entries: [{ name: "subdir", kind: "directory", size: null }] });
+    h.ipc.mock("plugin:dialog|open", "/local");
+    h.ipc.mockImpl("plugin:path|join", ({ paths }) => (paths as string[]).join("/"));
+    h.ipc.mock("plugin:path|basename", "config.txt");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_transfer", undefined);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, parent === "/" ? "/" : "/home");
+    if (parent !== "/") await view.toggleFilesDirectory(1, parent);
+    const path = parent === "/" ? "/config.txt" : `${parent}/config.txt`;
+    await view.downloadFile(1, path, "config.txt");
+    expect(h.ipc.calls("sftp_transfer")[0]?.args.request).toMatchObject({ remotePath: path });
+    await view.downloadFile(1, `${parent}/unlisted.txt`, "unlisted.txt");
+    expect(h.ipc.calls("plugin:dialog|open")).toHaveLength(1);
+  });
+
+  it("uploads directly into the remote root without a double slash", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/", entries: [] });
+    h.ipc.mock("plugin:dialog|open", "/local/config.txt");
+    h.ipc.mock("plugin:path|basename", "config.txt");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_transfer", undefined);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as { channel: { state: string; sessionId: number }; panelActive: boolean };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/");
+    await view.uploadFile(1, "/");
+    expect(h.ipc.calls("sftp_transfer")[0]?.args.request).toMatchObject({ remotePath: "/config.txt" });
+  });
+
+  it("does not create a folder when its remote source cannot be listed", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "folder-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/remote", entries: [] });
+    h.ipc.mock("sftp_folder_destination", "missing");
+    h.ipc.mockImpl("sftp_list_folder", () => { throw new Error("Permission denied"); });
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number }; panelActive: boolean;
+      startFolderTransfer(session: number, direction: "download", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/remote");
+    await expect(priv.startFolderTransfer(1, "download", "/local/root", "/remote/root", "root"))
+      .rejects.toThrow("Permission denied");
+    expect(h.ipc.calls("sftp_folder_destination").some((call) => call.args.create)).toBe(false);
+  });
+
+  it("cancels a folder operation waiting on its conflict prompt", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "folder-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/remote", entries: [] });
+    h.ipc.mock("sftp_folder_destination", "directory");
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number }; panelActive: boolean;
+      startFolderTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/remote");
+    const transfer = priv.startFolderTransfer(1, "upload", "/local/root", "/remote/root", "root");
+    await vi.waitFor(() => expect(document.querySelector(".file-conflict-cancel")).not.toBeNull());
+    await view.cancelFileTransfer(1, "folder-id");
+    await vi.waitFor(() => expect(document.querySelector(".file-conflict-cancel")).toBeNull());
+    await transfer;
+    expect(h.ipc.calls("sftp_transfer")).toHaveLength(0);
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "files", transfer: undefined });
+  });
+
+  it("does not let an upload completion supersede explicit navigation", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    let finishNavigation!: (value: { path: string; entries: [] }) => void;
+    let finishUpload!: () => void;
+    h.ipc.mockImpl("sftp_list", ({ path }) => path === "/home/subdir"
+      ? new Promise((resolve) => { finishNavigation = resolve; })
+      : { path: "/home", entries: [] });
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mockImpl("sftp_transfer", () => new Promise<void>((resolve) => { finishUpload = resolve; }));
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number }; panelActive: boolean;
+      startFileTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const upload = priv.startFileTransfer(1, "upload", "/local/file", "/home/file", "file");
+    await vi.waitFor(() => expect(h.ipc.calls("sftp_transfer")).toHaveLength(1));
+    const navigation = view.navigateFiles(1, "/home/subdir");
+    finishUpload();
+    await upload;
+    expect(h.ipc.calls("sftp_list")).toHaveLength(2);
+    finishNavigation({ path: "/home/subdir", entries: [] });
+    await navigation;
+    expect(getSidePanelState().snapshot).toMatchObject({ kind: "files", directory: { path: "/home/subdir" } });
+  });
+
+  it("retains every completed upload while navigation is pending", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "transfer-id" });
+    const h = createHarness();
+    let finishNavigation!: (value: { path: string; entries: [] }) => void;
+    let finishFolder!: (value: []) => void;
+    let childLoads = 0;
+    h.ipc.mockImpl("sftp_list", ({ path }) => {
+      if (path !== "/home/a/sub") return { path: "/home", entries: [] };
+      if (childLoads++ === 0) return new Promise((resolve) => { finishNavigation = resolve; });
+      return { path, entries: [{ name: "uploaded", kind: "file", size: 1 }] };
+    });
+    h.ipc.mockImpl("sftp_local_list", () => new Promise((resolve) => { finishFolder = resolve; }));
+    h.ipc.mock("sftp_folder_destination", "missing");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_transfer", undefined);
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number }; panelActive: boolean;
+      startFolderTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+      startFileTransfer(session: number, direction: "upload", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/home");
+    const folder = priv.startFolderTransfer(1, "upload", "/local/a", "/home/a", "a");
+    await vi.waitFor(() => expect(h.ipc.calls("sftp_local_list")).toHaveLength(1));
+    const navigation = view.navigateFiles(1, "/home/a/sub");
+    finishFolder([]);
+    await folder;
+    await priv.startFileTransfer(1, "upload", "/local/b", "/home/b", "b");
+    expect(h.ipc.calls("sftp_list")).toHaveLength(2);
+    finishNavigation({ path: "/home/a/sub", entries: [] });
+    await navigation;
+    await vi.waitFor(() => expect(getSidePanelState().snapshot).toMatchObject({
+      kind: "files", directory: { path: "/home/a/sub", entries: [{ name: "uploaded" }] },
+    }));
+    expect(h.ipc.calls("sftp_list")).toHaveLength(3);
+  });
+
+  it("downloads nested folders and leaves symbolic links behind", async () => {
+    __resetSidePanel();
+    vi.stubGlobal("crypto", { randomUUID: () => "folder-id" });
+    const h = createHarness();
+    h.ipc.mock("sftp_list", { path: "/remote", entries: [] });
+    h.ipc.mock("sftp_folder_destination", "missing");
+    h.ipc.mock("sftp_destination_exists", false);
+    h.ipc.mock("sftp_transfer", undefined);
+    h.ipc.mockImpl("plugin:path|join", ({ paths }) => (paths as string[]).join("/"));
+    h.ipc.mockImpl("sftp_list_folder", ({ path }) => ({
+      path,
+      entries: path === "/remote/root"
+        ? [{ name: "child", kind: "directory", size: null }, { name: "link", kind: "symlink", size: null }]
+        : [{ name: "file", kind: "file", size: 2 }],
+    }));
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      panelActive: boolean;
+      startFolderTransfer(session: number, direction: "download", local: string, remote: string, name: string): Promise<void>;
+    };
+    priv.channel = { state: "connected", sessionId: 1 };
+    priv.panelActive = true;
+    openSidePanel();
+    setSidePanelMode("files");
+    await view.navigateFiles(1, "/remote");
+    await priv.startFolderTransfer(1, "download", "/local/root", "/remote/root", "root");
+    expect(h.ipc.calls("sftp_folder_destination").filter((call) => call.args.create)).toHaveLength(2);
+    expect(h.ipc.calls("sftp_transfer")[0].args.request).toMatchObject({
+      direction: "download", localPath: "/local/root/child/file", remotePath: "/remote/root/child/file",
+    });
+    expect(document.getElementById("toast-container")?.textContent).toContain("/remote/root/link");
+  });
+});
 
 afterEach(() => {
   document.querySelectorAll("body > .modal-backdrop").forEach((el) => el.remove());

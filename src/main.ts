@@ -71,6 +71,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "./styles/main.css";
+import "./styles/components/_sftp.css";
 
 // Kick off the JetBrains Mono download at startup. xterm measures char size
 // synchronously when a terminal opens; if JBM isn't loaded yet, rows are sized
@@ -1928,7 +1929,11 @@ class App {
       if (action.type === "switch" || action.type === "open-url") {
         this.onPanelAction(action);
       }
-      if (action.type === "event-filter" || action.type === "event-navigate") this.onPanelAction(action);
+      if (action.type === "event-filter" || action.type === "event-navigate" ||
+          action.type === "files-navigate" || action.type === "files-refresh" ||
+          action.type === "files-toggle-directory" ||
+          action.type === "files-upload" || action.type === "files-download" ||
+          action.type === "files-cancel") this.onPanelAction(action);
     });
 
     // The panel window's own close button (and Escape) end in Rust
@@ -1972,6 +1977,24 @@ class App {
    */
   private onPanelAction(action: SidePanelAction): void {
     switch (action.type) {
+      case "files-navigate":
+        void this.activeView()?.navigateFiles(action.sessionId, action.path);
+        return;
+      case "files-toggle-directory":
+        void this.activeView()?.toggleFilesDirectory(action.sessionId, action.path);
+        return;
+      case "files-refresh":
+        void this.activeView()?.refreshFilesPanel(action.sessionId);
+        return;
+      case "files-upload":
+        void this.activeView()?.uploadFile(action.sessionId, action.path, action.folder);
+        return;
+      case "files-download":
+        void this.activeView()?.downloadFile(action.sessionId, action.path, action.name, action.folder);
+        return;
+      case "files-cancel":
+        void this.activeView()?.cancelFileTransfer(action.sessionId, action.transferId);
+        return;
       case "event-filter":
         this.activeView()?.filterEvents(
           action.owner, action.query, action.ruleId, action.checked, action.queryId,
@@ -2014,6 +2037,7 @@ class App {
           void this.activeView()?.refreshReplayPanel();
         }
         if (action.type === "mode" && action.mode === "events") this.activeView()?.refreshEventsPanel();
+        if (action.type === "mode" && action.mode === "files") void this.activeView()?.refreshFilesPanel();
     }
   }
 

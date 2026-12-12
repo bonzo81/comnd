@@ -23,6 +23,7 @@ mod platform;
 mod replay;
 mod secrets;
 mod session_log;
+mod sftp;
 mod state;
 #[cfg(any(debug_assertions, test))]
 pub mod test_server;
@@ -657,6 +658,13 @@ pub fn run() {
                 ssh::ssh_resize,
                 ssh::ssh_auth_respond,
                 ssh::tofu_respond,
+                sftp::sftp_list,
+                sftp::sftp_local_list,
+                sftp::sftp_list_folder,
+                sftp::sftp_folder_destination,
+                sftp::sftp_destination_exists,
+                sftp::sftp_transfer,
+                sftp::sftp_cancel,
                 config::get_app_config,
                 config::save_llm_settings,
                 config::get_log_level,

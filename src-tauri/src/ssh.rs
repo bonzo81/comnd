@@ -328,6 +328,7 @@ impl ConnectionEvents for TauriConnectionEvents {
         use tauri::Manager;
         let state = self.app_handle.state::<AppState>();
         let mut mgr = state.ssh.lock().await;
+        crate::sftp::cancel_session_transfers(session_id);
         if mgr.take_session(session_id).is_some() {
             log::debug!("Evicted session {} after remote close", session_id);
         }
@@ -339,6 +340,15 @@ struct ClientHandler {
     host_key: String, // "hostname:port"
     session_id: u64,
     transcript: crate::transcript::SharedTranscript,
+    terminal_channel: Arc<std::sync::OnceLock<ChannelId>>,
+}
+
+impl ClientHandler {
+    fn is_terminal_channel(&self, channel: ChannelId) -> bool {
+        self.terminal_channel
+            .get()
+            .is_none_or(|terminal| *terminal == channel)
+    }
 }
 
 impl client::Handler for ClientHandler {
@@ -453,23 +463,27 @@ impl client::Handler for ClientHandler {
 
     async fn data(
         &mut self,
-        _channel: ChannelId,
+        channel: ChannelId,
         data: &[u8],
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        crate::transcript::write_output(&self.transcript, data);
+        if self.is_terminal_channel(channel) {
+            crate::transcript::write_output(&self.transcript, data);
+        }
         Ok(())
     }
 
     async fn extended_data(
         &mut self,
-        _channel: ChannelId,
+        channel: ChannelId,
         _ext: u32,
         data: &[u8],
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         // stderr output — forward the same way
-        crate::transcript::write_output(&self.transcript, data);
+        if self.is_terminal_channel(channel) {
+            crate::transcript::write_output(&self.transcript, data);
+        }
         Ok(())
     }
 
@@ -489,9 +503,12 @@ impl client::Handler for ClientHandler {
 
     async fn channel_close(
         &mut self,
-        _channel: ChannelId,
+        channel: ChannelId,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
+        if !self.is_terminal_channel(channel) {
+            return Ok(());
+        }
         log::info!("SSH channel closed for {}", self.host_key);
         self.events
             .emit(ConnectionEvent::Disconnected(SshEventPayload {
@@ -504,9 +521,12 @@ impl client::Handler for ClientHandler {
 
     async fn channel_eof(
         &mut self,
-        _channel: ChannelId,
+        channel: ChannelId,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
+        if !self.is_terminal_channel(channel) {
+            return Ok(());
+        }
         log::info!("SSH channel EOF for {}", self.host_key);
         self.events
             .emit(ConnectionEvent::Disconnected(SshEventPayload {
@@ -670,7 +690,71 @@ pub(crate) fn connect_failure_message(
     }
 }
 
+struct SftpSetupChannel(Option<russh::Channel<client::Msg>>);
+
+impl Drop for SftpSetupChannel {
+    fn drop(&mut self) {
+        if let Some(channel) = self.0.take() {
+            tokio::spawn(async move {
+                match tokio::time::timeout(std::time::Duration::from_secs(5), channel.close()).await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        log::warn!("Could not close failed SFTP setup channel: {error}")
+                    }
+                    Err(_) => log::warn!("Timed out closing failed SFTP setup channel"),
+                }
+            });
+        }
+    }
+}
+
 impl SshSession {
+    pub async fn open_sftp(&self) -> Result<russh_sftp::client::SftpSession, String> {
+        let open = async {
+            let channel = self
+                .session
+                .channel_open_session()
+                .await
+                .map_err(|e| format!("Could not open an SFTP channel: {e}"))?;
+            let mut guard = SftpSetupChannel(Some(channel));
+            let channel = guard.0.as_mut().expect("SFTP setup owns its channel");
+            channel
+                .request_subsystem(true, "sftp")
+                .await
+                .map_err(|e| format!("Could not request the SFTP subsystem: {e}"))?;
+            loop {
+                match channel.wait().await {
+                    Some(russh::ChannelMsg::Success) => break,
+                    Some(
+                        russh::ChannelMsg::Failure
+                        | russh::ChannelMsg::Close
+                        | russh::ChannelMsg::Eof,
+                    )
+                    | None => {
+                        return Err(
+                            "SFTP is unavailable or this account is not permitted to use it"
+                                .to_string(),
+                        )
+                    }
+                    _ => {}
+                }
+            }
+            russh_sftp::client::SftpSession::new(
+                guard
+                    .0
+                    .take()
+                    .expect("SFTP setup owns its channel")
+                    .into_stream(),
+            )
+            .await
+            .map_err(|e| format!("Could not start SFTP: {e}"))
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(15), open)
+            .await
+            .map_err(|_| "SFTP setup timed out".to_string())?
+    }
+
     // The signature mirrors everything `ssh_connect` resolves for a connection
     // and every test fixture needs to drive it; grouping the parameters would
     // make the call sites longer without making them clearer, so the count is
@@ -722,11 +806,13 @@ impl SshSession {
         );
         let transcript = crate::transcript::Transcript::new(session_log, sink).shared();
 
+        let terminal_channel = Arc::new(std::sync::OnceLock::new());
         let handler = ClientHandler {
             events: events.clone(),
             host_key,
             session_id,
             transcript: transcript.clone(),
+            terminal_channel: terminal_channel.clone(),
         };
 
         // Connect
@@ -784,6 +870,10 @@ impl SshSession {
                 .channel_open_session()
                 .await
                 .map_err(|e| format!("Failed to open session channel: {}", e))?;
+
+            terminal_channel
+                .set(channel.id())
+                .map_err(|_| "Terminal channel already set".to_string())?;
 
             channel
                 .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
@@ -2022,6 +2112,60 @@ mod tests {
         tokio::time::timeout(limit, poll).await.is_ok()
     }
 
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn cancelled_sftp_setup_closes_the_acquired_channel() {
+        struct TrustTestKey;
+        impl client::Handler for TrustTestKey {
+            type Error = russh::Error;
+            async fn check_server_key(
+                &mut self,
+                _key: &russh::keys::PublicKeyOrCertificate,
+            ) -> Result<bool, Self::Error> {
+                Ok(true)
+            }
+        }
+        let (port, server, _, closed, _) =
+            crate::test_server::start_smoke_mock_server(false, false).await;
+        let mut session = client::connect(
+            Arc::new(client::Config::default()),
+            ("127.0.0.1", port),
+            TrustTestKey,
+        )
+        .await
+        .unwrap();
+        session
+            .authenticate_keyboard_interactive_start("tester", None::<String>)
+            .await
+            .unwrap();
+        assert!(matches!(
+            session
+                .authenticate_keyboard_interactive_respond(vec![String::new()])
+                .await
+                .unwrap(),
+            KeyboardInteractiveAuthResponse::Success
+        ));
+        let channel = session.channel_open_session().await.unwrap();
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        let setup = tokio::spawn(async move {
+            let _guard = SftpSetupChannel(Some(channel));
+            ready_tx.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        ready_rx.await.unwrap();
+        setup.abort();
+        let _ = setup.await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !closed.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("cancelled SFTP setup did not send channel close");
+        drop(session);
+        server.abort();
+    }
+
     /// Issue #136: russh copies every inbound channel packet both to
     /// `Handler::data` and into a bounded per-channel queue (100 packets) that
     /// backs `ChannelReadHalf`. Nothing in comnd read that queue, so the 101st
@@ -2047,16 +2191,23 @@ mod tests {
             }
         }
 
-        struct NoopEvents;
+        struct RecordingEvents(Arc<std::sync::atomic::AtomicBool>);
         #[async_trait::async_trait]
-        impl ConnectionEvents for NoopEvents {
-            fn emit(&self, _event: ConnectionEvent) {}
-            async fn evict(&self, _session_id: u64) {}
+        impl ConnectionEvents for RecordingEvents {
+            fn emit(&self, event: ConnectionEvent) {
+                if matches!(event, ConnectionEvent::Disconnected(_)) {
+                    self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            async fn evict(&self, _session_id: u64) {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         }
 
         let _connect = connect_slot().lock().await;
 
         let output = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let disconnected = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let session_id: u64 = 0x0068_0000_0000_0002;
         let password = "burst-probe-secret";
 
@@ -2094,7 +2245,7 @@ mod tests {
         });
 
         let result = SshSession::connect(
-            Arc::new(NoopEvents),
+            Arc::new(RecordingEvents(disconnected.clone())),
             Box::new(RecordingSink(output.clone())),
             "127.0.0.1",
             port,
@@ -2121,6 +2272,43 @@ mod tests {
         assert!(
             tofu_answered,
             "the test never answered the TOFU prompt: check_server_key did not park on pending_tofu()"
+        );
+
+        assert!(
+            wait_for_output(&output, std::time::Duration::from_secs(15), |bytes| {
+                bytes.windows(12).any(|window| window == b"user@host:~$")
+            })
+            .await,
+            "terminal prompt did not arrive"
+        );
+        output.lock().unwrap().clear();
+        let mut extra = session.session.channel_open_session().await.unwrap();
+        extra.request_shell(false).await.unwrap();
+        let message = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            loop {
+                if let Some(russh::ChannelMsg::Data { data }) = extra.wait().await {
+                    break data;
+                }
+            }
+        })
+        .await
+        .expect("secondary channel did not receive data");
+        assert!(message.windows(7).any(|window| window == b"Welcome"));
+        extra.close().await.unwrap();
+        while let Ok(Some(message)) =
+            tokio::time::timeout(std::time::Duration::from_secs(2), extra.wait()).await
+        {
+            if matches!(message, russh::ChannelMsg::Close) {
+                break;
+            }
+        }
+        assert!(
+            output.lock().unwrap().is_empty(),
+            "secondary channel data reached the terminal transcript"
+        );
+        assert!(
+            !disconnected.load(std::sync::atomic::Ordering::SeqCst),
+            "secondary channel closure disconnected the terminal"
         );
 
         // Ask the mock for more inbound packets than russh's per-channel queue
@@ -2458,6 +2646,7 @@ pub async fn ssh_disconnect(
     // has already torn down.
     let session = {
         let mut mgr = state.ssh.lock().await;
+        crate::sftp::cancel_session_transfers(session_id);
         let session = mgr.take_session(session_id);
         if session.is_none() {
             cancelled_auth()

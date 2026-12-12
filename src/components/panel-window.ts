@@ -52,6 +52,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
         <button class="sb-toggle-btn sb-toggle-replay" role="tab" aria-selected="false" aria-label="Command Replay" title="Command Replay">${icons.clock}</button>
         <button class="sb-toggle-btn sb-toggle-events" role="tab" aria-selected="false" aria-label="Events" title="Events" hidden>${icons.events}</button>
         <button class="sb-toggle-btn sb-toggle-netbox" role="tab" aria-selected="false" aria-label="NetBox device details" title="NetBox device details" hidden>${icons.netbox}</button>
+        <button class="sb-toggle-btn sb-toggle-files" role="tab" aria-selected="false" aria-label="Files" title="Files">${icons.folder}</button>
       </div>
       <div class="sb-content"><p class="sb-placeholder">Waiting for the terminal…</p></div>
     </div>
@@ -62,9 +63,16 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
   const replayTab = root.querySelector<HTMLElement>(".sb-toggle-replay")!;
   const netboxTab = root.querySelector<HTMLElement>(".sb-toggle-netbox")!;
   const eventsTab = root.querySelector<HTMLElement>(".sb-toggle-events")!;
+  const filesTab = root.querySelector<HTMLElement>(".sb-toggle-files")!;
   const dock = root.querySelector<HTMLButtonElement>(".pw-dock")!;
 
   const handlers = {
+    filesNavigate: (sessionId: number, path: string) => bridge.send({ type: "files-navigate", sessionId, path }),
+    filesToggleDirectory: (sessionId: number, path: string) => bridge.send({ type: "files-toggle-directory", sessionId, path }),
+    filesRefresh: (sessionId: number) => bridge.send({ type: "files-refresh", sessionId }),
+    filesUpload: (sessionId: number, path: string, folder?: boolean) => bridge.send({ type: "files-upload", sessionId, path, folder }),
+    filesDownload: (sessionId: number, path: string, name: string, folder?: boolean) => bridge.send({ type: "files-download", sessionId, path, name, folder }),
+    filesCancel: (sessionId: number, transferId: string) => bridge.send({ type: "files-cancel", sessionId, transferId }),
     eventFilter: (owner: string, query: string, ruleId?: string, checked?: boolean, queryId?: string) => bridge.send({ type: "event-filter", owner, query, ruleId, checked, queryId }),
     eventNavigate: (owner: string, target: string) => bridge.send({ type: "event-navigate", owner, target }),
     eventAddTemporary: (owner: string, text: string) => bridge.send({ type: "event-add-temporary", owner, text }),
@@ -87,6 +95,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
       ["replay", replayTab],
       ["netbox", netboxTab],
       ["events", eventsTab],
+      ["files", filesTab],
     ] as const) {
       tab.classList.toggle("active", state.mode === mode);
       tab.setAttribute("aria-selected", String(state.mode === mode));
@@ -104,6 +113,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
   const onReplay = () => bridge.send({ type: "mode", mode: "replay" });
   const onNetbox = () => bridge.send({ type: "mode", mode: "netbox" });
   const onEvents = () => bridge.send({ type: "mode", mode: "events" });
+  const onFiles = () => bridge.send({ type: "mode", mode: "files" });
 
   // Set the advertised combination through the DOM, never by interpolating it
   // into the markup: a saved binding can contain a quote ("Mod+\"") and would
@@ -121,6 +131,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
   replayTab.addEventListener("click", onReplay);
   netboxTab.addEventListener("click", onNetbox);
   eventsTab.addEventListener("click", onEvents);
+  filesTab.addEventListener("click", onFiles);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
@@ -163,6 +174,7 @@ export function mountPanelWindow(root: HTMLElement, bridge: PanelWindowBridge): 
     replayTab.removeEventListener("click", onReplay);
     netboxTab.removeEventListener("click", onNetbox);
     eventsTab.removeEventListener("click", onEvents);
+    filesTab.removeEventListener("click", onFiles);
     delete document.documentElement.dataset.comndWindow;
   };
 }

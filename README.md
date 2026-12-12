@@ -58,6 +58,14 @@ Enhance the terminal as you want it.
 - Fully keyboard-driven
 -  **Reading Comfort** preset for dyslexic readers.
 
+### File transfers
+
+Open **Files** in the terminal side panel to browse the connected host and upload or download files and folders over SFTP. Transfers continue if you close the panel or switch tabs, and stop when the connection ends. Comnd asks before merging each existing folder or replacing an existing file; each choice can be remembered for the current connection. Folder transfers skip and report symbolic links and unsupported entries. Files already transferred remain if the transfer is cancelled.
+
+The host must provide an SFTP server and grant the account access. On F5 devices, the account also needs Advanced Shell permission. Remote replacement requires the server's `posix-rename@openssh.com` extension.
+
+New local downloads are private on Unix. Replacement does not widen group or other-user access. Downloads to filesystems without hard links use an exclusive-create copy; the destination can appear before that final copy completes, but an existing file is never replaced without approval.
+
 ### NetBox hosts
 
 Don't duplicate your hosts. Sync from your source of truth.

@@ -23,6 +23,8 @@ import type {
   NetBoxDeviceSummary,
   PanelConfig,
   ReplayCommand,
+  SftpDirectory,
+  SftpEntry,
 } from "./tauri-api";
 import type { NetBoxPeerMatch, NetBoxPeerSession, NetBoxResolvedPeer } from "./netbox-peer";
 import {
@@ -38,7 +40,7 @@ import { linkNetboxSummary, netboxBaseUrl, type NetBoxLinkedSummary } from "./ne
 import { isNetboxHostId } from "./netbox-host";
 import type { EventsSnapshot } from "./terminal-events";
 
-export type SidePanelMode = "kb" | "replay" | "netbox" | "events";
+export type SidePanelMode = "kb" | "replay" | "netbox" | "events" | "files";
 
 /** What the panel is currently about. Raw command data, never markup, so both
  *  homes run the same renderer over the same value and cannot drift. The
@@ -47,8 +49,32 @@ export type SidePanelMode = "kb" | "replay" | "netbox" | "events";
  *  so the undocked window never needs the host list or app config. */
 export type NetBoxResolvedSummary = NetBoxLinkedSummary;
 
+export interface FilesTransfer {
+  id: string;
+  direction: "upload" | "download";
+  name: string;
+  current?: string;
+  transferred: number;
+  total: number;
+  cancellable: boolean;
+  cancelling: boolean;
+}
+
+export interface FilesTreeBranch {
+  expanded: boolean;
+  entries?: SftpEntry[];
+  loading?: boolean;
+  error?: string;
+}
+
+export interface FilesTreeState {
+  rootPath: string;
+  branches: Record<string, FilesTreeBranch>;
+}
+
 export type SidePanelSnapshot =
   | EventsSnapshot
+  | { kind: "files"; sessionId: number; directory: SftpDirectory; tree?: FilesTreeState; loadingPath?: string; error?: string; transfer?: FilesTransfer }
   | { kind: "detail"; command: Command; referenceUrl: string | null }
   | { kind: "placeholder"; text: string }
   | { kind: "replay"; items: ReplayCommand[]; platform: string }
@@ -86,6 +112,12 @@ export type SidePanelAction =
   | { type: "event-navigate"; owner: string; target: string }
   | { type: "event-add-temporary"; owner: string; text: string }
   | { type: "event-remove-temporary"; owner: string; id: string }
+  | { type: "files-navigate"; sessionId: number; path: string }
+  | { type: "files-toggle-directory"; sessionId: number; path: string }
+  | { type: "files-refresh"; sessionId: number }
+  | { type: "files-upload"; sessionId: number; path: string; folder?: boolean }
+  | { type: "files-download"; sessionId: number; path: string; name: string; folder?: boolean }
+  | { type: "files-cancel"; sessionId: number; transferId: string }
   | { type: "dock" }
   | { type: "close" }
   | { type: "mode"; mode: SidePanelMode }
@@ -436,7 +468,8 @@ export function setSidePanelMode(mode: SidePanelMode): void {
   // Switching back to the KB tab shows the idle hint again; the terminal view
   // refills it from the live prompt on the next idle detection.
   const snapshot: SidePanelSnapshot =
-    mode === "kb" ? { kind: "placeholder", text: PLACEHOLDER_TYPING } : state.snapshot;
+    mode === "kb" ? { kind: "placeholder", text: PLACEHOLDER_TYPING } :
+    mode === "files" ? { kind: "placeholder", text: "Loading remote files..." } : state.snapshot;
   setState({ mode, snapshot });
 }
 
@@ -759,6 +792,12 @@ export function applySidePanelAction(action: SidePanelAction): void {
     case "event-navigate":
     case "event-add-temporary":
     case "event-remove-temporary":
+    case "files-navigate":
+    case "files-toggle-directory":
+    case "files-refresh":
+    case "files-upload":
+    case "files-download":
+    case "files-cancel":
     case "switch":
     case "open-url":
     case "play":
