@@ -603,11 +603,14 @@ export class NavPanel {
   }
 
   private renderConnectionsItems(): string {
+    const keep = this.visibleGroupIds();
+    const allHostsExpanded = this.expandedGroups.has(ALL_GROUP_ID) || keep !== null;
+    const rootHasChildren = this.allHostsHasChildren();
     let html = `
       <div class="nav-action-wrap">
         <button class="nav-item nav-action" data-action="new-connection">
           <span class="nav-action-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            ${icons.terminal}
           </span>
           <span class="nav-item-label">New Connection</span>
         </button>
@@ -616,23 +619,22 @@ export class NavPanel {
         <input type="text" class="form-input form-input-sm nav-search-input" id="nav-host-search" placeholder="Search hosts…" aria-label="Search hosts" value="${escHtml(this.searchQuery)}" />
       </div>
       <div class="nav-group-row nav-root-zone${this.searchQuery ? " hidden" : ""}" data-drop-root data-group-id="${ALL_GROUP_ID}">
-        <button class="nav-item nav-sub" data-group-id="${ALL_GROUP_ID}">
-          <span class="nav-toggle">${this.allHostsHasChildren() ? (this.expandedGroups.has(ALL_GROUP_ID) ? "▾" : "▸") : ""}</span>
+        <button class="nav-item nav-sub" data-group-id="${ALL_GROUP_ID}"${rootHasChildren ? ` aria-expanded="${allHostsExpanded}"` : ""}>
+          <span class="nav-toggle" aria-hidden="true">${rootHasChildren ? icons.chevron : ""}</span>
           <span class="nav-sub-icon">${icons.folder}</span>
           <span class="nav-item-label">All Hosts</span>
         </button>
         <span class="nav-row-actions">
           <button class="nav-row-btn" data-action="add-host" data-parent="${ALL_GROUP_ID}" title="Add host here" aria-label="Add host">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            ${icons.terminal}
           </button>
           <button class="nav-row-btn" data-action="add-subgroup" data-parent="${ALL_GROUP_ID}" title="New group here" aria-label="New group">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h3.2a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z"/><path d="M12 11v4M10 13h4"/></svg>
+            ${icons.folderPlus}
           </button>
         </span>
       </div>
     `;
-    const keep = this.visibleGroupIds();
-    const allHostsExpanded = this.expandedGroups.has(ALL_GROUP_ID) || keep !== null;
+
     // Ungrouped hosts render directly under the "All Hosts" row, before any
     // named root groups — so they visually nest under All Hosts, not at the
     // bottom of the tree. All Hosts acts as the base/default group; there's
@@ -689,8 +691,8 @@ export class NavPanel {
     `
       : `
       <div class="nav-group-row" data-group-id="${group.id}">
-        <button class="nav-item nav-sub" data-group-id="${group.id}" draggable="true" style="padding-left:${indent}px">
-          <span class="nav-toggle">${hasChildren ? (expanded ? "▾" : "▸") : ""}</span>
+        <button class="nav-item nav-sub" data-group-id="${group.id}" draggable="true" style="padding-left:${indent}px"${hasChildren ? ` aria-expanded="${expanded}"` : ""}>
+          <span class="nav-toggle" aria-hidden="true">${hasChildren ? icons.chevron : ""}</span>
           <span class="nav-sub-icon">${group.icon === "netbox" ? icons.netbox : icons.folder}</span>
           <span class="nav-item-label">${escHtml(group.name)}</span>
         </button>
@@ -770,13 +772,12 @@ export class NavPanel {
       : noAddress
         ? `<span class="nav-host-dot nav-host-dot-empty" title="No primary IP — cannot connect"></span>`
         : `<span class="${dotClass}" title="${escHtml(dotTitle)}"></span>`;
-    const toggle = hasChildren ? (expanded ? "▾" : "▸") : "";
     const expandedAttr = hasChildren ? ` aria-expanded="${expanded}"` : "";
     const labelClass = isChassis ? "nav-item-label nav-vc-label" : "nav-item-label";
     let html = `
       <div class="nav-host-row ${selected ? "nav-selected" : ""}${settle}" data-host-id="${host.id}">
         <button class="nav-item nav-sub" data-host-id="${host.id}" draggable="true" style="padding-left:${indent}px"${expandedAttr}>
-          <span class="nav-toggle">${toggle}</span>
+          <span class="nav-toggle" aria-hidden="true">${hasChildren ? icons.chevron : ""}</span>
           ${marker}
           <span class="${labelClass}">${escHtml(host.display_name)}</span>${badge}
         </button>
@@ -819,8 +820,13 @@ export class NavPanel {
 
   private setGroupToggle(row: HTMLElement, expanded: boolean) {
     const btn = row.querySelector<HTMLElement>(".nav-item.nav-sub");
-    const toggle = btn?.querySelector<HTMLElement>(".nav-toggle");
-    if (toggle) toggle.textContent = expanded ? "▾" : "▸";
+    // Only groups with children carry the attribute in markup. A group that an
+    // incremental update just expanded may still be empty (no children to
+    // mount), so writing the attribute here would claim a disclosure state the
+    // next full render drops.
+    if (btn?.hasAttribute("aria-expanded")) {
+      btn.setAttribute("aria-expanded", String(expanded));
+    }
   }
 
   /** Animate-collapse the group's child rows, then re-render once. */

@@ -477,12 +477,32 @@ body.nav-resizing * {
   outline-offset: calc(-1 * var(--focus-ring-offset));
 }
 
+/* The disclosure mark is an SVG on the shared 12px grid, not a font glyph:
+   `▸`/`▾` changed width and weight between states, so the folder beside them
+   shifted a pixel on every expand. It rotates instead. */
 .nav-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 12px;
+  height: 12px;
   flex-shrink: 0;
-  font-size: var(--font-size-2xs);
   color: var(--color-text-tertiary);
-  text-align: center;
+}
+
+.nav-toggle svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav-item:hover .nav-toggle,
+.nav-item:focus-visible .nav-toggle {
+  color: var(--color-text-secondary);
+}
+
+.nav-item[aria-expanded="true"] .nav-toggle svg {
+  transform: rotate(90deg);
 }
 
 /* â”€â”€â”€ Group expand/collapse animation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */

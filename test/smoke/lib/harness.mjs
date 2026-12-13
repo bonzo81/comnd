@@ -40,6 +40,28 @@ const addTimings = (total, part) => {
   for (const phase of TIMING_PHASES) total[phase] += part?.[phase] ?? 0;
 };
 
+/**
+ * Delete a scenario's temp data directory, retrying while a process the driver
+ * already detached finishes writing into it.
+ *
+ * `rm -r` fails with ENOTEMPTY when an entry appears between reading a
+ * directory and removing it. On Linux the WebKit web process can outlive the
+ * killed app for a moment and writes into `webview-data/<app>/storage`, so a
+ * single attempt made the cleanup probe flaky on CI even though the teardown
+ * itself was correct. Nothing else is writing by the third pass.
+ */
+async function removeDataDir(dataDir) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rm(dataDir, { recursive: true, force: true });
+      return;
+    } catch (caught) {
+      if (attempt >= 5 || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(caught?.code)) throw caught;
+      await pause(100 * attempt);
+    }
+  }
+}
+
 /** ` (3.4s wall: driver 0.2s, session 1.0s, run 2.0s, …)` for a PASS/FAIL line. */
 const formatTimings = (elapsed, timings) => {
   if (!timings) return ` (${secs(elapsed)})`;
@@ -390,15 +412,20 @@ export async function openNavSection(browser, section) {
 export async function expandNavGroup(browser, groupId) {
   const selector = `.nav-group-row[data-group-id="${groupId}"]`;
   await waitForSelector(browser, selector, `nav group ${groupId} did not render`);
-  const collapsed = () => browser.execute((sel) => {
+  // The disclosure state lives on the row's button, and only a group with
+  // something to show carries it: a childless group has no chevron and no
+  // aria-expanded, so there is nothing to expand and clicking it does nothing.
+  const expandedState = () => browser.execute((sel) => {
     const row = document.querySelector(sel);
-    if (!row) return true;
-    return (row.querySelector(".nav-toggle")?.textContent ?? "").includes("▸");
+    if (!row) return null;
+    return row.querySelector(".nav-item")?.getAttribute("aria-expanded") ?? null;
   }, selector);
-  if (await collapsed()) {
+  const state = await expandedState();
+  if (state === null) return;
+  if (state !== "true") {
     await actOn(browser, `${selector} .nav-item`);
   }
-  await browser.waitUntil(async () => !(await collapsed()), {
+  await browser.waitUntil(async () => (await expandedState()) === "true", {
     timeout: WAIT_MS,
     interval: 100,
     timeoutMsg: `the nav group ${groupId} did not expand`,
@@ -891,7 +918,7 @@ export async function runCase(test, suite = {}) {
       teardownError = shut.teardownError;
     }
     try {
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     } catch (caught) {
       cleanupError ??= caught;
     }
@@ -939,7 +966,7 @@ export async function runBoots(test, suite = {}) {
     }
   } finally {
     try {
-      await rm(dataDir, { recursive: true, force: true });
+      await removeDataDir(dataDir);
     } catch (caught) {
       cleanupError ??= caught;
     }

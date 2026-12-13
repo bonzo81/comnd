@@ -14,6 +14,7 @@ import { log, LogTag } from "../lib/logger";
 import { escHtml } from "../lib/format";
 import { PLATFORM_META } from "../lib/platforms";
 import { openModal, ModalHandle } from "../lib/modal";
+import { icons } from "../lib/icons";
 
 const VALID_PLATFORMS = Object.keys(PLATFORM_META);
 
@@ -194,10 +195,10 @@ export class ReplaySaveDialog {
         (v, i) => `
         <div class="rsv-var-row">
           <code class="rsv-var-token">{{${escHtml(v.name)}}}</code>
-          <span class="rsv-var-arrow">→</span>
+          <span class="rsv-var-arrow" aria-hidden="true">${icons.arrowRight}</span>
           <input type="text" class="form-input rsv-var-name" data-idx="${i}"
                  value="${escHtml(v.name)}" placeholder="variable name" spellcheck="false" />
-          <button type="button" class="rsv-var-remove" data-idx="${i}" title="Remove variable">×</button>
+          <button type="button" class="rsv-var-remove" data-idx="${i}" title="Remove variable" aria-label="Remove variable">${icons.x}</button>
         </div>`,
       )
       .join("");

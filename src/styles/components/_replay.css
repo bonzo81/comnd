@@ -180,7 +180,15 @@
   justify-content: flex-end;
 }
 .replay-play {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--font-size-sm);
+}
+
+.replay-play svg {
+  width: 12px;
+  height: 12px;
 }
 /* The Replay screen's Delete is .rsm-del, which had no rule at all — the
    stylesheet named a .replay-del that nothing used — so Delete looked exactly
@@ -249,16 +257,37 @@
   color: var(--color-accent);
   min-width: 70px;
 }
+.rsv-var-arrow {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+}
+.rsv-var-arrow svg {
+  width: 14px;
+  height: 14px;
+}
 .rsv-var-name {
   flex: 1;
 }
 .rsv-var-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  padding: 0;
   background: none;
   border: none;
+  border-radius: var(--radius-sm);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xl);
   cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.rsv-var-remove svg {
+  width: 12px;
+  height: 12px;
 }
 .rsv-var-remove:hover {
   color: var(--color-error);
+  background: var(--color-surface-hover);
 }

@@ -17,6 +17,7 @@ import {
 } from "./duplicate-session";
 import { sessionTabLabels } from "./session-label";
 import { connectionLabel } from "./tab-description";
+import { icons } from "./icons";
 
 /** The tab facts the list needs, in tab order. */
 export interface SessionMenuTab {
@@ -62,6 +63,8 @@ export interface SessionMenuModel {
   items: SessionMenuItem[];
   /** Live session count — `countLiveSessions` over the same tab list. */
   count: number;
+  /** Live sessions still dialling. The status bar's LED breathes while > 0. */
+  connectingCount: number;
   /** Visible button text: "2 sessions". */
   countLabel: string;
   /**
@@ -102,6 +105,10 @@ export function buildSessionMenuModel(
   activeSessionId: number | null,
 ): SessionMenuModel {
   const count = countLiveSessions(tabs.map((tab) => tab.status));
+  const connectingCount = tabs.reduce(
+    (total, tab) => (tab.status === "connecting" ? total + 1 : total),
+    0,
+  );
   const labels = sessionTabLabels(
     tabs.map((tab) => ({
       sessionId: tab.sessionId,
@@ -152,6 +159,7 @@ export function buildSessionMenuModel(
   return {
     items,
     count,
+    connectingCount,
     countLabel: sessionCountLabel(count),
     buttonLabel: sessionMenuButtonLabel(count),
   };
@@ -232,7 +240,7 @@ function renderGroup(group: SessionMenuGroup): HTMLElement {
   const chevron = document.createElement("span");
   chevron.className = "session-menu-chevron";
   chevron.setAttribute("aria-hidden", "true");
-  chevron.textContent = "▸";
+  chevron.innerHTML = icons.chevron;
   trigger.appendChild(chevron);
 
   const submenu = document.createElement("div");
@@ -557,7 +565,11 @@ export function showSessionMenu(options: SessionMenuOptions): SessionMenuHandle 
 function place(menu: HTMLElement, anchor: HTMLElement): void {
   const rect = anchor.getBoundingClientRect();
   const left = Math.max(4, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 4));
-  const top = Math.max(4, rect.top - menu.offsetHeight - 6);
+  // Never past the status bar's own top edge: at fractional device scales the
+  // button sits a sub-pixel below it, and measuring the 6px gap from the button
+  // alone could paint the menu's last half-pixel over the bar it belongs to.
+  const barTop = document.querySelector(".statusbar")?.getBoundingClientRect().top ?? rect.top;
+  const top = Math.max(4, Math.min(rect.top, barTop) - menu.offsetHeight - 6);
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }

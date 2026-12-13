@@ -42,9 +42,9 @@ import {
 // would fall back to the seed and fail that assertion.
 const TYPED_TOKEN = "smoke-legacy-token";
 
-// Nav toggle glyphs (unicode escapes keep this file ASCII).
-const EXPANDED = "\u25be";
-const COLLAPSED = "\u25b8";
+// Nav group state is the button's aria-expanded value, not a glyph.
+const EXPANDED = "true";
+const COLLAPSED = "false";
 
 const CONNECTED_TEXT = "Connected \u2014 NetBox API 4.15.0, 6 devices";
 const SYNC_OK_TOAST =
@@ -200,7 +200,7 @@ const hostRowIds = (browser) =>
 const groupToggle = (browser, id) =>
   browser.execute((groupId) => {
     const row = document.querySelector(`.nav-group-row[data-group-id="${groupId}"]`);
-    return row?.querySelector(".nav-toggle")?.textContent?.trim() ?? null;
+    return row?.querySelector(".nav-item")?.getAttribute("aria-expanded") ?? null;
   }, id);
 
 const groupLabel = (browser, id) =>
