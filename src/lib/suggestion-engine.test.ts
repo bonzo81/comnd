@@ -734,6 +734,83 @@ describe("matchTokens — flags-anywhere against bundled KB shapes (#290)", () =
   });
 });
 
+describe("matchTokens — clustered short flags (#296)", () => {
+  const sed: Command = mkCmd({
+    name: "sed",
+    syntax: "sed [-i] [-n] [-E] \"<script>\" [<file>]",
+    mode: "shell",
+    tokens: [
+      { lit: "sed" },
+      { choice: ["-i", "-n", "-E"], optional: true, repeatable: true },
+      { var: "script", type: "free" },
+      { var: "file", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  const ls: Command = mkCmd({
+    name: "ls",
+    syntax: "ls [-l] [-a] [-h] [-t] [<path>]",
+    mode: "shell",
+    tokens: [
+      { lit: "ls" },
+      { choice: ["-l", "-a", "-h", "-t"], optional: true, repeatable: true },
+      { var: "path", type: "free", optional: true },
+    ],
+    order: "flags-anywhere",
+  });
+
+  it("reads sed -ni as -n + -i, keeping the remaining flags and script slot", () => {
+    const m = matchTokens("sed -ni ", sed);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2);
+    expect(m!.consumedTokens).not.toContain(2); // script is not the -i value
+    expect(m!.currentTokenIndex).toBe(1); // repeatable choice still on offer
+    expect(m!.currentTokenInput).toBe("");
+    expect(m!.remainingTokens).toContain(sed.tokens![2]); // script slot ahead
+  });
+
+  it("reads ls -la as -l + -a and never spends it as the path", () => {
+    const m = matchTokens("ls -la ", ls);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2);
+    expect(m!.consumedTokens).not.toContain(2); // path stays unfilled
+    expect(m!.currentTokenIndex).toBe(1);
+    expect(ls.tokens![1]).toMatchObject({ choice: ["-l", "-a", "-h", "-t"] });
+
+    const withPath = matchTokens("ls -la /var/log ", ls);
+    expect(withPath).not.toBeNull();
+    expect(withPath!.consumedTokens).toContain(2);
+  });
+
+  it("rejects a cluster containing an undeclared flag", () => {
+    expect(matchTokens("sed -nz ", sed)).toBeNull();
+    const e = new SuggestionEngine();
+    e.loadCommands([sed], "linux-bash", null);
+    e.setMode("shell");
+    expect(e.query("sed -nz ")).toHaveLength(0);
+  });
+
+  it("keeps a single-dash word with no declared flags whole", () => {
+    const head: Command = mkCmd({
+      name: "head",
+      tokens: [
+        { lit: "head" },
+        { var: "lines", type: "numeric", optional: true },
+        { var: "file", type: "free", optional: true },
+      ],
+      order: "flags-anywhere",
+    });
+    expect(matchTokens("head -20 ", head)).not.toBeNull();
+  });
+
+  it("consumes duplicate flags in a cluster like repeatable flags", () => {
+    const m = matchTokens("ls -ll ", ls);
+    expect(m).not.toBeNull();
+    expect(m!.consumedTokens.filter((i) => i === 1)).toHaveLength(2);
+  });
+});
+
 describe("matchTokens — negation", () => {
   it("strips the negation prefix when the command is negatable", () => {
     const m = matchTokens("no shutdown", shutdown, "no ");

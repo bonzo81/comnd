@@ -176,6 +176,8 @@ the delete wins.
 
 A `choice` may carry `repeatable: true` to match any number of times. An **optional** `choice` under `flags-anywhere` floats anywhere in the token list — including before a required positional — and stays on offer while its flags can still be typed; a required `choice` keeps its declaration order. A typed word that matches the optional choice is that flag, never the value of a required free `var` (so `sed -n -i` is two flags, not a `-n` flag plus a script named `-i`).
 
+Under `flags-anywhere`, a completed single-dash word may combine several one-character flags. `-ni` is read as `-n` + `-i` when every character after the dash names a declared one-character `choice` on that command; each flag consumes one repeatable-`choice` match and the cluster is never taken as the value of a free `var`. A word that mixes a declared flag with an undeclared character (`sed -nz`) is rejected as a whole rather than partially applied or used as a value. A word whose characters name no declared flags (`head -20`) stays whole. `--long` forms and a bare `-` are never clusters.
+
 ```yaml
 - choice: [permit, deny]
 - choice: [in, out]
@@ -251,7 +253,7 @@ The `order` field on the command controls how tokens are matched against the inp
 | `order` | Meaning | Typical platforms |
 |---|---|---|
 | `fixed` (default) | Tokens appear in the declared order. Optional tokens may be omitted but not reordered relative to required tokens. | Cisco IOS-XE, NX-OS, Arista EOS, F5 tmsh |
-| `flags-anywhere` | Required positional tokens (`lit`, required `var`, required `choice`) keep their order. Optional tokens (`choice`, `lit`, `var`, `pipe`) may appear anywhere in the token list, not only after the last required token; an optional `choice` marked `repeatable: true` may be matched any number of times and stays on offer while its flags can still be typed. When a typed word matches a repeatable `choice`, it is that flag, never the value of a required free `var`. | Linux bash (getopt-style), some NX-OS show filters |
+| `flags-anywhere` | Required positional tokens (`lit`, required `var`, required `choice`) keep their order. Optional tokens (`choice`, `lit`, `var`, `pipe`) may appear anywhere in the token list, not only after the last required token; an optional `choice` marked `repeatable: true` may be matched any number of times and stays on offer while its flags can still be typed. When a typed word matches a repeatable `choice`, it is that flag, never the value of a required free `var`. A clustered short flag (`-ni`, `-la`) is split into its declared one-character flags and consumes one `choice` match per flag; a cluster containing an undeclared flag is rejected as a whole. | Linux bash (getopt-style), some NX-OS show filters |
 | `free` | All tokens after the command stem may appear in any order. Rare; used for commands whose arguments are pure key/value filters (e.g. `show mac address-table` filters). | Cisco `show ...` filter chains |
 
 If `order` is omitted it defaults to `fixed`.
