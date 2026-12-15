@@ -667,7 +667,7 @@ fn parse_summary_device(device: &serde_json::Value, netbox_id: u64) -> DeviceSum
     }
 }
 
-// ─── Client (plan §7.1, ollama.rs structure) ────────────────────────
+// ─── REST client (plan §7.1, ollama.rs structure) ───────────────────
 
 /// Result of a device fetch: parsed devices plus the no-primary-IP count.
 #[derive(Debug, Default)]
@@ -680,13 +680,15 @@ pub struct FetchResult {
 //
 // The NetBox integration is strictly read-only: it must never
 // POST/PUT/PATCH/DELETE to the configured instance. `ReadOnlyHttp` is the
-// only route from this module to the network, and its `reqwest::Client` is
-// private to the child module below — so nothing outside it (including
-// `NetBoxClient` and the tests) can reach a write-verb builder. Do not:
+// only route from this module to the network, and its underlying HTTP
+// client is private to the child module below — so nothing outside it
+// (including `NetBoxClient` and the tests) can reach a write-verb builder.
+// Do not:
 //   - expose the client or a `RequestBuilder` here (`.method()` can
 //     rewrite the verb),
-//   - add a raw `reqwest::Client` field to `NetBoxClient`
-//     (`test_netbox_source_has_no_write_http_methods` fails CI).
+//   - construct a raw reqwest client or add one as a field anywhere
+//     outside this module (`test_netbox_source_has_no_write_http_methods`
+//     fails CI).
 
 mod readonly_http {
     use std::time::Duration;
@@ -2864,22 +2866,23 @@ mod tests {
         // AGENTS.md: the NetBox integration is strictly read-only. All HTTP
         // goes through the GET-only `readonly_http` guard; this tripwire
         // fails CI if anyone reintroduces a write-verb builder call (or
-        // the generic request-builder escape hatch) anywhere in the module.
+        // the generic request-builder escape hatch) anywhere in the module,
+        // or a raw reqwest client field/constructor outside that guard.
         // Banned patterns are assembled at runtime so this test's own
         // source never matches itself.
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/netbox");
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/netbox"));
+        let root_client = root.join("client.rs");
+        let mut files = Vec::new();
+        collect_rust_files(root, &mut files);
+        files.sort();
+
         let mut scanned = 0_usize;
-        for entry in
-            std::fs::read_dir(dir).expect("src/netbox/ must be readable for the read-only tripwire")
-        {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
+        for path in files {
             let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
             let src = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{} must be readable for the tripwire: {}", name, e));
             scanned += 1;
@@ -2900,11 +2903,284 @@ mod tests {
                     method_const
                 );
             }
+            let code = mask_comments_and_literals(&src);
+            let unguarded_code = if path == root_client {
+                strip_readonly_http_module(&code)
+            } else {
+                code
+            };
+            for raw_type in [["Cl", "ient"].concat(), ["Cl", "ient", "Builder"].concat()] {
+                assert!(
+                    !contains_standalone_identifier(&unguarded_code, &raw_type),
+                    "{} contains the raw {} type outside mod readonly_http — \
+                     route all remote NetBox HTTP through readonly_http::ReadOnlyHttp \
+                     (AGENTS.md)",
+                    name,
+                    raw_type
+                );
+            }
         }
         assert!(
             scanned >= 6,
             "expected to scan the six netbox module files, scanned {}",
             scanned
         );
+    }
+
+    #[test]
+    fn test_readonly_http_scanner_ignores_comments_and_literals() {
+        let raw_type = ["Cl", "ient"].concat();
+        let harmless = format!(
+            "// {} for the NetBox API\n\
+             /* nested /* {} }} */ comment */\n\
+             const NAME: &str = \"{}\";\n\
+             const RAW: &str = r#\"{}::builder() }}\"#;\n\
+             const CH: char = '}}';\n\
+             fn example<'a>(value: &'a str) -> &'a str {{ value }}\n",
+            raw_type, raw_type, raw_type, raw_type
+        );
+        let code = mask_comments_and_literals(&harmless);
+        assert!(!contains_standalone_identifier(&code, &raw_type));
+
+        let guarded = format!(
+            "mod readonly_http {{\n\
+                 // }}\n\
+                 fn make() -> reqwest::{} {{ todo!() }}\n\
+                 const BRACE: &str = \"}}\";\n\
+             }}\n\
+             fn after_guard() {{}}\n",
+            raw_type
+        );
+        let stripped = strip_readonly_http_module(&mask_comments_and_literals(&guarded));
+        assert!(!contains_standalone_identifier(&stripped, &raw_type));
+    }
+
+    fn collect_rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let entries = std::fs::read_dir(dir).unwrap_or_else(|e| {
+            panic!("{} must be readable for the tripwire: {}", dir.display(), e)
+        });
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                collect_rust_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Remove the `mod readonly_http { ... }` body from root `client.rs` before
+    /// scanning for raw HTTP clients, so only that guard may construct one.
+    /// `src` must already have comments and literals masked.
+    fn strip_readonly_http_module(src: &str) -> String {
+        let mut search = 0_usize;
+        while let Some(pos) = find_standalone_identifier_from(src, "mod", search) {
+            let after_mod = pos + "mod".len();
+            let rest = &src[after_mod..];
+            let ws_len = rest.len() - rest.trim_start().len();
+            let name_start = after_mod + ws_len;
+            if is_standalone_identifier_at(src, name_start, "readonly_http") {
+                let mut open = name_start + "readonly_http".len();
+                while src
+                    .as_bytes()
+                    .get(open)
+                    .is_some_and(|b| b.is_ascii_whitespace())
+                {
+                    open += 1;
+                }
+                assert_eq!(
+                    src.as_bytes().get(open),
+                    Some(&b'{'),
+                    "mod readonly_http must have an inline body"
+                );
+                let mut depth = 0_usize;
+                for (offset, byte) in src[open..].bytes().enumerate() {
+                    match byte {
+                        b'{' => depth += 1,
+                        b'}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                let end = open + offset + 1;
+                                return format!("{}{}", &src[..pos], &src[end..]);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                panic!("mod readonly_http must have a closing brace");
+            }
+            search = after_mod;
+        }
+        panic!("root client.rs must declare mod readonly_http");
+    }
+
+    /// Replace comments and string/char literal bytes with spaces, preserving
+    /// newlines, so code scans ignore harmless mentions in prose or fixtures.
+    fn mask_comments_and_literals(src: &str) -> String {
+        let bytes = src.as_bytes();
+        let mut out = bytes.to_vec();
+        let mut i = 0_usize;
+        while i < bytes.len() {
+            if let Some((prefix_start, quote, hashes)) = raw_string_start(bytes, i) {
+                let mut end = bytes.len();
+                let mut j = quote + 1;
+                while j < bytes.len() {
+                    if bytes[j] == b'"'
+                        && bytes
+                            .get(j + 1..j + 1 + hashes)
+                            .is_some_and(|rest| rest.iter().all(|&b| b == b'#'))
+                    {
+                        end = j + 1 + hashes;
+                        break;
+                    }
+                    j += 1;
+                }
+                mask_range(&mut out, prefix_start, end);
+                i = end;
+                continue;
+            }
+            if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                let mut end = i + 2;
+                while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
+                    end += 1;
+                }
+                mask_range(&mut out, i, end);
+                i = end;
+                continue;
+            }
+            if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                let mut depth = 0_usize;
+                let mut end = bytes.len();
+                let mut j = i;
+                while j < bytes.len() {
+                    if bytes[j] == b'/' && bytes.get(j + 1) == Some(&b'*') {
+                        depth += 1;
+                        j += 2;
+                    } else if bytes[j] == b'*' && bytes.get(j + 1) == Some(&b'/') {
+                        depth -= 1;
+                        j += 2;
+                        if depth == 0 {
+                            end = j;
+                            break;
+                        }
+                    } else {
+                        j += 1;
+                    }
+                }
+                mask_range(&mut out, i, end);
+                i = end;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                let end = normal_string_end(bytes, i).unwrap_or(bytes.len());
+                mask_range(&mut out, i, end);
+                i = end;
+                continue;
+            }
+            if bytes[i] == b'\'' {
+                if let Some(end) = char_literal_end(src, bytes, i) {
+                    mask_range(&mut out, i, end);
+                    i = end;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        String::from_utf8(out).expect("masking comments and literals keeps UTF-8 valid")
+    }
+
+    fn raw_string_start(bytes: &[u8], start: usize) -> Option<(usize, usize, usize)> {
+        if start > 0 && is_ident_byte(bytes[start - 1]) {
+            return None;
+        }
+        let (prefix_start, mut j) = match bytes[start] {
+            b'r' => (start, start + 1),
+            b'b' | b'c' if bytes.get(start + 1) == Some(&b'r') => (start, start + 2),
+            _ => return None,
+        };
+        let hash_start = j;
+        while bytes.get(j) == Some(&b'#') {
+            j += 1;
+        }
+        (bytes.get(j) == Some(&b'"')).then_some((prefix_start, j, j - hash_start))
+    }
+
+    fn normal_string_end(bytes: &[u8], quote: usize) -> Option<usize> {
+        let mut j = quote + 1;
+        while j < bytes.len() {
+            match bytes[j] {
+                b'\\' => j += 2,
+                b'"' => return Some(j + 1),
+                _ => j += 1,
+            }
+        }
+        None
+    }
+
+    fn char_literal_end(src: &str, bytes: &[u8], quote: usize) -> Option<usize> {
+        let next = quote + 1;
+        if next >= bytes.len() || bytes[next] == b'\n' || bytes[next] == b'\r' {
+            return None;
+        }
+        let after_escape = if bytes[next] == b'\\' {
+            match *bytes.get(next + 1)? {
+                b'x' => next + 4,
+                b'u' => {
+                    if bytes.get(next + 2) != Some(&b'{') {
+                        return None;
+                    }
+                    let mut k = next + 3;
+                    while k < bytes.len() && bytes[k] != b'}' {
+                        if matches!(bytes[k], b'\n' | b'\r' | b'\'') {
+                            return None;
+                        }
+                        k += 1;
+                    }
+                    if bytes.get(k) != Some(&b'}') {
+                        return None;
+                    }
+                    k + 1
+                }
+                _ => next + 2,
+            }
+        } else {
+            let ch = src.get(next..)?.chars().next()?;
+            next + ch.len_utf8()
+        };
+        (bytes.get(after_escape) == Some(&b'\'')).then_some(after_escape + 1)
+    }
+
+    fn mask_range(out: &mut [u8], start: usize, end: usize) {
+        for byte in &mut out[start..end] {
+            if !matches!(*byte, b'\n' | b'\r') {
+                *byte = b' ';
+            }
+        }
+    }
+
+    fn is_ident_byte(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || byte == b'_'
+    }
+
+    fn contains_standalone_identifier(src: &str, ident: &str) -> bool {
+        find_standalone_identifier_from(src, ident, 0).is_some()
+    }
+
+    fn find_standalone_identifier_from(src: &str, ident: &str, from: usize) -> Option<usize> {
+        src[from..]
+            .match_indices(ident)
+            .map(|(offset, _)| from + offset)
+            .find(|&start| is_standalone_identifier_at(src, start, ident))
+    }
+
+    fn is_standalone_identifier_at(src: &str, start: usize, ident: &str) -> bool {
+        if start + ident.len() > src.len() || &src[start..start + ident.len()] != ident {
+            return false;
+        }
+        let before = src[..start].chars().next_back();
+        let after = src[start + ident.len()..].chars().next();
+        let is_ident_char =
+            |c: Option<char>| matches!(c, Some(ch) if ch.is_alphanumeric() || ch == '_');
+        !is_ident_char(before) && !is_ident_char(after)
     }
 }
