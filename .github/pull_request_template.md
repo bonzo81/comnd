@@ -15,6 +15,8 @@ Closes #
       or a `var(--token)` read
 - [ ] `npm run lint:eol` — `.editorconfig` rules on committed content; run `git add` first,
       the check reads the index rather than the working tree
+- [ ] `npm run lint:window-capabilities` — windows using `onCloseRequested`/`destroy()`
+      require `core:window:allow-destroy`
 - [ ] `cargo check --all-targets` (in `src-tauri/`)
 - [ ] `cargo fmt --all -- --check` (in `src-tauri/`) — CI runs it on one leg, formatting is
       OS-independent

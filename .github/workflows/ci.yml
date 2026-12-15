@@ -53,6 +53,12 @@ jobs:
       - name: editorconfig gate (final newline, trailing whitespace, LF)
         run: npm run lint:eol
 
+      # Windows using the Tauri close path (onCloseRequested/destroy()) need
+      # core:window:allow-destroy; this static gate catches its removal or a
+      # new window path before the smoke suite runs (issue #346).
+      - name: window close capability gate
+        run: npm run lint:window-capabilities
+
       - name: typecheck + build (tsc, vite)
         run: npm run build
 
