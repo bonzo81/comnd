@@ -25,14 +25,17 @@ serde_json = "1"
 # serde_yml's libyml backend is unsound and unmaintained (GHSA-gfxp-f68g-8x78,
 # Dependabot #44/#45); yaml_serde is the maintained serde-yaml fork.
 yaml_serde = "0.10"
-# 0.65: security fixes for unbounded peer EXT_INFO allocations and the
-# peer-declared zero max packet size channel stall, plus the agent-server
-# confirm/allocation issues (Dependabot #99-#103; pageant 0.2.5 arrives
-# transitively for #102). ring backend (same crypto as the 0.49 build) — the
-# aws-lc-rs default backend needs NASM on every Windows build machine,
-# including the windows-latest release runner. rsa keeps ssh-rsa host keys
-# working (Cisco/F5 devices).
-russh = { version = "0.65", default-features = false, features = ["flate2", "rsa", "ring", "des"] }
+# 0.66: algorithm feature-gating (russh PR #849) plus cert-type and
+# agent-server security fixes. `default-features = false` avoids the
+# aws-lc-rs default backend, which needs NASM on every Windows build machine
+# (including the windows-latest release runner), so the algorithm set that
+# was implicit before 0.66 is named explicitly here:
+#   - hash-sha1: legacy SHA-1 kex/mac names (DH_G14_SHA1, HMAC_SHA1, ...)
+#     that per-host "Allow legacy SSH algorithms" appends, and ssh-rsa.
+#   - cipher-3des: 3des-cbc for the per-host legacy cipher toggle.
+#   - key-rsa: ssh-rsa host keys (Cisco/F5 devices).
+#   - key-encryption: passphrase-encrypted OpenSSH/PuTTY private keys.
+russh = { version = "0.66", default-features = false, features = ["flate2", "ring", "hash-sha1", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-3des", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption"] }
 tokio = { version = "1", features = ["full"] }
 dirs = "7"
 uuid = { version = "1", features = ["v4"] }
