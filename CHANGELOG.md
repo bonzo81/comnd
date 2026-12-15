@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.11.0](https://github.com/bonzo81/comnd/compare/v0.10.0...v0.11.0) (2026-12-15)
+
+
+### Features
+
+* **netbox:** name the chassis and its count in the host tooltip ([#336](https://github.com/bonzo81/comnd/issues/336)) ([fa05edb](https://github.com/bonzo81/comnd/commit/fa05edb799c1f33200c9f523f862c5e3f0d0d72e))
+* **netbox:** show a virtual chassis as one stack in the host tree ([#332](https://github.com/bonzo81/comnd/issues/332)) ([b70f140](https://github.com/bonzo81/comnd/commit/b70f140f82977f8a9d3377d2f0d7f2c346760965))
+* **sftp:** add remote file browsing and transfers ([#337](https://github.com/bonzo81/comnd/issues/337)) ([023383c](https://github.com/bonzo81/comnd/commit/023383c24b9c4be0627a8efe3ff2380493b1cb0d))
+* **terminal:** auto-reconnect a lost SSH session ([#330](https://github.com/bonzo81/comnd/issues/330)) ([6cc8910](https://github.com/bonzo81/comnd/commit/6cc8910038b808a466e10eb15995d35e5a303cc9))
+* **terminal:** consume OSC 52 so a remote cannot write the clipboard ([#316](https://github.com/bonzo81/comnd/issues/316)) ([396f0f8](https://github.com/bonzo81/comnd/commit/396f0f8b69930ff2023ddeb8bbe4753ccffafba5))
+* **terminal:** gate multi-line paste behind a confirmation modal ([#317](https://github.com/bonzo81/comnd/issues/317)) ([6ccf57c](https://github.com/bonzo81/comnd/commit/6ccf57ca743b8c2b2bff03066310e5ffa5fa7f9c))
+* **ui:** draw the chrome marks on one icon grid ([#334](https://github.com/bonzo81/comnd/issues/334)) ([10c8dd9](https://github.com/bonzo81/comnd/commit/10c8dd9d14f2336a37275dc3de7f3e2248039a3f))
+
+
+### Bug Fixes
+
+* **kb:** fail KB writes when the existing YAML cannot be read or parsed ([#322](https://github.com/bonzo81/comnd/issues/322)) ([ed0f13f](https://github.com/bonzo81/comnd/commit/ed0f13fd09eb87053016eff5148b757fa1ab8418))
+* **nav:** let the expanded nav top row drag the window ([#335](https://github.com/bonzo81/comnd/issues/335)) ([4312771](https://github.com/bonzo81/comnd/commit/43127716d0b3b34934ea2ab8d648cfeeb2a08bb7))
+* **netbox:** enforce read-only HTTP guard with raw-client tripwire ([#351](https://github.com/bonzo81/comnd/issues/351)) ([84b16e6](https://github.com/bonzo81/comnd/commit/84b16e6ccbf2676f5875cabb36555adcac949868))
+* **suggestions:** split clustered short flags into declared choices ([#338](https://github.com/bonzo81/comnd/issues/338)) ([78a59a8](https://github.com/bonzo81/comnd/commit/78a59a8db5e9f52ce1dbd29bf92f31233a7a06df))
+* **terminal:** skip close confirmation for a session that is already gone ([#325](https://github.com/bonzo81/comnd/issues/325)) ([66f0b8e](https://github.com/bonzo81/comnd/commit/66f0b8e82dfa9e1334cdbbaaa7181825ca025833))
+
+
+### Dependencies
+
+* **deps:** bump chrono from 0.4.45 to 0.4.46 in /src-tauri ([#342](https://github.com/bonzo81/comnd/issues/342)) ([43df350](https://github.com/bonzo81/comnd/commit/43df35036eb810bd97c1dae3630539f3686fe354))
+* **deps:** bump serde from 1.0.229 to 1.0.230 in /src-tauri ([#339](https://github.com/bonzo81/comnd/issues/339)) ([80400c6](https://github.com/bonzo81/comnd/commit/80400c66c1a0349f32c1ddb5db2fd99410d99437))
+* **deps:** bump serde_json from 1.0.154 to 1.0.157 in /src-tauri ([#340](https://github.com/bonzo81/comnd/issues/340)) ([d50a17a](https://github.com/bonzo81/comnd/commit/d50a17a65e1b797fa52ce06327da0880402bc89b))
+* **deps:** bump the minor-and-patch group with 6 updates ([#343](https://github.com/bonzo81/comnd/issues/343)) ([a26c7bc](https://github.com/bonzo81/comnd/commit/a26c7bc11a17d9e31b1198831f84ae1cd6056f95))
+* **deps:** migrate to russh 0.66 with legacy algorithms ([#345](https://github.com/bonzo81/comnd/issues/345)) ([7c39f77](https://github.com/bonzo81/comnd/commit/7c39f7797d5da82018a0438fe4c6b78d50bdb696))
+
 ## [0.10.0](https://github.com/bonzo81/comnd/compare/v0.9.0...v0.10.0) (2026-12-06)
 
 
