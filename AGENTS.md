@@ -95,6 +95,7 @@ The token standard is `docs/adr/018-css-token-naming-standard.md`; `npm run lint
 - No heavy logic in Rust that could run in the frontend. IPC latency harms the terminal.
 - No manual git tags or GitHub releases — release-please creates both; a human only publishes the draft
 - No writes to the remote NetBox API — the integration is strictly read-only against NetBox (GET only). All remote NetBox HTTP must go through the `readonly_http` guard in `src-tauri/src/netbox/client.rs`; never bypass it with a raw `reqwest::Client` or a `Client`/`ClientBuilder` field or constructor outside `mod readonly_http`. Local-state NetBox commands are allowed: `netbox_save_config`, `netbox_save_token`, `netbox_set_device_enabled` and `netbox_set_device_overlay`. Never add a command that writes to the remote NetBox API
+- Windows using `onCloseRequested`/`destroy()` require `core:window:allow-destroy` — never remove it while the close path exists; `npm run lint:window-capabilities` guards this
 
 ## File Locations
 
