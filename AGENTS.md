@@ -94,9 +94,10 @@ The token standard is `docs/adr/018-css-token-naming-standard.md`; `npm run lint
 - No `Ctrl+W` interception — must pass through to remote
 - No local echo — shadow buffer observes only
 - No heavy logic in Rust that could run in the frontend. IPC latency harms the terminal.
+- No `<a href target="_blank">` for external navigation — the WebView does not open it, so the link renders and does nothing (issue #229). External URLs go through `openUrl()` (`open_url_cmd`), as terminal links do. Failure handling is not uniform: `wireReferenceLink` shows a toast, while the `src/main.ts` open-url action and `src/components/terminal-view.ts` currently swallow the rejection.
 - No manual git tags or GitHub releases — release-please creates both; a human only publishes the draft
 - No writes to the remote NetBox API — the integration is strictly read-only against NetBox (GET only). All remote NetBox HTTP must go through the `readonly_http` guard in `src-tauri/src/netbox/client.rs`; never bypass it with a raw `reqwest::Client` or a `Client`/`ClientBuilder` field or constructor outside `mod readonly_http`. Local-state NetBox commands are allowed: `netbox_save_config`, `netbox_save_token`, `netbox_set_device_enabled` and `netbox_set_device_overlay`. Never add a command that writes to the remote NetBox API
-- Windows using `onCloseRequested`/`destroy()` require `core:window:allow-destroy` — never remove it while the close path exists; `npm run lint:window-capabilities` guards this
+- Windows using `onCloseRequested`/`destroy()` require `core:window:allow-destroy` — never remove it while the close path exists; `npm run lint:window-capabilities` guards this. Cleanup that must not run on a cancelled close belongs on `Destroyed`, not `CloseRequested`.
 
 ## File Locations
 
