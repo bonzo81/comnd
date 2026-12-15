@@ -17,6 +17,8 @@ Closes #
       the check reads the index rather than the working tree
 - [ ] `npm run lint:window-capabilities` — windows using `onCloseRequested`/`destroy()`
       require `core:window:allow-destroy`
+- [ ] `npm run lint:deps` — no React/Vue/Svelte or `serde_yml`/`serde_yaml`; `yaml_serde`
+      present in `Cargo.toml` and `Cargo.lock`
 - [ ] `cargo check --all-targets` (in `src-tauri/`)
 - [ ] `cargo fmt --all -- --check` (in `src-tauri/`) — CI runs it on one leg, formatting is
       OS-independent

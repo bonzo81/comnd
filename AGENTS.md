@@ -88,7 +88,8 @@ The token standard is `docs/adr/018-css-token-naming-standard.md`; `npm run lint
 ## What NOT To Do
 
 - No LLM in the suggestion/keystroke path; LLM only for KB import (`import.rs`). See ADR-004.
-- No `serde_yml`/`serde_yaml` — use `yaml_serde` (the maintained serde-yaml fork)
+- No `serde_yml`/`serde_yaml` — use `yaml_serde` (the maintained serde-yaml fork); `npm run lint:deps` guards this
+- No React/Vue/Svelte — vanilla TypeScript only; `npm run lint:deps` guards this
 - No sidebar overlay on terminal
 - No `Ctrl+W` interception — must pass through to remote
 - No local echo — shadow buffer observes only
@@ -167,6 +168,7 @@ knowledge-base/         # YAML knowledge bases per platform
 ## Verification Requirements
 
 Before marking a task complete:
+- Dependency policy: run `npm run lint:deps` when changing `package.json`, `src-tauri/Cargo.toml`, or `src-tauri/Cargo.lock`; it fails on React/Vue/Svelte, `serde_yml`/`serde_yaml`, or a missing `yaml_serde`. It must exit 0.
 - Frontend changes: run `npm run build`. It runs `tsc`. The command must exit 0.
 - Frontend logic with test files: run `npm run test` (vitest). It must exit 0.
 - Frontend linting: run `npm run lint` (ESLint flat config + typescript-eslint, type-aware through `projectService`, which reads the root `tsconfig.json`; lint scope is `src` + `tests`, the paths that config already includes). It must exit 0. The rule set is deliberately small: `@typescript-eslint/no-floating-promises`, `@typescript-eslint/no-unused-vars` (with `argsIgnorePattern: "^_"`), `@typescript-eslint/no-explicit-any` and `no-console`; `no-console` is off for `src/lib/logger.ts` only. No Prettier. CI runs it on the `ubuntu-22.04` leg, because the rules are behavioural and the result cannot differ by OS.
