@@ -667,7 +667,7 @@ fn parse_summary_device(device: &serde_json::Value, netbox_id: u64) -> DeviceSum
     }
 }
 
-// ─── Client (plan §7.1, ollama.rs structure) ────────────────────────
+// ─── REST client (plan §7.1, ollama.rs structure) ───────────────────
 
 /// Result of a device fetch: parsed devices plus the no-primary-IP count.
 #[derive(Debug, Default)]
@@ -680,13 +680,15 @@ pub struct FetchResult {
 //
 // The NetBox integration is strictly read-only: it must never
 // POST/PUT/PATCH/DELETE to the configured instance. `ReadOnlyHttp` is the
-// only route from this module to the network, and its `reqwest::Client` is
-// private to the child module below — so nothing outside it (including
-// `NetBoxClient` and the tests) can reach a write-verb builder. Do not:
+// only route from this module to the network, and its underlying HTTP
+// client is private to the child module below — so nothing outside it
+// (including `NetBoxClient` and the tests) can reach a write-verb builder.
+// Do not:
 //   - expose the client or a `RequestBuilder` here (`.method()` can
 //     rewrite the verb),
-//   - add a raw `reqwest::Client` field to `NetBoxClient`
-//     (`test_netbox_source_has_no_write_http_methods` fails CI).
+//   - construct a raw reqwest client or add one as a field anywhere
+//     outside this module (`test_netbox_source_has_no_write_http_methods`
+//     fails CI).
 
 mod readonly_http {
     use std::time::Duration;
@@ -2864,7 +2866,8 @@ mod tests {
         // AGENTS.md: the NetBox integration is strictly read-only. All HTTP
         // goes through the GET-only `readonly_http` guard; this tripwire
         // fails CI if anyone reintroduces a write-verb builder call (or
-        // the generic request-builder escape hatch) anywhere in the module.
+        // the generic request-builder escape hatch) anywhere in the module,
+        // or a raw reqwest client field/constructor outside that guard.
         // Banned patterns are assembled at runtime so this test's own
         // source never matches itself.
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/netbox");
@@ -2900,11 +2903,62 @@ mod tests {
                     method_const
                 );
             }
+            let unguarded_src = if name == "client.rs" {
+                strip_readonly_http_module(&src)
+            } else {
+                src.clone()
+            };
+            for raw_type in [["Cl", "ient"].concat(), ["Cl", "ient", "Builder"].concat()] {
+                assert!(
+                    !contains_standalone_identifier(&unguarded_src, &raw_type),
+                    "{} contains the raw {} type outside mod readonly_http — \
+                     route all remote NetBox HTTP through readonly_http::ReadOnlyHttp \
+                     (AGENTS.md)",
+                    name,
+                    raw_type
+                );
+            }
         }
         assert!(
             scanned >= 6,
             "expected to scan the six netbox module files, scanned {}",
             scanned
         );
+    }
+
+    /// Remove the `mod readonly_http { ... }` body from `client.rs` before
+    /// scanning for raw HTTP clients, so only that guard may construct one.
+    fn strip_readonly_http_module(src: &str) -> String {
+        const DECL: &str = "mod readonly_http {";
+        let Some(start) = src.find(DECL) else {
+            return src.to_string();
+        };
+        let mut depth = 0_usize;
+        let mut end = None;
+        for (offset, ch) in src[start..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(start + offset + ch.len_utf8());
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let end = end.expect("mod readonly_http must have a closing brace");
+        format!("{}{}", &src[..start], &src[end..])
+    }
+
+    fn contains_standalone_identifier(src: &str, ident: &str) -> bool {
+        src.match_indices(ident).any(|(start, _)| {
+            let before = src[..start].chars().next_back();
+            let after = src[start + ident.len()..].chars().next();
+            let is_ident_char =
+                |c: Option<char>| matches!(c, Some(ch) if ch.is_alphanumeric() || ch == '_');
+            !is_ident_char(before) && !is_ident_char(after)
+        })
     }
 }

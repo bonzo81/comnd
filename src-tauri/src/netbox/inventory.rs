@@ -138,7 +138,7 @@ pub(crate) fn build_entries(
     (entries, report)
 }
 
-/// Client from resolved config + token, applying the URL and token guards.
+/// Build a NetBox REST client from resolved config + token, applying the URL and token guards.
 /// Shared with the settings commands so the guard text lives once.
 pub(crate) fn client(config: &NetBoxConfig, token: Option<String>) -> Result<NetBoxClient, String> {
     ensure_url(config)?;
