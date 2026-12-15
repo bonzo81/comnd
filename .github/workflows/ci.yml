@@ -59,6 +59,11 @@ jobs:
       - name: window close capability gate
         run: npm run lint:window-capabilities
 
+      # The frontend stays framework-free (no React/Vue/Svelte) and Rust YAML
+      # uses the maintained yaml_serde, never serde_yml/serde_yaml (issue #348).
+      - name: dependency policy gate
+        run: npm run lint:deps
+
       - name: typecheck + build (tsc, vite)
         run: npm run build
 
