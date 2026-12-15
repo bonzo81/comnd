@@ -101,6 +101,16 @@ function splitKeyPath(pathText) {
   return segments.filter(Boolean);
 }
 
+function parseNpmAliasTarget(spec) {
+  if (typeof spec !== "string") return undefined;
+  const trimmed = spec.trim();
+  if (!trimmed.startsWith("npm:")) return undefined;
+  const rest = trimmed.slice(4).trim();
+  if (!rest) return undefined;
+  const versionSeparator = rest.lastIndexOf("@");
+  return versionSeparator > 0 ? rest.slice(0, versionSeparator) : rest;
+}
+
 function findTopLevelEquals(line) {
   let quote = null;
   for (let i = 0; i < line.length; i += 1) {
@@ -120,11 +130,104 @@ function findTopLevelEquals(line) {
   return -1;
 }
 
+function parseTomlString(rawValue) {
+  const value = rawValue.trim();
+  const quote = value[0];
+  if (quote !== '"' && quote !== "'") return undefined;
+
+  let out = "";
+  for (let i = 1; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === quote) return out;
+    if (quote === '"' && ch === "\\" && i + 1 < value.length) {
+      const escaped = value[i + 1];
+      i += 1;
+      if (escaped === "n") out += "\n";
+      else if (escaped === "t") out += "\t";
+      else if (escaped === "r") out += "\r";
+      else if (escaped === "b") out += "\b";
+      else if (escaped === "f") out += "\f";
+      else out += escaped;
+    } else {
+      out += ch;
+    }
+  }
+  return undefined;
+}
+
+function parseInlineTablePackage(rawValue) {
+  const value = rawValue.trim();
+  if (!value.startsWith("{")) return undefined;
+
+  let i = 1;
+  while (i < value.length) {
+    while (i < value.length && /[\s,]/.test(value[i])) i += 1;
+    if (i >= value.length || value[i] === "}") break;
+
+    const keyStart = i;
+    let quote = null;
+    while (i < value.length) {
+      const ch = value[i];
+      if (quote) {
+        if (quote === '"' && ch === "\\") i += 1;
+        else if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === "=" || ch === "," || ch === "}") {
+        break;
+      }
+      i += 1;
+    }
+    if (i >= value.length || value[i] !== "=") break;
+    const keyPath = splitKeyPath(value.slice(keyStart, i).trim());
+    i += 1;
+
+    const valueStart = i;
+    let depth = 0;
+    quote = null;
+    while (i < value.length) {
+      const ch = value[i];
+      if (quote) {
+        if (quote === '"' && ch === "\\") i += 1;
+        else if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === "[" || ch === "{") {
+        depth += 1;
+      } else if (ch === "]" || ch === "}") {
+        if (depth === 0) break;
+        depth -= 1;
+      } else if (ch === "," && depth === 0) {
+        break;
+      }
+      i += 1;
+    }
+
+    const entryValue = value.slice(valueStart, i).trim();
+    if (keyPath.length === 1 && keyPath[0] === "package") {
+      return parseTomlString(entryValue);
+    }
+    if (i < value.length && value[i] === ",") i += 1;
+  }
+  return undefined;
+}
+
 /** Dependency entries in Cargo.toml, as `{ name, section }`. */
 export function parseCargoTomlDependencies(text) {
   const dependencies = [];
-  const seenSubtables = new Set();
+  const byId = new Map();
   let section = [];
+
+  const getOrCreate = (baseParts, key, sectionLabel) => {
+    const id = `${baseParts.join(".")}\u0000${key}`;
+    let entry = byId.get(id);
+    if (!entry) {
+      entry = { name: key, section: sectionLabel };
+      byId.set(id, entry);
+      dependencies.push(entry);
+    }
+    return entry;
+  };
 
   for (const rawLine of stripTomlComments(text).split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -136,6 +239,11 @@ export function parseCargoTomlDependencies(text) {
     }
     if (line.startsWith("[") && line.endsWith("]")) {
       section = splitKeyPath(line.slice(1, -1));
+      const last = section[section.length - 1];
+      const parent = section[section.length - 2];
+      if (DEPENDENCY_TABLES.has(parent)) {
+        getOrCreate(section.slice(0, -1), last, `[${section.join(".")}]`);
+      }
       continue;
     }
 
@@ -144,20 +252,35 @@ export function parseCargoTomlDependencies(text) {
     const isDependencyTable = DEPENDENCY_TABLES.has(last);
     const isDependencySubtable = DEPENDENCY_TABLES.has(parent);
 
-    if (isDependencySubtable) {
-      const id = section.join(".");
-      if (!seenSubtables.has(id)) {
-        seenSubtables.add(id);
-        dependencies.push({ name: last, section: `[${id}]` });
-      }
-      continue;
-    }
-    if (!isDependencyTable) continue;
+    if (!isDependencyTable && !isDependencySubtable) continue;
 
     const equals = findTopLevelEquals(line);
     if (equals === -1) continue;
-    const name = unquoteTomlKey(line.slice(0, equals).trim());
-    if (name) dependencies.push({ name, section: `[${section.join(".")}]` });
+    const keyPath = splitKeyPath(line.slice(0, equals).trim());
+    if (keyPath.length === 0) continue;
+    const valueText = line.slice(equals + 1).trim();
+
+    if (isDependencySubtable) {
+      const entry = getOrCreate(
+        section.slice(0, -1),
+        last,
+        `[${section.join(".")}]`,
+      );
+      if (keyPath.length === 1 && keyPath[0] === "package") {
+        const packageName = parseTomlString(valueText);
+        if (packageName) entry.name = packageName;
+      }
+      continue;
+    }
+
+    const entry = getOrCreate(section, keyPath[0], `[${section.join(".")}]`);
+    if (keyPath.length === 1) {
+      const packageName = parseInlineTablePackage(valueText);
+      if (packageName) entry.name = packageName;
+    } else if (keyPath.length === 2 && keyPath[1] === "package") {
+      const packageName = parseTomlString(valueText);
+      if (packageName) entry.name = packageName;
+    }
   }
 
   return dependencies;
@@ -199,11 +322,22 @@ export function checkDependencies({ packageJsonText, cargoTomlText, cargoLockTex
       for (const section of PACKAGE_DEPENDENCY_SECTIONS) {
         const entries = packageJson[section];
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
-        for (const banned of BANNED_UI_FRAMEWORKS) {
-          if (Object.prototype.hasOwnProperty.call(entries, banned)) {
+        for (const [name, spec] of Object.entries(entries)) {
+          if (BANNED_UI_FRAMEWORKS.includes(name)) {
             problems.push(
-              `${PACKAGE_JSON}: banned UI framework "${banned}" in ${section}; ` +
+              `${PACKAGE_JSON}: banned UI framework "${name}" in ${section}; ` +
                 "the app uses vanilla TypeScript",
+            );
+            continue;
+          }
+          const aliasTarget = parseNpmAliasTarget(spec);
+          const bannedAlias =
+            aliasTarget &&
+            BANNED_UI_FRAMEWORKS.find((framework) => framework === aliasTarget.toLowerCase());
+          if (bannedAlias) {
+            problems.push(
+              `${PACKAGE_JSON}: banned UI framework "${bannedAlias}" (aliased as "${name}") ` +
+                `in ${section}; the app uses vanilla TypeScript`,
             );
           }
         }

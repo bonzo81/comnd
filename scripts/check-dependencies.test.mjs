@@ -76,6 +76,28 @@ describe("parseCargoTomlDependencies", () => {
       { name: "quoted", section: "[dependencies.quoted]" },
     ]);
   });
+
+  it("resolves dotted keys and package aliases to effective crate names", () => {
+    const toml = [
+      "[dependencies]",
+      'yaml_serde.version = "0.10"',
+      'yaml = { version = "0.10", features = ["a", "b"], package = "yaml_serde" }',
+      'renamed = { package = "serde_yaml", version = "0.9" }',
+      'serde.package = "serde_json"',
+      "",
+      "[dependencies.alias]",
+      'package = "yaml_serde"',
+      'version = "0.10"',
+    ].join("\n");
+
+    expect(parseCargoTomlDependencies(toml)).toEqual([
+      { name: "yaml_serde", section: "[dependencies]" },
+      { name: "yaml_serde", section: "[dependencies]" },
+      { name: "serde_yaml", section: "[dependencies]" },
+      { name: "serde_json", section: "[dependencies]" },
+      { name: "yaml_serde", section: "[dependencies.alias]" },
+    ]);
+  });
 });
 
 describe("parseCargoLockPackageNames", () => {
@@ -122,6 +144,63 @@ describe("checkDependencies", () => {
 
     expect(result.problems).toHaveLength(1);
     expect(result.problems[0]).toContain("serde_yml");
+  });
+
+  it("accepts yaml_serde declared with a dotted key", () => {
+    const result = check({
+      cargoTomlText: ['[dependencies]', 'serde = "1"', 'yaml_serde.version = "0.10"'].join("\n"),
+    });
+
+    expect(result.problems).toEqual([]);
+  });
+
+  it("fails when serde_yaml is declared with a dotted key", () => {
+    const result = check({
+      cargoTomlText: [
+        "[dependencies]",
+        'serde_yaml.version = "0.9"',
+        'yaml_serde = "0.10"',
+      ].join("\n"),
+    });
+
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain("serde_yaml");
+  });
+
+  it("accepts yaml_serde renamed with the Cargo package field", () => {
+    const result = check({
+      cargoTomlText: [
+        "[dependencies]",
+        'serde = "1"',
+        'yaml = { package = "yaml_serde", version = "0.10" }',
+      ].join("\n"),
+    });
+
+    expect(result.problems).toEqual([]);
+  });
+
+  it("accepts a renamed Cargo dependency subtable", () => {
+    const result = check({
+      cargoTomlText: [
+        "[dependencies]",
+        'serde = "1"',
+        "",
+        "[dependencies.yaml]",
+        'package = "yaml_serde"',
+        'version = "0.10"',
+      ].join("\n"),
+    });
+
+    expect(result.problems).toEqual([]);
+  });
+
+  it("fails when serde_yaml is aliased with the Cargo package field", () => {
+    const result = check({
+      cargoTomlText: `${CARGO_TOML_OK}\nyaml = { package = "serde_yaml", version = "0.9" }\n`,
+    });
+
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain("serde_yaml");
   });
 
   it("fails when serde_yml or serde_yaml is in Cargo.lock", () => {
@@ -181,6 +260,50 @@ describe("checkDependencies", () => {
     expect(result.problems[0]).toContain("devDependencies");
     expect(result.problems[1]).toContain("svelte");
     expect(result.problems[1]).toContain("devDependencies");
+  });
+
+  it("fails when a banned UI framework is installed through an npm alias", () => {
+    const result = check({
+      packageJsonText: JSON.stringify({
+        dependencies: { ui: "npm:react@^19.0.0" },
+        devDependencies: { vitest: "^5.1.2" },
+      }),
+    });
+
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain(PACKAGE_JSON);
+    expect(result.problems[0]).toContain("react");
+    expect(result.problems[0]).toContain("ui");
+    expect(result.problems[0]).toContain("dependencies");
+  });
+
+  it("fails when banned UI frameworks are aliased in devDependencies", () => {
+    const result = check({
+      packageJsonText: JSON.stringify({
+        dependencies: { "@xterm/xterm": "^6.0.0" },
+        devDependencies: {
+          "ui-vue": "npm:vue@^3.0.0",
+          "ui-svelte": "npm:svelte@^5.0.0",
+        },
+      }),
+    });
+
+    expect(result.problems).toHaveLength(2);
+    expect(result.problems[0]).toContain("vue");
+    expect(result.problems[0]).toContain("devDependencies");
+    expect(result.problems[1]).toContain("svelte");
+    expect(result.problems[1]).toContain("devDependencies");
+  });
+
+  it("ignores npm aliases that target other packages", () => {
+    const result = check({
+      packageJsonText: JSON.stringify({
+        dependencies: { xterm: "npm:@xterm/xterm@^6.0.0" },
+        devDependencies: { vitest: "^5.1.2" },
+      }),
+    });
+
+    expect(result.problems).toEqual([]);
   });
 
   it("does not treat comments in Cargo.toml as dependencies", () => {
