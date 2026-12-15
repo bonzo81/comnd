@@ -9,6 +9,8 @@ import {
   GATES,
   TEMPLATE_FILE,
   checkCiSync,
+  parseAgentsEntries,
+  parseAgentsSections,
   parseCiRuns,
   parseTemplateChecklist,
 } from "./check-ci-sync.mjs";
@@ -19,6 +21,8 @@ const LINT_GATE = {
   ci: "npm run lint",
   template: "npm run lint",
   docs: "npm run lint",
+  docsSection: "Verification Requirements",
+  docsEntry: "Frontend linting:",
 };
 
 const COVERAGE_GATE = {
@@ -27,6 +31,18 @@ const COVERAGE_GATE = {
   ci: "npm run test:coverage",
   template: "npm run test:coverage",
   docs: "npm run test:coverage",
+  docsSection: "Verification Requirements",
+  docsEntry: "Coverage is a report",
+};
+
+const COMMITLINT_GATE = {
+  id: "commitlint",
+  job: "commitlint",
+  ci: "npx commitlint --from origin/main --to HEAD",
+  template: "npx commitlint --from origin/main",
+  docs: "npx commitlint --from origin/<target-branch>",
+  docsSection: "Git Hygiene > Before opening a PR",
+  docsEntry: "Run commitlint locally on your new commits",
 };
 
 const GATES_FIXTURE = [LINT_GATE, COVERAGE_GATE];
@@ -62,8 +78,41 @@ const TEMPLATE_FIXTURE = [
 const AGENTS_FIXTURE = [
   "## Verification Requirements",
   "",
-  "- Run `npm run lint`.",
-  "- Run `npm run test:coverage` when coverage changes.",
+  "- Frontend linting: run `npm run lint`.",
+  "- Coverage is a report: run `npm run test:coverage` when coverage changes.",
+  "",
+  "## Git Hygiene",
+  "",
+  "### Before opening a PR",
+  "",
+  "- Re-run the verification gates: `npm run lint` and `npm run test:coverage`.",
+].join("\n");
+
+const COMMITLINT_CI_FIXTURE = [
+  "jobs:",
+  "  commitlint:",
+  "    steps:",
+  "      - name: commitlint",
+  "        run: npx commitlint --from origin/main --to HEAD",
+].join("\n");
+
+const COMMITLINT_TEMPLATE_FIXTURE = [
+  "## Verification",
+  "",
+  "- [ ] `npx commitlint --from origin/main` — Conventional Commits",
+].join("\n");
+
+const COMMITLINT_AGENTS_FIXTURE = [
+  "## Verification Requirements",
+  "",
+  "- Frontend linting: run `npm run lint`.",
+  "",
+  "## Git Hygiene",
+  "",
+  "### Before opening a PR",
+  "",
+  "- Run commitlint locally on your new commits before pushing:",
+  "  - `npx commitlint --from origin/<target-branch>` (e.g. `origin/main`).",
 ].join("\n");
 
 function check(overrides = {}) {
@@ -128,6 +177,33 @@ describe("parseTemplateChecklist", () => {
   });
 });
 
+describe("parseAgentsSections", () => {
+  it("keys sections by heading path and ends them at the next sibling heading", () => {
+    const sections = parseAgentsSections(COMMITLINT_AGENTS_FIXTURE);
+
+    expect(sections.get("Verification Requirements")).toContain("npm run lint");
+    expect(sections.get("Git Hygiene > Before opening a PR")).toContain(
+      "npx commitlint --from origin/<target-branch>",
+    );
+  });
+
+  it("folds nested bullets into their parent entry", () => {
+    const entries = parseAgentsEntries(
+      [
+        "- Run commitlint locally on your new commits before pushing:",
+        "  - `npx commitlint --from origin/<target-branch>` (e.g. `origin/main`).",
+        "- Another entry.",
+      ].join("\n"),
+    );
+
+    expect(entries).toEqual([
+      "Run commitlint locally on your new commits before pushing:\n" +
+        "- `npx commitlint --from origin/<target-branch>` (e.g. `origin/main`).",
+      "Another entry.",
+    ]);
+  });
+});
+
 describe("checkCiSync", () => {
   it("passes when CI, the template and docs match the manifest", () => {
     expect(check().problems).toEqual([]);
@@ -174,13 +250,91 @@ describe("checkCiSync", () => {
 
   it("fails when AGENTS.md omits a documented gate", () => {
     const agentsText = AGENTS_FIXTURE.replace(
-      "- Run `npm run test:coverage` when coverage changes.",
+      "- Coverage is a report: run `npm run test:coverage` when coverage changes.\n",
       "",
     );
 
     const { problems } = check({ agentsText });
     expect(problems).toEqual([
-      `${AGENTS_FILE}: documented gates are missing gate "frontend-coverage": npm run test:coverage`,
+      `${AGENTS_FILE}: section "Verification Requirements" entry "Coverage is a report" ` +
+        `is missing the gate "frontend-coverage" command: npm run test:coverage`,
+    ]);
+  });
+
+  it("does not accept a duplicate command mentioned in another AGENTS.md section", () => {
+    const agentsText = AGENTS_FIXTURE.replace(
+      "- Frontend linting: run `npm run lint`.\n",
+      "",
+    );
+
+    const { problems } = check({ agentsText });
+    expect(problems).toEqual([
+      `${AGENTS_FILE}: section "Verification Requirements" entry "Frontend linting:" ` +
+        `is missing the gate "frontend-eslint" command: npm run lint`,
+    ]);
+  });
+
+  it("does not accept a gate command in a different entry of the same section", () => {
+    const agentsText = AGENTS_FIXTURE.replace(
+      "- Frontend linting: run `npm run lint`.",
+      "- Frontend linting: run `npm run lint:changed`.",
+    );
+
+    const { problems } = check({ agentsText });
+    expect(problems).toEqual([
+      `${AGENTS_FILE}: section "Verification Requirements" entry "Frontend linting:" ` +
+        `is missing the gate "frontend-eslint" command: npm run lint`,
+    ]);
+  });
+
+  it("fails when a designated AGENTS.md section is missing", () => {
+    const agentsText = COMMITLINT_AGENTS_FIXTURE.replace("## Git Hygiene\n", "## Other\n");
+
+    const result = checkCiSync({
+      ciText: COMMITLINT_CI_FIXTURE,
+      templateText: COMMITLINT_TEMPLATE_FIXTURE,
+      agentsText,
+      gates: [COMMITLINT_GATE],
+    });
+
+    expect(result.problems).toEqual([
+      `${AGENTS_FILE}: section "Git Hygiene > Before opening a PR" is missing the gate ` +
+        `"commitlint" entry "Run commitlint locally on your new commits": ` +
+        `npx commitlint --from origin/<target-branch>`,
+    ]);
+  });
+
+  it("accepts commitlint documented in its separate Git Hygiene section", () => {
+    const result = checkCiSync({
+      ciText: COMMITLINT_CI_FIXTURE,
+      templateText: COMMITLINT_TEMPLATE_FIXTURE,
+      agentsText: COMMITLINT_AGENTS_FIXTURE,
+      gates: [COMMITLINT_GATE],
+    });
+
+    expect(result.problems).toEqual([]);
+  });
+
+  it("fails when commitlint is only documented outside its Git Hygiene section", () => {
+    const agentsText = COMMITLINT_AGENTS_FIXTURE.replace(
+      "\n  - `npx commitlint --from origin/<target-branch>` (e.g. `origin/main`).",
+      "",
+    ).replace(
+      "## Verification Requirements\n",
+      "## Verification Requirements\n\n- `npx commitlint --from origin/<target-branch>`\n",
+    );
+
+    const result = checkCiSync({
+      ciText: COMMITLINT_CI_FIXTURE,
+      templateText: COMMITLINT_TEMPLATE_FIXTURE,
+      agentsText,
+      gates: [COMMITLINT_GATE],
+    });
+
+    expect(result.problems).toEqual([
+      `${AGENTS_FILE}: section "Git Hygiene > Before opening a PR" entry ` +
+        `"Run commitlint locally on your new commits" is missing the gate "commitlint" ` +
+        `command: npx commitlint --from origin/<target-branch>`,
     ]);
   });
 

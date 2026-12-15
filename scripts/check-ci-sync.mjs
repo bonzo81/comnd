@@ -19,9 +19,10 @@ export const AGENTS_FILE = "AGENTS.md";
 
 // Canonical gate list. `job` and `ci` describe the workflow step; `template`
 // and `docs` are the command tokens that must appear in the PR template
-// checklist and AGENTS.md. Conditional gates (coverage, formatting, stylesheet
-// checks, smoke) are still listed: conditionality is guidance in the template,
-// not a reason to omit the row.
+// checklist and in the AGENTS.md entry named by `docsSection` and `docsEntry`.
+// Conditional gates (coverage, formatting, stylesheet checks, smoke) are still
+// listed: conditionality is guidance in the template, not a reason to omit the
+// row.
 export const GATES = [
   {
     id: "frontend-eslint",
@@ -29,6 +30,8 @@ export const GATES = [
     ci: "npm run lint",
     template: "npm run lint",
     docs: "npm run lint",
+    docsSection: "Verification Requirements",
+    docsEntry: "Frontend linting:",
   },
   {
     id: "frontend-css-tokens",
@@ -36,6 +39,8 @@ export const GATES = [
     ci: "npm run lint:css",
     template: "npm run lint:css",
     docs: "npm run lint:css",
+    docsSection: "Code Style > CSS",
+    docsEntry: "The token standard is",
   },
   {
     id: "frontend-eol",
@@ -43,6 +48,8 @@ export const GATES = [
     ci: "npm run lint:eol",
     template: "npm run lint:eol",
     docs: "npm run lint:eol",
+    docsSection: "Verification Requirements",
+    docsEntry: "Formatting:",
   },
   {
     id: "frontend-window-capabilities",
@@ -50,6 +57,8 @@ export const GATES = [
     ci: "npm run lint:window-capabilities",
     template: "npm run lint:window-capabilities",
     docs: "npm run lint:window-capabilities",
+    docsSection: "Verification Requirements",
+    docsEntry: "Window close capability:",
   },
   {
     id: "frontend-deps",
@@ -57,6 +66,8 @@ export const GATES = [
     ci: "npm run lint:deps",
     template: "npm run lint:deps",
     docs: "npm run lint:deps",
+    docsSection: "Verification Requirements",
+    docsEntry: "Dependency policy:",
   },
   {
     id: "ci-template-sync",
@@ -64,6 +75,8 @@ export const GATES = [
     ci: "npm run lint:ci-sync",
     template: "npm run lint:ci-sync",
     docs: "npm run lint:ci-sync",
+    docsSection: "Verification Requirements",
+    docsEntry: "CI gate sync:",
   },
   {
     id: "frontend-build",
@@ -71,6 +84,8 @@ export const GATES = [
     ci: "npm run build",
     template: "npm run build",
     docs: "npm run build",
+    docsSection: "Verification Requirements",
+    docsEntry: "Frontend changes:",
   },
   {
     id: "frontend-unit-tests",
@@ -78,6 +93,8 @@ export const GATES = [
     ci: "npm run test",
     template: "npm run test",
     docs: "npm run test",
+    docsSection: "Verification Requirements",
+    docsEntry: "Frontend logic with test files:",
   },
   {
     id: "frontend-coverage",
@@ -85,6 +102,8 @@ export const GATES = [
     ci: "npm run test:coverage",
     template: "npm run test:coverage",
     docs: "npm run test:coverage",
+    docsSection: "Verification Requirements",
+    docsEntry: "Coverage is a report",
   },
   {
     id: "rust-fmt",
@@ -92,6 +111,8 @@ export const GATES = [
     ci: "cargo fmt --all -- --check",
     template: "cargo fmt --all -- --check",
     docs: "cargo fmt --all -- --check",
+    docsSection: "Verification Requirements",
+    docsEntry: "Rust formatting:",
   },
   {
     id: "rust-clippy",
@@ -99,6 +120,8 @@ export const GATES = [
     ci: "cargo clippy --all-targets -- -D warnings",
     template: "cargo clippy --all-targets -- -D warnings",
     docs: "cargo clippy --all-targets -- -D warnings",
+    docsSection: "Verification Requirements",
+    docsEntry: "Rust lints:",
   },
   {
     id: "rust-check",
@@ -106,6 +129,8 @@ export const GATES = [
     ci: "cargo check --all-targets",
     template: "cargo check --all-targets",
     docs: "cargo check --all-targets",
+    docsSection: "Verification Requirements",
+    docsEntry: "Rust changes:",
   },
   {
     id: "rust-tests",
@@ -113,6 +138,8 @@ export const GATES = [
     ci: "cargo test -- --nocapture",
     template: "cargo test",
     docs: "cargo test",
+    docsSection: "Verification Requirements",
+    docsEntry: "Rust tests:",
   },
   {
     id: "rust-release-tests",
@@ -120,6 +147,8 @@ export const GATES = [
     ci: "cargo test --release --lib",
     template: "cargo test --release --lib",
     docs: "cargo test --release --lib",
+    docsSection: "Verification Requirements",
+    docsEntry: "`cfg(test)` and `cfg(debug_assertions)` are independent:",
   },
   {
     id: "rust-coverage",
@@ -127,6 +156,8 @@ export const GATES = [
     ci: "npm run test:coverage:rust",
     template: "npm run test:coverage:rust",
     docs: "npm run test:coverage:rust",
+    docsSection: "Verification Requirements",
+    docsEntry: "Coverage is a report",
   },
   {
     id: "smoke",
@@ -134,6 +165,8 @@ export const GATES = [
     ci: "xvfb-run -a dbus-run-session -- npm run smoke -- --jobs=3",
     template: "npm run smoke",
     docs: "npm run smoke",
+    docsSection: "Verification Requirements",
+    docsEntry: "Smoke tests:",
   },
   {
     id: "smoke-mutation-all",
@@ -141,6 +174,8 @@ export const GATES = [
     ci: "xvfb-run -a dbus-run-session -- npm run smoke:mutation:all -- --jobs=3 --no-build",
     template: "npm run smoke:mutation:all",
     docs: "npm run smoke:mutation:all",
+    docsSection: "Verification Requirements",
+    docsEntry: "Smoke tests:",
   },
   {
     id: "smoke-single-mutation",
@@ -150,6 +185,8 @@ export const GATES = [
       "npm run smoke -- --mutation=focus|name|layout|suggestion|kb-layout|terminal-sidebar-layout",
     docs:
       "npm run smoke -- --mutation=focus|name|layout|suggestion|kb-layout|terminal-sidebar-layout",
+    docsSection: "Verification Requirements",
+    docsEntry: "Smoke tests:",
   },
   {
     id: "smoke-netbox",
@@ -157,6 +194,8 @@ export const GATES = [
     ci: "xvfb-run -a dbus-run-session -- npm run smoke:netbox -- --jobs=3",
     template: "npm run smoke:netbox",
     docs: "npm run smoke:netbox",
+    docsSection: "Verification Requirements",
+    docsEntry: "NetBox smoke tests:",
   },
   {
     id: "commitlint",
@@ -166,6 +205,8 @@ export const GATES = [
       "--to ${{ github.event.pull_request.head.sha }}",
     template: "npx commitlint --from origin/main",
     docs: "npx commitlint --from origin/<target-branch>",
+    docsSection: "Git Hygiene > Before opening a PR",
+    docsEntry: "Run commitlint locally on your new commits",
   },
 ];
 
@@ -344,6 +385,107 @@ export function parseTemplateChecklist(templateText) {
   return items;
 }
 
+/**
+ * Markdown sections in AGENTS.md keyed by heading path, excluding the document
+ * H1. Content includes nested subsections until the next heading of the same
+ * or higher level.
+ */
+export function parseAgentsSections(text) {
+  const lines = text.split(/\r?\n/);
+  const headings = [];
+  const stack = [];
+  let inFence = false;
+
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!match) continue;
+
+    const level = match[1].length;
+    const title = match[2].trim();
+    while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
+    stack.push({ level, title });
+    const path = stack
+      .filter((heading) => heading.level > 1)
+      .map((heading) => heading.title)
+      .join(" > ");
+    headings.push({ level, line: index, path: path || title });
+  }
+
+  const sections = new Map();
+  for (let index = 0; index < headings.length; index++) {
+    const heading = headings[index];
+    let end = lines.length;
+    for (let next = index + 1; next < headings.length; next++) {
+      if (headings[next].level <= heading.level) {
+        end = headings[next].line;
+        break;
+      }
+    }
+    const content = lines.slice(heading.line + 1, end).join("\n");
+    sections.set(heading.path, (sections.get(heading.path) ?? "") + content);
+  }
+  return sections;
+}
+
+/**
+ * Bullet (including nested continuation lines) and paragraph entries within a
+ * Markdown section.
+ */
+export function parseAgentsEntries(sectionText) {
+  const entries = [];
+  const current = [];
+  let currentKind = null;
+  let inFence = false;
+
+  const flush = () => {
+    if (current.length > 0) {
+      entries.push(current.join("\n").trim());
+      current.length = 0;
+    }
+    currentKind = null;
+  };
+
+  for (const rawLine of sectionText.split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+$/, "");
+    if (/^\s*(```|~~~)/.test(line)) {
+      flush();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (line.trim() === "") {
+      flush();
+      continue;
+    }
+
+    const bullet = /^- (.*)$/.exec(line);
+    if (bullet) {
+      flush();
+      current.push(bullet[1].trim());
+      currentKind = "bullet";
+      continue;
+    }
+    if (currentKind === "bullet") {
+      current.push(line.trim());
+      continue;
+    }
+    if (currentKind === "paragraph") {
+      current.push(line.trim());
+      continue;
+    }
+    current.push(line.trim());
+    currentKind = "paragraph";
+  }
+  flush();
+  return entries;
+}
+
 function firstLine(command) {
   return command.split("\n")[0];
 }
@@ -355,7 +497,7 @@ export function checkCiSync({ ciText, templateText, agentsText, gates = GATES })
   const problems = [];
   const ciRuns = parseCiRuns(ciText);
   const checklist = parseTemplateChecklist(templateText);
-  const docsSpans = codeSpans(agentsText);
+  const docsSections = parseAgentsSections(agentsText);
 
   const gateCommands = new Set(gates.filter((gate) => gate.ci).map((gate) => normalizeCommand(gate.ci)));
   const setupCommands = new Set(SETUP_COMMANDS.map(normalizeCommand));
@@ -389,8 +531,29 @@ export function checkCiSync({ ciText, templateText, agentsText, gates = GATES })
       );
     }
 
-    if (!docsSpans.includes(gate.docs)) {
-      problems.push(`${AGENTS_FILE}: documented gates are missing gate "${gate.id}": ${gate.docs}`);
+    if (!gate.docsSection || !gate.docsEntry) {
+      problems.push(
+        `${AGENTS_FILE}: gate "${gate.id}" must declare docsSection and docsEntry: ${gate.docs}`,
+      );
+    } else {
+      const sectionText = docsSections.get(gate.docsSection);
+      if (sectionText === undefined) {
+        problems.push(
+          `${AGENTS_FILE}: section "${gate.docsSection}" is missing the gate "${gate.id}" ` +
+            `entry "${gate.docsEntry}": ${gate.docs}`,
+        );
+      } else {
+        const entries = parseAgentsEntries(sectionText);
+        const found = entries.some(
+          (entry) => entry.startsWith(gate.docsEntry) && codeSpans(entry).includes(gate.docs),
+        );
+        if (!found) {
+          problems.push(
+            `${AGENTS_FILE}: section "${gate.docsSection}" entry "${gate.docsEntry}" is missing ` +
+              `the gate "${gate.id}" command: ${gate.docs}`,
+          );
+        }
+      }
     }
   }
 
