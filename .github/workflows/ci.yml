@@ -64,6 +64,12 @@ jobs:
       - name: dependency policy gate
         run: npm run lint:deps
 
+      # The PR template checklist and AGENTS.md gates must match the gates CI
+      # runs (issue #349): scripts/check-ci-sync.mjs parses ci.yml and fails on
+      # drift, including an unlisted gate step.
+      - name: CI gate sync check (PR template + AGENTS.md vs ci.yml)
+        run: npm run lint:ci-sync
+
       - name: typecheck + build (tsc, vite)
         run: npm run build
 
@@ -136,8 +142,8 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
 
-      - name: cargo check
-        run: cargo check
+      - name: cargo check --all-targets
+        run: cargo check --all-targets
         working-directory: src-tauri
 
       - name: cargo test
