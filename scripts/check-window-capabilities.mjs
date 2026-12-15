@@ -58,26 +58,35 @@ function isWindowDestroyReceiver(prefix, aliases) {
   return Boolean(identifier && (aliases.has(identifier) || WINDOW_IDENTIFIER.test(identifier)));
 }
 
+function lineNumberAt(text, offset) {
+  let line = 1;
+  for (let index = 0; index < offset; index += 1) {
+    if (text.charCodeAt(index) === 10) line += 1;
+  }
+  return line;
+}
+
 /** Close-path usages in one source file, as `{ file, line, kind }`. */
 export function findClosePathUsages({ path, text }) {
   const cleaned = stripComments(text);
   const aliases = collectWindowAliases(cleaned);
   const usages = [];
 
-  const lines = cleaned.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const lineNumber = index + 1;
+  for (const match of cleaned.matchAll(/\bonCloseRequested\s*\(/g)) {
+    usages.push({
+      file: path,
+      line: lineNumberAt(cleaned, match.index),
+      kind: "onCloseRequested",
+    });
+  }
 
-    if (/\bonCloseRequested\s*\(/.test(line)) {
-      usages.push({ file: path, line: lineNumber, kind: "onCloseRequested" });
-    }
-
-    const destroyCall = /(?:\?\.|\.)\s*destroy\s*\(/g;
-    for (const match of line.matchAll(destroyCall)) {
-      if (isWindowDestroyReceiver(line.slice(0, match.index), aliases)) {
-        usages.push({ file: path, line: lineNumber, kind: "window destroy" });
-      }
+  for (const match of cleaned.matchAll(/(?:\?\.|\.)\s*destroy\s*\(/g)) {
+    if (isWindowDestroyReceiver(cleaned.slice(0, match.index), aliases)) {
+      usages.push({
+        file: path,
+        line: lineNumberAt(cleaned, match.index),
+        kind: "window destroy",
+      });
     }
   }
 

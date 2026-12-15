@@ -42,6 +42,16 @@ describe("findClosePathUsages", () => {
     ]);
   });
 
+  it("finds a window destroy chained across lines", () => {
+    const file = {
+      path: "src/main.ts",
+      text: "void getCurrentWindow()\n  .destroy();",
+    };
+    expect(findClosePathUsages(file)).toEqual([
+      { file: "src/main.ts", line: 2, kind: "window destroy" },
+    ]);
+  });
+
   it("ignores unrelated object destroy methods", () => {
     const file = {
       path: "src/components/terminal-view.ts",
@@ -141,6 +151,16 @@ describe("checkWindowCapabilities", () => {
     );
     expect(result.problems).toHaveLength(1);
     expect(result.problems[0]).toContain("src-tauri/src/panel.rs:2");
+    expect(result.problems[0]).toContain("window destroy");
+  });
+
+  it("fails when a multiline window destroy chain lacks the permission", () => {
+    const result = check(
+      [{ path: "src/main.ts", text: "void getCurrentWindow()\n  .destroy();" }],
+      capabilities([]),
+    );
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain("src/main.ts:2");
     expect(result.problems[0]).toContain("window destroy");
   });
 
