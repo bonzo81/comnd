@@ -15,6 +15,7 @@
     "lint": "eslint src tests",
     "lint:css": "stylelint \"src/styles/**/*.css\" && node scripts/check-css-tokens.mjs",
     "lint:deps": "node scripts/check-dependencies.mjs",
+    "lint:ci-sync": "node scripts/check-ci-sync.mjs",
     "lint:eol": "node scripts/check-eol.mjs",
     "lint:window-capabilities": "node scripts/check-window-capabilities.mjs",
     "tauri": "tauri",

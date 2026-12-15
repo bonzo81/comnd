@@ -10,6 +10,8 @@ Closes #
 
 - [ ] `npm run build`
 - [ ] `npm run test`
+- [ ] `npm run test:coverage` — frontend coverage floors; CI runs it on the `ubuntu-22.04`
+      leg
 - [ ] `npm run lint` — ESLint (typescript-eslint, type-aware); CI runs it on one leg
 - [ ] `npm run lint:css` — CSS token standard (ADR 018); required when touching stylesheets
       or a `var(--token)` read
@@ -19,6 +21,7 @@ Closes #
       require `core:window:allow-destroy`
 - [ ] `npm run lint:deps` — no React/Vue/Svelte or `serde_yml`/`serde_yaml`; `yaml_serde`
       present in `Cargo.toml` and `Cargo.lock`
+- [ ] `npm run lint:ci-sync` — PR template checklist and AGENTS.md gates match `ci.yml`
 - [ ] `cargo check --all-targets` (in `src-tauri/`)
 - [ ] `cargo fmt --all -- --check` (in `src-tauri/`) — CI runs it on one leg, formatting is
       OS-independent
@@ -27,12 +30,17 @@ Closes #
 - [ ] `cargo test` (in `src-tauri/`)
 - [ ] `cargo test --release --lib` (in `src-tauri/`) — required when adding or changing a
       test around debug-only (`debug_assertions`) code
+- [ ] `npm run test:coverage:rust` — Rust coverage floors after `cargo llvm-cov --no-report`
+      and `cargo llvm-cov report --json --summary-only --output-path target/coverage.json`
+      in `src-tauri/`; CI runs it on the `ubuntu-22.04` leg
 - [ ] `npm run smoke` — required when touching the keystroke path, the suggestion
       controller, the terminal view, or `test/smoke/`
 - [ ] `npm run smoke:mutation:all` — required when `test/smoke/` or the mock host changed;
       one process proves all seven mutation categories
 - [ ] `npm run smoke -- --mutation=focus|name|layout|suggestion|kb-layout|terminal-sidebar-layout`
       — a single-category re-check while iterating on one assertion
+- [ ] `npm run smoke:netbox` — required when touching the NetBox integration, its mock,
+      or `test/smoke/netbox.mjs`
 - [ ] `npx commitlint --from origin/main` — Conventional Commits, 72-char subject
 
 ## Notes for reviewers
