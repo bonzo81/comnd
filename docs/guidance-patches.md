@@ -206,3 +206,42 @@ had produced. The handling advice was already right; only the list of commands
 that trigger it was too narrow. It now names both, and the four files are
 counted so an agent can tell this apart from a real schema regeneration.
 
+## 2026-12-15 (weekly session audit)
+
+Source: weekly session audit. Two sessions hit the same close-path failure from opposite
+ends: the undock PR (#222, 2026-11-25) added the close confirmation and found the missing
+grant, and the 0.7.0 release then shipped with every close path dead (2026-11-26), because
+the undo feature it built on registered `onCloseRequested` without ever granting
+`core:window:allow-destroy`. The grant rule is already in the list from #350; this records
+the cancelled-close cleanup detail and the external-link rule.
+
+### What NOT To Do
+
+Changed:
+
+> Windows using `onCloseRequested`/`destroy()` require `core:window:allow-destroy` —
+> never remove it while the close path exists; `npm run lint:window-capabilities` guards
+> this. Cleanup that must not run on a cancelled close belongs on `Destroyed`, not
+> `CloseRequested`.
+
+Why: with `onCloseRequested` registered, Tauri prevents the native close and leaves the
+actual close to JavaScript. The rejected `destroy()` call is swallowed inside the event
+handler, so every normal way of closing the window did nothing and there was no error to
+follow. The second half is the same discovery from the other side: once a close can be
+cancelled, `CloseRequested` fires before the confirmation resolves, so the panel cleanup
+that ran on it tore the undocked window down while the app stayed open.
+
+Added:
+
+> No `<a href target="_blank">` for external navigation — the WebView does not open it, so
+> the link renders and does nothing (issue #229). External URLs go through `openUrl()`
+> (`open_url_cmd`), as terminal links do. Failure handling is not uniform:
+> `wireReferenceLink` shows a toast, while the `src/main.ts` open-url action and
+> `src/components/terminal-view.ts` currently swallow the rejection.
+
+Why: the KB viewer's "Documentation" link was an `<a href target="_blank">`, and the same
+rule had to be restated in two prompts two days apart (#229, 2026-11-26, and #232,
+2026-11-27) because nothing in the repo said the WebView ignores it. The link was visible,
+focusable and inert: no navigation, no error, no toast. `wireReferenceLink` is the only
+call site that reports an open failure; the main-window and terminal-link handlers
+currently drop the rejection, so the rule does not claim a toast repo-wide.
