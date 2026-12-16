@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IDecoration, IDecorationOptions, IMarker } from "@xterm/xterm";
 import { createTerminalFake } from "../../tests/harness";
 import { applyTerminalEvents, defaultTerminalEvents, eventApplies, matchesEvent } from "./terminal-event-rules";
-import { TEMPORARY_LIMIT, TerminalEvents } from "./terminal-events";
+import { TEMPORARY_COLORS, TEMPORARY_LIMIT, TerminalEvents } from "./terminal-events";
 
 afterEach(() => {
   applyTerminalEvents(defaultTerminalEvents());
@@ -164,6 +164,32 @@ describe("session terminal events", () => {
     expect(new Set(colors).size).toBe(TEMPORARY_LIMIT);
     const savedColors = new Set(config.rules.map((rule) => rule.color.toLowerCase()));
     expect(colors.some((color) => savedColors.has(color))).toBe(false);
+    events.dispose();
+  });
+
+  it("generates distinct colours after saved rules occupy the palette and first generated colour", () => {
+    const { events, config } = setup([]);
+    const owner = events.snapshot().owner;
+    const occupiedColors = [...TEMPORARY_COLORS, "#cc3333"];
+    config.rules = occupiedColors.map((color, index) => ({
+      ...config.rules[0],
+      id: `occupied-${index}`,
+      name: `Occupied ${index}`,
+      color,
+      values: [`occupied-${index}`],
+    }));
+    applyTerminalEvents(config);
+    for (let index = 0; index < TEMPORARY_LIMIT; index++) {
+      expect(events.addTemporary(owner, `temp-${index}`)).toBe(true);
+    }
+    const temporary = events.snapshot().filters.filter((filter) => filter.temporary);
+    expect(temporary).toHaveLength(TEMPORARY_LIMIT);
+    const colors = temporary.map((filter) => filter.color.toLowerCase());
+    expect(new Set(colors).size).toBe(TEMPORARY_LIMIT);
+    const savedColors = new Set(config.rules.map((rule) => rule.color.toLowerCase()));
+    expect(colors.some((color) => savedColors.has(color))).toBe(false);
+    expect(colors.every((color) => /^#[0-9a-f]{6}$/.test(color))).toBe(true);
+    expect(colors).not.toContain("#cc3333");
     events.dispose();
   });
 

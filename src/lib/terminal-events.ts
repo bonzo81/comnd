@@ -38,7 +38,7 @@ interface TemporaryEvent {
 
 /** Auto-assignment order; the first colour unused by saved rules and temporary events wins.
  *  The first eight match the built-in palette; the rest leave room for 16 temporary events. */
-const TEMPORARY_COLORS = [
+export const TEMPORARY_COLORS = [
   "#f87171", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c",
   "#e879f9", "#c084fc", "#818cf8", "#60a5fa", "#22d3ee", "#34d399", "#a3e635", "#facc15",
   "#fda4af", "#fdba74", "#86efac", "#7dd3fc", "#d8b4fe", "#f9a8d4", "#99f6e4", "#fde68a",
