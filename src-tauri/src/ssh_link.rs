@@ -1,8 +1,9 @@
 //! `ssh://` link handling (issue #358).
 //!
-//! Windows registers a per-user ProgID and Capabilities entry so Comnd is
-//! listed among the system's `ssh://` handlers; Linux registers through the
-//! deep-link plugin. macOS declares the scheme statically in Info.plist. The
+//! Windows registers a per-user ProgID, Capabilities entry, and bare scheme
+//! class so Windows Settings recognizes `ssh://` and lists Comnd alongside
+//! other handlers; Linux registers through the deep-link plugin. macOS
+//! declares the scheme statically in Info.plist. The
 //! persisted `ssh_link_handler` flag gates registration and, on macOS, whether
 //! incoming links are acted on.
 //!
@@ -199,7 +200,7 @@ fn is_ssh_link(value: &str) -> bool {
 mod windows {
     use std::borrow::Cow;
 
-    use windows_registry::CURRENT_USER;
+    use windows_registry::{Key, CURRENT_USER, LOCAL_MACHINE};
     use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
     const PROTOCOL: &str = "ssh";
@@ -208,10 +209,11 @@ mod windows {
     const PROG_ID_PATH: &str = r"Software\Classes\Comnd.SSH";
     const CAPABILITIES_PATH: &str = r"Software\Comnd\Capabilities";
     const REGISTERED_APPLICATIONS_PATH: &str = r"Software\RegisteredApplications";
-    const LEGACY_BARE_CLASS_PATH: &str = r"Software\Classes\ssh";
-    // The deep-link plugin's runtime registration wrote this marker on a bare
-    // `Software\Classes\ssh` key, which Windows ignores when another app
-    // advertises the protocol through Capabilities.
+    const BARE_CLASS_PATH: &str = r"Software\Classes\ssh";
+    const BARE_CLASS_OWNER_VALUE: &str = "ComndSshLink";
+    const BARE_CLASS_OWNER: &str = "1";
+    // The deep-link plugin's runtime registration wrote this default value on
+    // a bare `Software\Classes\ssh` key.
     const LEGACY_BARE_CLASS_MARKER: &str = "URL:com.comnd.app protocol";
 
     pub fn register() -> Result<(), String> {
@@ -258,7 +260,7 @@ mod windows {
             .create(REGISTERED_APPLICATIONS_PATH)?
             .set_string(APP_NAME, CAPABILITIES_PATH)?;
 
-        remove_legacy_bare_class()?;
+        ensure_bare_class(exe)?;
         notify_associations_changed();
         Ok(())
     }
@@ -279,22 +281,137 @@ mod windows {
         }
         remove_tree_if_exists(CAPABILITIES_PATH)?;
         remove_tree_if_exists(PROG_ID_PATH)?;
-        remove_legacy_bare_class()?;
+        release_bare_class()?;
         notify_associations_changed();
         Ok(())
     }
 
-    fn remove_legacy_bare_class() -> windows_registry::Result<()> {
-        let Ok(class) = CURRENT_USER.open(LEGACY_BARE_CLASS_PATH) else {
+    // Windows Settings lists `ssh://` handlers from Capabilities, but it only
+    // recognizes the link type when a bare scheme class exists. Writing one
+    // with the direct command and an empty `URL Protocol` makes Comnd appear
+    // next to other handlers; leave a foreign class alone.
+    fn ensure_bare_class(exe: &str) -> windows_registry::Result<()> {
+        let existing = CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(BARE_CLASS_PATH)
+            .ok();
+        match existing {
+            Some(class) if is_comnd_owned_bare_class(&class) => write_bare_class(&class, exe),
+            Some(_) => Ok(()),
+            None => {
+                let class = CURRENT_USER.create(BARE_CLASS_PATH)?;
+                write_bare_class(&class, exe)
+            }
+        }
+    }
+
+    fn write_bare_class(class: &Key, exe: &str) -> windows_registry::Result<()> {
+        class.set_string("", format!("URL:{PROTOCOL}"))?;
+        class.set_string("URL Protocol", "")?;
+        class.set_string(BARE_CLASS_OWNER_VALUE, BARE_CLASS_OWNER)?;
+        CURRENT_USER
+            .create(format!(r"{BARE_CLASS_PATH}\shell\open\command"))?
+            .set_string("", command_for_exe(exe))?;
+        remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\DefaultIcon"))?;
+        Ok(())
+    }
+
+    // Keep the bare scheme class alive if another handler advertises ssh://,
+    // pointing it at that handler so Windows Settings still lists it. When
+    // Comnd was the only handler, remove the class we own.
+    fn release_bare_class() -> windows_registry::Result<()> {
+        let Ok(class) = CURRENT_USER.options().read().write().open(BARE_CLASS_PATH) else {
             return Ok(());
         };
-        let owned = class
-            .get_string("")
-            .is_ok_and(|value| is_comnd_legacy_marker(&value));
-        if owned {
-            CURRENT_USER.remove_tree(LEGACY_BARE_CLASS_PATH)?;
+        if !is_comnd_owned_bare_class(&class) {
+            return Ok(());
+        }
+        match other_ssh_handler() {
+            Some(handler) => {
+                class.set_string("", format!("URL:{PROTOCOL}"))?;
+                class.set_string("URL Protocol", "")?;
+                let _ = class.remove_value(BARE_CLASS_OWNER_VALUE);
+                match handler.command {
+                    Some(command) => {
+                        CURRENT_USER
+                            .create(format!(r"{BARE_CLASS_PATH}\shell\open\command"))?
+                            .set_string("", command)?;
+                    }
+                    None => {
+                        remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\shell"))?;
+                    }
+                }
+            }
+            None => {
+                CURRENT_USER.remove_tree(BARE_CLASS_PATH)?;
+            }
         }
         Ok(())
+    }
+
+    struct OtherSshHandler {
+        command: Option<String>,
+    }
+
+    fn other_ssh_handler() -> Option<OtherSshHandler> {
+        for root in [CURRENT_USER, LOCAL_MACHINE] {
+            let Ok(registered) = root.open(REGISTERED_APPLICATIONS_PATH) else {
+                continue;
+            };
+            let Ok(values) = registered.values() else {
+                continue;
+            };
+            for (name, value) in values {
+                if name.eq_ignore_ascii_case(APP_NAME) {
+                    continue;
+                }
+                let Ok(capabilities_path) = String::try_from(value) else {
+                    continue;
+                };
+                if capabilities_path.eq_ignore_ascii_case(CAPABILITIES_PATH) {
+                    continue;
+                }
+                let Ok(capabilities) = root.open(&capabilities_path) else {
+                    continue;
+                };
+                let Ok(prog_id) = capabilities.get_string(format!("URLAssociations\\{PROTOCOL}"))
+                else {
+                    continue;
+                };
+                if prog_id.eq_ignore_ascii_case(PROG_ID) {
+                    continue;
+                }
+                return Some(OtherSshHandler {
+                    command: prog_id_command(&prog_id),
+                });
+            }
+        }
+        None
+    }
+
+    fn prog_id_command(prog_id: &str) -> Option<String> {
+        let path = format!(r"Software\Classes\{prog_id}\shell\open\command");
+        for root in [CURRENT_USER, LOCAL_MACHINE] {
+            if let Ok(command) = root.open(&path).and_then(|key| key.get_string("")) {
+                if !command.trim().is_empty() {
+                    return Some(command);
+                }
+            }
+        }
+        None
+    }
+
+    fn is_comnd_owned_bare_class(class: &Key) -> bool {
+        let marker = class.get_string(BARE_CLASS_OWNER_VALUE).ok();
+        let default = class.get_string("").ok();
+        bare_class_is_comnd_owned(marker.as_deref(), default.as_deref())
+    }
+
+    fn bare_class_is_comnd_owned(marker: Option<&str>, default: Option<&str>) -> bool {
+        marker.is_some_and(|value| value.trim() == BARE_CLASS_OWNER)
+            || default.is_some_and(is_comnd_legacy_marker)
     }
 
     fn remove_tree_if_exists(path: &str) -> windows_registry::Result<()> {
@@ -375,6 +492,18 @@ mod windows {
             assert!(is_comnd_legacy_marker("url:COM.COMND.APP PROTOCOL"));
             assert!(!is_comnd_legacy_marker("URL:netcatty protocol"));
             assert!(!is_comnd_legacy_marker(""));
+        }
+
+        #[test]
+        fn recognizes_comnd_owned_bare_class() {
+            assert!(bare_class_is_comnd_owned(Some("1"), Some("URL:ssh")));
+            assert!(bare_class_is_comnd_owned(
+                None,
+                Some("URL:com.comnd.app protocol")
+            ));
+            assert!(!bare_class_is_comnd_owned(None, Some("URL:netcatty")));
+            assert!(!bare_class_is_comnd_owned(Some("0"), Some("URL:ssh")));
+            assert!(!bare_class_is_comnd_owned(None, None));
         }
     }
 }
