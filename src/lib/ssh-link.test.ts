@@ -35,6 +35,19 @@ describe("parseSshLink", () => {
     });
   });
 
+  it("accepts a single trailing slash from OS and browser link normalization", () => {
+    expect(parsed("ssh://core-sw1.example.com/")).toEqual({
+      username: null,
+      host: "core-sw1.example.com",
+      port: 22,
+    });
+    expect(parsed("ssh://admin@[2001:db8::1]:2222/")).toEqual({
+      username: "admin",
+      host: "2001:db8::1",
+      port: 2222,
+    });
+  });
+
   it("accepts IPv4 and canonicalizes bracketed IPv6 literals", () => {
     expect(parsed("ssh://192.0.2.10:2222")).toEqual({
       username: null,
@@ -79,7 +92,9 @@ describe("parseSshLink", () => {
       " ssh://host",
       "ssh://host ",
       "ssh://host/path",
-      "ssh://host/",
+      "ssh://host//",
+      "ssh://host/?name=1",
+      "ssh://host/#frag",
       "ssh://host?name=1",
       "ssh://host#frag",
       "ssh://host\\path",

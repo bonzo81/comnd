@@ -107,8 +107,12 @@ export function parseSshLink(input: string): SshLinkParseResult {
     return fail("The ssh:// link contains whitespace or control characters.");
   }
 
-  const rest = input.slice(prefix[0].length);
+  let rest = input.slice(prefix[0].length);
   if (rest === "") return fail("The ssh:// link is missing a host.");
+  // Windows and browsers commonly serialize ssh://host as ssh://host/ (an empty
+  // path). Accept exactly that; any real path, query, fragment or second slash
+  // is still rejected.
+  if (rest.endsWith("/")) rest = rest.slice(0, -1);
   if (/[/?#\\]/.test(rest)) {
     return fail("The ssh:// link has extra path, query or fragment components.");
   }
