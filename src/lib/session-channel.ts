@@ -11,7 +11,7 @@
  */
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { sshConnect, sshDisconnect } from "./tauri-api";
+import { sshConnect, sshDisconnect, type SshLinkTarget } from "./tauri-api";
 import { mintSessionId } from "./session-id";
 import { shouldAcceptEvent } from "./session-filter";
 
@@ -60,16 +60,29 @@ export const SSH_EVENT_NAMES = [
   "ssh-auth-round",
 ] as const satisfies readonly SshEventName[];
 
+export interface SessionConnectOptions {
+  cols: number;
+  rows: number;
+  /** Transient ssh:// target; null for saved hosts opened normally. */
+  linkTarget?: SshLinkTarget | null;
+}
+
 /** Abstraction over the SSH IPC + event stream. Prod = Tauri; tests = in-memory. */
 export interface SessionTransport {
-  connect(hostId: string, opts: { cols: number; rows: number }, sessionId: number): Promise<void>;
+  connect(hostId: string, opts: SessionConnectOptions, sessionId: number): Promise<void>;
   disconnect(sessionId: number): Promise<void>;
   listen(name: string, handler: (payload: unknown) => void): Promise<UnlistenFn>;
 }
 
 export class TauriTransport implements SessionTransport {
-  async connect(hostId: string, opts: { cols: number; rows: number }, sessionId: number): Promise<void> {
-    await sshConnect({ hostId, cols: opts.cols, rows: opts.rows, sessionId });
+  async connect(hostId: string, opts: SessionConnectOptions, sessionId: number): Promise<void> {
+    await sshConnect({
+      hostId,
+      cols: opts.cols,
+      rows: opts.rows,
+      sessionId,
+      linkTarget: opts.linkTarget ?? null,
+    });
   }
 
   async disconnect(sessionId: number): Promise<void> {
@@ -121,7 +134,7 @@ export class SessionChannel {
    */
   async connect(
     hostId: string,
-    opts: { cols: number; rows: number },
+    opts: SessionConnectOptions,
     sessionId?: number,
   ): Promise<void> {
     this.unlistenAll();

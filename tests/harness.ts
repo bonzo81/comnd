@@ -183,6 +183,8 @@ export function appConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     session_log_timestamps: false,
     session_log_dir: null,
     auto_reconnect: true,
+    ssh_link_handler: false,
+    confirm_ssh_link: true,
     ...overrides,
   };
 }

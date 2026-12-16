@@ -1232,7 +1232,11 @@ export class TerminalView {
 
       // Register listeners and open the SSH connection. The tab pre-mints
       // the id so it can key the session before the connection exists.
-      await this.channel.connect(host.id, { cols, rows }, sessionId);
+      await this.channel.connect(
+        host.id,
+        { cols, rows, linkTarget: host.link_target ?? null },
+        sessionId,
+      );
 
       if (!this.connectCancelled && this.host === host) {
         this.filesRegisteredSessionId = this.channel.sessionId;

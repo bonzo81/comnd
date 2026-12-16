@@ -58,6 +58,15 @@ pub struct AppConfig {
     /// Global; defaults to on. See issue #329.
     #[serde(default = "default_true")]
     pub auto_reconnect: bool,
+    /// Register Comnd as the operating system handler for `ssh://` links.
+    /// Opt-in; defaults to off. On macOS the scheme is declared statically and
+    /// this flag gates whether incoming links are acted on.
+    #[serde(default)]
+    pub ssh_link_handler: bool,
+    /// Ask before connecting when an `ssh://` link arrives. Defaults to on;
+    /// turning it off lets validated links connect directly.
+    #[serde(default = "default_true")]
+    pub confirm_ssh_link: bool,
     /// Per-provider settings (chunk 6+). Key = provider id, value =
     /// provider-specific JSON parsed by that provider. Secrets never live
     /// here — they go in the OS keychain (`comnd_provider_<id>`).
@@ -229,6 +238,8 @@ impl Default for AppConfig {
             session_log_timestamps: true,
             session_log_dir: None,
             auto_reconnect: true,
+            ssh_link_handler: false,
+            confirm_ssh_link: true,
             providers: Default::default(),
             host_sources: Default::default(),
             shortcuts: Default::default(),
@@ -529,6 +540,21 @@ impl ConfigStore {
     /// Update automatic reconnect on a lost session (issue #329).
     pub fn save_auto_reconnect(&mut self, enabled: bool) -> Result<(), String> {
         self.apply_and_persist(|config| config.auto_reconnect = enabled)
+    }
+
+    /// Persist whether Comnd handles `ssh://` links (issue #358).
+    pub fn save_ssh_link_handler(&mut self, enabled: bool) -> Result<(), String> {
+        self.apply_and_persist(|config| config.ssh_link_handler = enabled)
+    }
+
+    /// Persist whether incoming `ssh://` links ask before connecting.
+    pub fn save_confirm_ssh_link(&mut self, enabled: bool) -> Result<(), String> {
+        self.apply_and_persist(|config| config.confirm_ssh_link = enabled)
+    }
+
+    /// Whether Comnd handles `ssh://` links.
+    pub fn ssh_link_handler_enabled(&self) -> bool {
+        self.config.ssh_link_handler
     }
 
     // ─── Provider config (chunk 6) ─────────────────────────────────
@@ -866,6 +892,42 @@ pub async fn set_auto_reconnect(
     Ok(())
 }
 
+/// Toggle `ssh://` handler registration. On Windows/Linux the OS handler is
+/// registered or unregistered first so a failure leaves the setting unchanged;
+/// on macOS the bundle declares the scheme and this only persists the gate.
+#[tauri::command]
+pub async fn set_ssh_link_handler(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let previous = {
+        let config = state.config.lock().map_err(|e| e.to_string())?;
+        config.ssh_link_handler_enabled()
+    };
+    crate::ssh_link::apply_handler_registration(&app, enabled)?;
+    let saved = {
+        let mut config = state.config.lock().map_err(|e| e.to_string())?;
+        config.save_ssh_link_handler(enabled)
+    };
+    if let Err(error) = saved {
+        let _ = crate::ssh_link::apply_handler_registration(&app, previous);
+        return Err(error);
+    }
+    log::info!("ssh:// link handler enabled: {}", enabled);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_confirm_ssh_link(
+    enabled: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    config.save_confirm_ssh_link(enabled)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_log_status(state: tauri::State<'_, AppState>) -> Result<Option<String>, String> {
     let status = state.log_status.lock().map_err(|e| e.to_string())?;
@@ -960,6 +1022,8 @@ mod tests {
         assert!(config.log_file_path.is_none());
         assert!(!config.session_logging);
         assert!(config.auto_reconnect);
+        assert!(!config.ssh_link_handler);
+        assert!(config.confirm_ssh_link);
         assert_eq!(config.duplicate_session_policy, "ask");
     }
 
@@ -980,6 +1044,38 @@ mod tests {
                 .unwrap()
                 .get()
                 .auto_reconnect
+        );
+    }
+
+    #[test]
+    fn test_ssh_link_config_defaults_and_round_trips() {
+        // A config written before issue #358 has neither field: handler off,
+        // confirmation on. An update must never silently opt the user in.
+        let legacy: AppConfig = serde_json::from_str(r#"{"log_level":"info"}"#).unwrap();
+        assert!(!legacy.ssh_link_handler);
+        assert!(legacy.confirm_ssh_link);
+
+        let dir = TempDir::new("ssh-link-config");
+        let path = dir.join("config.json");
+        let mut store = ConfigStore::new_with_path(path.clone()).unwrap();
+        store.save_ssh_link_handler(true).unwrap();
+        store.save_confirm_ssh_link(false).unwrap();
+        assert!(store.ssh_link_handler_enabled());
+
+        let reloaded = ConfigStore::new_with_path(path.clone())
+            .unwrap()
+            .get()
+            .clone();
+        assert!(reloaded.ssh_link_handler);
+        assert!(!reloaded.confirm_ssh_link);
+
+        // Turning the handler off persists so an update does not re-register it.
+        store.save_ssh_link_handler(false).unwrap();
+        assert!(
+            !ConfigStore::new_with_path(path)
+                .unwrap()
+                .get()
+                .ssh_link_handler
         );
     }
 

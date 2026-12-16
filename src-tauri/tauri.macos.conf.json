@@ -1,4 +1,11 @@
 {
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["ssh"]
+      }
+    }
+  },
   "bundle": {
     "targets": [
       "app",

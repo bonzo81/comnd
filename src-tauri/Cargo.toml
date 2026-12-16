@@ -20,6 +20,8 @@ tauri-plugin-dialog = "~2.8"
 # P1.4 — in-app updater (minisign) + relaunch after install (ADR-006)
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # serde_yml's libyml backend is unsound and unmaintained (GHSA-gfxp-f68g-8x78,

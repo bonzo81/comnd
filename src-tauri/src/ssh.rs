@@ -2395,6 +2395,16 @@ mod tests {
 
 // ─── SSH Commands ───────────────────────────────────────────────────
 
+/// Connection target supplied by an `ssh://` link. Used only when the link
+/// names an unsaved host or overrides the username of a saved one; it is never
+/// written to the host store.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LinkTarget {
+    pub hostname: String,
+    pub port: u16,
+    pub username: Option<String>,
+}
+
 #[tauri::command]
 pub async fn ssh_connect(
     app_handle: tauri::AppHandle,
@@ -2402,19 +2412,24 @@ pub async fn ssh_connect(
     cols: u32,
     rows: u32,
     session_id: u64,
+    link_target: Option<LinkTarget>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     // Resolve connection parameters Rust-side — secrets never enter the
     // webview. HostStore first (fast path), then the NetBox cache for
-    // `netbox:` ids (plan §8.3). All std-Mutex guards are dropped before
-    // any await point.
+    // `netbox:` ids (plan §8.3). A link target may override the username or
+    // describe an unsaved host, but never persists anything. All std-Mutex
+    // guards are dropped before any await point.
     let (hostname, port, username, credential, secret_key, legacy_ssh) = {
         let hosts = state.hosts.lock().map_err(|e| e.to_string())?;
         match hosts.get_all()?.into_iter().find(|h| h.id == host_id) {
             Some(host) => (
                 host.hostname,
                 host.port,
-                host.username,
+                link_target
+                    .as_ref()
+                    .and_then(|target| target.username.clone())
+                    .unwrap_or(host.username),
                 host.credential,
                 credentials::host_key(&host_id),
                 host.legacy_ssh,
@@ -2441,13 +2456,38 @@ pub async fn ssh_connect(
                 (
                     p.hostname,
                     p.port,
-                    p.username,
+                    link_target
+                        .as_ref()
+                        .and_then(|target| target.username.clone())
+                        .unwrap_or(p.username),
                     p.credential,
                     p.secret_key,
                     p.legacy_ssh,
                 )
             }
-            None => return Err(format!("Host not found: {}", host_id)),
+            None => match link_target.as_ref() {
+                Some(target) => {
+                    if target.hostname.trim().is_empty() || target.port == 0 {
+                        return Err("Invalid ssh:// link target".to_string());
+                    }
+                    let username = target
+                        .username
+                        .clone()
+                        .filter(|name| !name.trim().is_empty())
+                        .ok_or_else(|| {
+                            "A username is required to connect to an unsaved host".to_string()
+                        })?;
+                    (
+                        target.hostname.clone(),
+                        target.port,
+                        username,
+                        Some(crate::credentials::CredentialSource::Password),
+                        credentials::host_key(&host_id),
+                        LegacySshAlgorithms::default(),
+                    )
+                }
+                None => return Err(format!("Host not found: {}", host_id)),
+            },
         }
     };
 

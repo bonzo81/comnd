@@ -30,7 +30,15 @@ import {
   type SessionLifecycle,
 } from "./lib/duplicate-session";
 import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
-import { getAppConfig, openUrl, setDuplicateSessionPolicy } from "./lib/tauri-api";
+import {
+  getAppConfig, getHosts, openUrl, setConfirmSshLink, setDuplicateSessionPolicy,
+  takePendingSshLinks, type AppConfig,
+} from "./lib/tauri-api";
+import { openSshLinkDialog } from "./lib/ssh-link-dialog";
+import {
+  findMatchingHost, formatSshLinkEndpoint, parseSshLink, resolveSshLinkHost,
+  validateSshLinkUsername,
+} from "./lib/ssh-link";
 import { getTerminalEvents } from "./lib/terminal-event-rules";
 import { setSidePanelEventsEnabled } from "./lib/side-panel";
 import { getAppTheme, setAppTheme } from "./lib/theme";
@@ -110,6 +118,7 @@ class App {
   private settingsWrapper: HTMLElement;
   private settingsScreen: SettingsScreen;
   private settingsItemId = "general";
+  private sshLinkQueue: Promise<void> = Promise.resolve();
   private replayWrapper: HTMLElement | null = null;
   private replayScreen: ReplayScreen | null = null;
   private contentCol: HTMLElement;
@@ -375,6 +384,7 @@ class App {
     void initShortcuts();
     this.registerGlobalShortcuts();
     this.initSidePanelBridge();
+    this.initSshLinkBridge();
     this.renderTitleBar();
     this.renderStatusBar();
     // P1.4 — check for updates on startup (silent; indicator shows only if one exists).
@@ -1914,6 +1924,130 @@ class App {
   private closeShortcutsModal() {
     this.showShortcuts = false;
     this.renderShortcutsModal();
+  }
+
+  // ─── ssh:// link handling (issue #358) ─────────────────────────────
+
+  /**
+   * Rust owns OS registration, argv capture and forwarding and queues raw
+   * URLs; the frontend gates on the persisted opt-in, validates every URL and
+   * opens the confirmation dialog or connects through the normal entry point.
+   */
+  private initSshLinkBridge(): void {
+    void (async () => {
+      try {
+        await listen("comnd:ssh-link", () => {
+          this.enqueueSshLinkDrain();
+        });
+      } catch (err) {
+        log.warn(LogTag.Ssh, "Could not listen for ssh:// links:", err);
+      }
+      // Attach the listener before draining so a link queued during startup
+      // cannot slip into the gap between the first drain and registration.
+      this.enqueueSshLinkDrain();
+    })();
+  }
+
+  private enqueueSshLinkDrain(): void {
+    this.sshLinkQueue = this.sshLinkQueue
+      .then(() => this.drainPendingSshLinks())
+      .catch((err) => {
+        log.warn(LogTag.Ssh, "ssh:// link handling failed:", err);
+      });
+  }
+
+  private async drainPendingSshLinks(): Promise<void> {
+    for (;;) {
+      let urls: string[];
+      try {
+        urls = await takePendingSshLinks();
+      } catch (err) {
+        log.warn(LogTag.Ssh, "Could not read pending ssh:// links:", err);
+        return;
+      }
+      if (urls.length === 0) return;
+
+      for (const raw of urls) {
+        let config: AppConfig;
+        try {
+          config = await getAppConfig();
+        } catch (err) {
+          log.warn(LogTag.Ssh, "Could not read ssh:// link settings:", err);
+          showToast("Could not check ssh:// link settings", "error", 6000);
+          return;
+        }
+        if (!config.ssh_link_handler) {
+          log.info(LogTag.Ssh, "Ignoring incoming ssh:// link because the handler is off");
+          return;
+        }
+        await this.handleSshLink(raw, config);
+      }
+    }
+  }
+
+  private async handleSshLink(raw: string, config: AppConfig): Promise<void> {
+    const parsed = parseSshLink(raw);
+    if (!parsed.ok) {
+      log.warn(LogTag.Ssh, `Rejected incoming ssh:// link: ${parsed.error}`);
+      showToast(`Could not open ssh:// link: ${parsed.error}`, "error", 8000);
+      return;
+    }
+    const { link } = parsed;
+
+    let hosts: readonly Host[] = [];
+    try {
+      hosts = await getHosts();
+    } catch (err) {
+      log.warn(LogTag.Ssh, "Could not load hosts for ssh:// link matching:", err);
+      hosts = this.navPanel.getHosts();
+    }
+    const savedHost = findMatchingHost(hosts, link);
+    const initialUsername = (link.username ?? savedHost?.username ?? "").trim();
+
+    if (config.confirm_ssh_link) {
+      const result = await openSshLinkDialog({
+        link,
+        initialUsername,
+        savedHostName: savedHost?.display_name ?? null,
+      });
+      if (result.action !== "connect") return;
+
+      if (result.dontAskAgain) {
+        try {
+          await setConfirmSshLink(false);
+          await this.settingsScreen.reloadConfig();
+        } catch (err) {
+          log.warn(LogTag.Ssh, "Could not save ssh:// link confirmation setting:", err);
+          showToast("Could not save the ssh:// link confirmation setting", "error", 6000);
+        }
+      }
+
+      const checked = validateSshLinkUsername(result.username);
+      if (!checked.ok) {
+        showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
+        return;
+      }
+      const resolved = resolveSshLinkHost(link, savedHost, checked.username);
+      await this.onConnect(resolved.host);
+      return;
+    }
+
+    if (!initialUsername) {
+      const endpoint = formatSshLinkEndpoint(link);
+      showToast(
+        `Could not open ssh://${endpoint}: no username was given and no saved connection has one`,
+        "error",
+        8000,
+      );
+      return;
+    }
+    const checked = validateSshLinkUsername(initialUsername);
+    if (!checked.ok) {
+      showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
+      return;
+    }
+    const resolved = resolveSshLinkHost(link, savedHost, checked.username);
+    await this.onConnect(resolved.host);
   }
 
   // ─── Side panel (docs/plans/066-plan-side-panel-undock.md) ─────────

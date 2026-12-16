@@ -766,6 +766,8 @@ describe("SettingsScreen — config save wiring (#148)", () => {
     "set_session_log_timestamps",
     "set_session_log_dir",
     "set_auto_reconnect",
+    "set_ssh_link_handler",
+    "set_confirm_ssh_link",
     "set_log_file_path",
   ];
 
@@ -863,6 +865,34 @@ describe("SettingsScreen — config save wiring (#148)", () => {
       rendered: "true",
       read: checked,
       trigger: (container) => clickOn(container, "#auto-reconnect"),
+    },
+    {
+      name: "ssh link handler",
+      page: "general",
+      control: "#ssh-link-handler",
+      field: "ssh_link_handler",
+      failure: "Failed to save ssh:// link handling",
+      value: true,
+      command: "set_ssh_link_handler",
+      args: { enabled: true },
+      stored: { ssh_link_handler: false },
+      rendered: "false",
+      read: checked,
+      trigger: (container) => clickOn(container, "#ssh-link-handler"),
+    },
+    {
+      name: "ssh link confirmation",
+      page: "general",
+      control: "#confirm-ssh-link",
+      field: "confirm_ssh_link",
+      failure: "Failed to save ssh:// link confirmation",
+      value: false,
+      command: "set_confirm_ssh_link",
+      args: { enabled: false },
+      stored: { confirm_ssh_link: true },
+      rendered: "true",
+      read: checked,
+      trigger: (container) => clickOn(container, "#confirm-ssh-link"),
     },
     {
       name: "session logging",
@@ -1016,6 +1046,19 @@ describe("SettingsScreen — config save wiring (#148)", () => {
     // Its apply renders the stored config back into that same control.
     descriptor.apply(h.fixtures.appConfig(wire.stored), descriptor.control!);
     expect(wire.read(descriptor.control!)).toBe(wire.rendered);
+  });
+
+  it("renders ssh:// link handling off and confirmation on by default", async () => {
+    const h = createHarness();
+    h.ipc.mock("get_app_config", h.fixtures.appConfig());
+    h.ipc.mock("get_session_log_dir", "");
+    const container = h.mount();
+    const screen = new SettingsScreen();
+    await screen.mount(container);
+    screen.setItem("general");
+
+    expect(container.querySelector<HTMLInputElement>("#ssh-link-handler")!.checked).toBe(false);
+    expect(container.querySelector<HTMLInputElement>("#confirm-ssh-link")!.checked).toBe(true);
   });
 
   it("does not save when the browse dialog is dismissed", async () => {
