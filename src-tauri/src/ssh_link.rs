@@ -1,7 +1,8 @@
 //! `ssh://` link handling (issue #358).
 //!
-//! Windows and Linux register the scheme at runtime through the deep-link
-//! plugin, per-user. macOS declares the scheme statically in Info.plist. The
+//! Windows registers a per-user ProgID and Capabilities entry so Comnd is
+//! listed among the system's `ssh://` handlers; Linux registers through the
+//! deep-link plugin. macOS declares the scheme statically in Info.plist. The
 //! persisted `ssh_link_handler` flag gates registration and, on macOS, whether
 //! incoming links are acted on.
 //!
@@ -12,6 +13,7 @@
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::state::AppState;
@@ -26,7 +28,17 @@ static LAST_QUEUED: LazyLock<Mutex<Option<(String, Instant)>>> = LazyLock::new(|
 /// macOS declares the scheme in Info.plist, so the toggle only persists the
 /// gate and this is a no-op.
 pub fn apply_handler_registration(app: &AppHandle, enabled: bool) -> Result<(), String> {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let _ = app;
+        if enabled {
+            windows::register()
+        } else {
+            windows::unregister()
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     {
         let result = if enabled {
             app.deep_link().register("ssh")
@@ -64,7 +76,7 @@ pub fn startup(app: &AppHandle) {
             })
             .unwrap_or(false);
         if enabled {
-            if let Err(error) = app.deep_link().register("ssh") {
+            if let Err(error) = apply_handler_registration(app, true) {
                 log::warn!("Failed to restore ssh:// link handler registration: {error}");
             }
         }
@@ -181,6 +193,190 @@ fn is_ssh_link(value: &str) -> bool {
     value
         .get(..4)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ssh:"))
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::borrow::Cow;
+
+    use windows_registry::CURRENT_USER;
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    const PROTOCOL: &str = "ssh";
+    const APP_NAME: &str = "Comnd";
+    const PROG_ID: &str = "Comnd.SSH";
+    const PROG_ID_PATH: &str = r"Software\Classes\Comnd.SSH";
+    const CAPABILITIES_PATH: &str = r"Software\Comnd\Capabilities";
+    const REGISTERED_APPLICATIONS_PATH: &str = r"Software\RegisteredApplications";
+    const LEGACY_BARE_CLASS_PATH: &str = r"Software\Classes\ssh";
+    // The deep-link plugin's runtime registration wrote this marker on a bare
+    // `Software\Classes\ssh` key, which Windows ignores when another app
+    // advertises the protocol through Capabilities.
+    const LEGACY_BARE_CLASS_MARKER: &str = "URL:com.comnd.app protocol";
+
+    pub fn register() -> Result<(), String> {
+        let exe = executable_path()?;
+        register_executable(&exe)
+            .map_err(|error| format!("Failed to register the ssh:// link handler: {error}"))
+    }
+
+    pub fn unregister() -> Result<(), String> {
+        unregister_user()
+            .map_err(|error| format!("Failed to unregister the ssh:// link handler: {error}"))
+    }
+
+    fn executable_path() -> Result<String, String> {
+        let path = tauri::utils::platform::current_exe()
+            .map_err(|error| format!("Failed to locate the Comnd executable: {error}"))?;
+        let text = path.to_string_lossy();
+        Ok(normalize_executable_path(&text).into_owned())
+    }
+
+    fn register_executable(exe: &str) -> windows_registry::Result<()> {
+        let prog_id = CURRENT_USER.create(PROG_ID_PATH)?;
+        prog_id.set_string("", "URL:ssh Protocol")?;
+        prog_id.set_string("URL Protocol", "")?;
+        CURRENT_USER
+            .create(format!(r"{PROG_ID_PATH}\DefaultIcon"))?
+            .set_string("", icon_for_exe(exe))?;
+        CURRENT_USER
+            .create(format!(r"{PROG_ID_PATH}\shell\open\command"))?
+            .set_string("", command_for_exe(exe))?;
+
+        let capabilities = CURRENT_USER.create(CAPABILITIES_PATH)?;
+        capabilities.set_string("ApplicationName", APP_NAME)?;
+        capabilities.set_string(
+            "ApplicationDescription",
+            "Connect to SSH hosts from ssh:// links",
+        )?;
+        capabilities.set_string("ApplicationIcon", icon_for_exe(exe))?;
+        CURRENT_USER
+            .create(format!(r"{CAPABILITIES_PATH}\URLAssociations"))?
+            .set_string(PROTOCOL, PROG_ID)?;
+
+        CURRENT_USER
+            .create(REGISTERED_APPLICATIONS_PATH)?
+            .set_string(APP_NAME, CAPABILITIES_PATH)?;
+
+        remove_legacy_bare_class()?;
+        notify_associations_changed();
+        Ok(())
+    }
+
+    fn unregister_user() -> windows_registry::Result<()> {
+        if let Ok(registered) = CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(REGISTERED_APPLICATIONS_PATH)
+        {
+            let owned = registered
+                .get_string(APP_NAME)
+                .is_ok_and(|value| value.eq_ignore_ascii_case(CAPABILITIES_PATH));
+            if owned {
+                registered.remove_value(APP_NAME)?;
+            }
+        }
+        remove_tree_if_exists(CAPABILITIES_PATH)?;
+        remove_tree_if_exists(PROG_ID_PATH)?;
+        remove_legacy_bare_class()?;
+        notify_associations_changed();
+        Ok(())
+    }
+
+    fn remove_legacy_bare_class() -> windows_registry::Result<()> {
+        let Ok(class) = CURRENT_USER.open(LEGACY_BARE_CLASS_PATH) else {
+            return Ok(());
+        };
+        let owned = class
+            .get_string("")
+            .is_ok_and(|value| is_comnd_legacy_marker(&value));
+        if owned {
+            CURRENT_USER.remove_tree(LEGACY_BARE_CLASS_PATH)?;
+        }
+        Ok(())
+    }
+
+    fn remove_tree_if_exists(path: &str) -> windows_registry::Result<()> {
+        if CURRENT_USER.open(path).is_ok() {
+            CURRENT_USER.remove_tree(path)?;
+        }
+        Ok(())
+    }
+
+    fn notify_associations_changed() {
+        // SAFETY: SHCNF_IDLIST passes no item pointers, so the null pointers are
+        // valid; SHChangeNotify copies nothing and takes no ownership.
+        unsafe {
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED as i32,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
+    fn command_for_exe(exe: &str) -> String {
+        format!("\"{exe}\" \"%1\"")
+    }
+
+    fn icon_for_exe(exe: &str) -> String {
+        format!("\"{exe}\",0")
+    }
+
+    fn normalize_executable_path(path: &str) -> Cow<'_, str> {
+        if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+            Cow::Owned(format!(r"\\{rest}"))
+        } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+            Cow::Borrowed(rest)
+        } else {
+            Cow::Borrowed(path)
+        }
+    }
+
+    fn is_comnd_legacy_marker(value: &str) -> bool {
+        value.eq_ignore_ascii_case(LEGACY_BARE_CLASS_MARKER)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn quotes_executable_with_spaces_in_command_and_icon() {
+            let exe = r"C:\Program Files\Comnd\comnd.exe";
+            assert_eq!(
+                command_for_exe(exe),
+                r#""C:\Program Files\Comnd\comnd.exe" "%1""#
+            );
+            assert_eq!(icon_for_exe(exe), r#""C:\Program Files\Comnd\comnd.exe",0"#);
+        }
+
+        #[test]
+        fn normalizes_verbatim_executable_paths() {
+            assert_eq!(
+                normalize_executable_path(r"\\?\C:\Program Files\Comnd\comnd.exe"),
+                r"C:\Program Files\Comnd\comnd.exe"
+            );
+            assert_eq!(
+                normalize_executable_path(r"\\?\UNC\server\share\comnd.exe"),
+                r"\\server\share\comnd.exe"
+            );
+            assert_eq!(
+                normalize_executable_path(r"C:\Comnd\comnd.exe"),
+                r"C:\Comnd\comnd.exe"
+            );
+        }
+
+        #[test]
+        fn recognizes_only_comnd_legacy_bare_class_marker() {
+            assert!(is_comnd_legacy_marker("URL:com.comnd.app protocol"));
+            assert!(is_comnd_legacy_marker("url:COM.COMND.APP PROTOCOL"));
+            assert!(!is_comnd_legacy_marker("URL:netcatty protocol"));
+            assert!(!is_comnd_legacy_marker(""));
+        }
+    }
 }
 
 #[cfg(test)]

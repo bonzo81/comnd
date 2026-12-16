@@ -550,7 +550,7 @@ export class SettingsScreen {
           this.config?.auto_reconnect ?? true)}
         ${this.group("SSH links")}
         ${this.switchRow("ssh-link-handler", "Handle ssh:// links",
-          "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it.",
+          "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it. On Windows, if another app also handles ssh:// links, choose Comnd as the default in Windows Settings.",
           this.config?.ssh_link_handler ?? false)}
         ${this.switchRow("confirm-ssh-link", "Confirm before connecting from ssh:// links",
           "Opens a connection dialog for incoming ssh:// links. When off, valid links connect straight away.",

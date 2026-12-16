@@ -894,7 +894,9 @@ pub async fn set_auto_reconnect(
 
 /// Toggle `ssh://` handler registration. On Windows/Linux the OS handler is
 /// registered or unregistered first so a failure leaves the setting unchanged;
-/// on macOS the bundle declares the scheme and this only persists the gate.
+/// on Windows this writes a per-user ProgID and Capabilities entry, and on
+/// Linux it uses the deep-link plugin. macOS declares the scheme in the bundle
+/// and this only persists the gate.
 #[tauri::command]
 pub async fn set_ssh_link_handler(
     enabled: bool,
