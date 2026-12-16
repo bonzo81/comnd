@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IDecoration, IDecorationOptions, IMarker } from "@xterm/xterm";
 import { createTerminalFake } from "../../tests/harness";
 import { applyTerminalEvents, defaultTerminalEvents, eventApplies, matchesEvent } from "./terminal-event-rules";
-import { TerminalEvents } from "./terminal-events";
+import { TEMPORARY_COLORS, TEMPORARY_LIMIT, TerminalEvents } from "./terminal-events";
 
 afterEach(() => {
   applyTerminalEvents(defaultTerminalEvents());
@@ -128,6 +128,68 @@ describe("session terminal events", () => {
     expect(remaining.filters.some((filter) => filter.id === temporary[0].id)).toBe(false);
     expect(remaining.items.some((item) => item.ruleId === temporary[0].id)).toBe(false);
     expect(remaining.filters.find((filter) => filter.id === temporary[1].id)!.name).toBe("10.0.0.2");
+    events.dispose();
+  });
+
+  it("avoids colours used by saved event rules for any platform", () => {
+    const { events, config } = setup(["10.0.0.1 unreachable"]);
+    const owner = events.snapshot().owner;
+    const otherPlatformRule = config.rules.find((rule) => rule.id === "pools")!;
+    otherPlatformRule.platforms = ["f5-tmos"];
+    otherPlatformRule.color = "#f472b6";
+    applyTerminalEvents(config);
+    expect(events.addTemporary(owner, "10.0.0.1")).toBe(true);
+    vi.runAllTimers();
+    const temporary = events.snapshot().filters.find((filter) => filter.temporary)!;
+    const savedColors = new Set(config.rules.map((rule) => rule.color.toLowerCase()));
+    expect(savedColors.has("#f472b6")).toBe(true);
+    expect(temporary.color.toLowerCase()).not.toBe("#f472b6");
+    expect(savedColors.has(temporary.color.toLowerCase())).toBe(false);
+    events.dispose();
+  });
+
+  it("keeps all temporary event colours distinct up to the session limit", () => {
+    const { events, config } = setup([]);
+    const owner = events.snapshot().owner;
+    const originalPalette = ["#f87171", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c"];
+    config.rules.forEach((rule, index) => { rule.color = originalPalette[index % originalPalette.length]; });
+    applyTerminalEvents(config);
+    for (let index = 0; index < TEMPORARY_LIMIT; index++) {
+      expect(events.addTemporary(owner, `temp-${index}`)).toBe(true);
+    }
+    expect(events.addTemporary(owner, "too-many")).toBe(false);
+    const temporary = events.snapshot().filters.filter((filter) => filter.temporary);
+    expect(temporary).toHaveLength(TEMPORARY_LIMIT);
+    const colors = temporary.map((filter) => filter.color.toLowerCase());
+    expect(new Set(colors).size).toBe(TEMPORARY_LIMIT);
+    const savedColors = new Set(config.rules.map((rule) => rule.color.toLowerCase()));
+    expect(colors.some((color) => savedColors.has(color))).toBe(false);
+    events.dispose();
+  });
+
+  it("generates distinct colours after saved rules occupy the palette and first generated colour", () => {
+    const { events, config } = setup([]);
+    const owner = events.snapshot().owner;
+    const occupiedColors = [...TEMPORARY_COLORS, "#cc3333"];
+    config.rules = occupiedColors.map((color, index) => ({
+      ...config.rules[0],
+      id: `occupied-${index}`,
+      name: `Occupied ${index}`,
+      color,
+      values: [`occupied-${index}`],
+    }));
+    applyTerminalEvents(config);
+    for (let index = 0; index < TEMPORARY_LIMIT; index++) {
+      expect(events.addTemporary(owner, `temp-${index}`)).toBe(true);
+    }
+    const temporary = events.snapshot().filters.filter((filter) => filter.temporary);
+    expect(temporary).toHaveLength(TEMPORARY_LIMIT);
+    const colors = temporary.map((filter) => filter.color.toLowerCase());
+    expect(new Set(colors).size).toBe(TEMPORARY_LIMIT);
+    const savedColors = new Set(config.rules.map((rule) => rule.color.toLowerCase()));
+    expect(colors.some((color) => savedColors.has(color))).toBe(false);
+    expect(colors.every((color) => /^#[0-9a-f]{6}$/.test(color))).toBe(true);
+    expect(colors).not.toContain("#cc3333");
     events.dispose();
   });
 

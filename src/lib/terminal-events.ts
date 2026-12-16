@@ -36,9 +36,39 @@ interface TemporaryEvent {
   visible: boolean;
 }
 
-/** Auto-assignment order; the first colour not already on screen wins. */
-const TEMPORARY_COLORS = ["#f87171", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c"];
+/** Auto-assignment order; the first colour unused by saved rules and temporary events wins.
+ *  The first eight match the built-in palette; the rest leave room for 16 temporary events. */
+export const TEMPORARY_COLORS = [
+  "#f87171", "#fbbf24", "#4ade80", "#38bdf8", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c",
+  "#e879f9", "#c084fc", "#818cf8", "#60a5fa", "#22d3ee", "#34d399", "#a3e635", "#facc15",
+  "#fda4af", "#fdba74", "#86efac", "#7dd3fc", "#d8b4fe", "#f9a8d4", "#99f6e4", "#fde68a",
+];
 export const TEMPORARY_LIMIT = 16;
+
+function hslToHex(hue: number, saturation: number, lightness: number): string {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const section = hue / 60;
+  const secondary = chroma * (1 - Math.abs((section % 2) - 1));
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  if (section < 1) [red, green] = [chroma, secondary];
+  else if (section < 2) [red, green] = [secondary, chroma];
+  else if (section < 3) [green, blue] = [chroma, secondary];
+  else if (section < 4) [green, blue] = [secondary, chroma];
+  else if (section < 5) [red, blue] = [secondary, chroma];
+  else [red, blue] = [chroma, secondary];
+  const match = lightness - chroma / 2;
+  return `#${[red, green, blue].map((channel) =>
+    Math.round((channel + match) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function generatedTemporaryColor(index: number): string {
+  const hue = (index * 137.508) % 360;
+  const saturation = 0.6 + (index % 4) * 0.08;
+  const lightness = 0.5 + (Math.floor(index / 4) % 5) * 0.04;
+  return hslToHex(hue, saturation, lightness);
+}
 
 let nextTemporary = 0;
 
@@ -216,15 +246,26 @@ export class TerminalEvents {
     ];
   }
 
+  /** First palette colour unused by any saved rule (on any platform) or temporary event. */
+  private temporaryColor(): string {
+    const used = new Set<string>();
+    for (const rule of getTerminalEvents().rules) used.add(rule.color.toLowerCase());
+    for (const entry of this.temporary) used.add(entry.color.toLowerCase());
+    const paletteColor = TEMPORARY_COLORS.find((candidate) => !used.has(candidate));
+    if (paletteColor) return paletteColor;
+    for (let index = 0; ; index += 1) {
+      const candidate = generatedTemporaryColor(index);
+      if (!used.has(candidate)) return candidate;
+    }
+  }
+
   /** Add a literal text match for this session. Returns false when ignored. */
   addTemporary(owner: string, text: string): boolean {
     if (owner !== this.owner || !getTerminalEvents().enabled) return false;
     const value = text.trim().slice(0, 256);
     if (!value || this.temporary.length >= TEMPORARY_LIMIT) return false;
     if (this.temporary.some((entry) => entry.text.toLowerCase() === value.toLowerCase())) return false;
-    const used = new Set(this.temporary.map((entry) => entry.color));
-    const color = TEMPORARY_COLORS.find((candidate) => !used.has(candidate))
-      ?? TEMPORARY_COLORS[this.temporary.length % TEMPORARY_COLORS.length];
+    const color = this.temporaryColor();
     this.temporary.push({ id: `temporary-${++nextTemporary}`, text: value, color, visible: true });
     this.invalidate();
     this.dirty = true;
