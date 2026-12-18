@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/bonzo81/comnd/compare/v0.11.0...v0.12.0) (2026-12-18)
+
+
+### Features
+
+* **ssh-link:** add opt-in ssh:// link handling ([#359](https://github.com/bonzo81/comnd/issues/359)) ([41cad7b](https://github.com/bonzo81/comnd/commit/41cad7bbe029da8781b35150cf0df73e2de6c2c4))
+
+
+### Bug Fixes
+
+* **deps:** resolve npm Dependabot alerts for css-what and minimatch ([#356](https://github.com/bonzo81/comnd/issues/356)) ([7c0e0cb](https://github.com/bonzo81/comnd/commit/7c0e0cb03d75f204c9c08baec9d3abff3ac63cf6))
+* **terminal-events:** avoid colour reuse for temporary events ([#355](https://github.com/bonzo81/comnd/issues/355)) ([0948148](https://github.com/bonzo81/comnd/commit/0948148b9432d0959df84388bd4758b8052b095a))
+
 ## [0.11.0](https://github.com/bonzo81/comnd/compare/v0.10.0...v0.11.0) (2026-12-15)
 
 
