@@ -86,8 +86,11 @@ default.
   redirect the attempt. Duplicate-session detection and focusing use the host
   id plus the effective username, so a link for a different account on the
   same saved host opens its own session. The link handler and confirmation
-  settings are re-read after async waits, so turning handling off while the
-  dialog is open stops the link from connecting.
+  settings are re-read after host lookup and the dialog, and again immediately
+  before dispatch through the tab router (including after a duplicate-session
+  prompt). Turning handling off, or restoring confirmation on a link that was
+  admitted without it, aborts the first link-originated attempt with a visible
+  message instead of connecting under the earlier policy.
 
 **Why this needs a written decision.** The Windows registration shape, the
 macOS static declaration with a runtime gate, and the "never re-enable on

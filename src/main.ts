@@ -1160,7 +1160,11 @@ class App {
    * that already has a live session may open a second one, focus the existing
    * one, or prompt (issue #67).
    */
-  private async onConnect(host: Host, onConnected?: () => void) {
+  private async onConnect(
+    host: Host,
+    onConnected?: () => void,
+    beforeDispatch?: () => Promise<boolean>,
+  ) {
     // A chassis row is a tree node with no address of its own: its members
     // are the connect targets. A NetBox device with no primary IP is listed
     // for visibility only. Both leave the host-list keys as connectToHost()
@@ -1214,6 +1218,7 @@ class App {
         const action = resolveDuplicateSessionAction({ policy, limit });
 
         if (action === "focus") {
+          if (beforeDispatch && !(await beforeDispatch())) return;
           if (this.focusExistingSession(host)) onConnected?.();
           return;
         }
@@ -1247,6 +1252,7 @@ class App {
             return;
           }
           if (result.choice === "focus") {
+            if (beforeDispatch && !(await beforeDispatch())) return;
             if (this.focusExistingSession(host)) onConnected?.();
             return;
           }
@@ -1256,6 +1262,7 @@ class App {
       }
     }
 
+    if (beforeDispatch && !(await beforeDispatch())) return;
     this.openSession(host, onConnected);
   }
 
@@ -1972,6 +1979,28 @@ class App {
     }
   }
 
+  /**
+   * Final policy check before a link-originated connection reaches the tab
+   * router. Link admission is not a one-shot snapshot: the handler may be
+   * turned off, or confirmation turned back on, while host lookup or a
+   * duplicate-session prompt is pending.
+   */
+  private async ensureSshLinkDispatchAllowed(confirmed: boolean): Promise<boolean> {
+    const config = await this.readSshLinkConfig();
+    if (!config) return false;
+    if (!config.ssh_link_handler) {
+      log.info(LogTag.Ssh, "Ignoring ssh:// link because the handler is off");
+      showToast("ssh:// link handling is off — the link was not opened", "info", 6000);
+      return false;
+    }
+    if (config.confirm_ssh_link && !confirmed) {
+      log.info(LogTag.Ssh, "Aborting ssh:// link because confirmation was turned on");
+      showToast("ssh:// link confirmation is on — open the link again to confirm", "info", 6000);
+      return false;
+    }
+    return true;
+  }
+
   private async persistSshLinkConfirmOff(): Promise<void> {
     try {
       await setConfirmSshLink(false);
@@ -2041,13 +2070,7 @@ class App {
       if (result.action !== "connect") return;
 
       // Settings may have changed while the dialog was open.
-      const latest = await this.readSshLinkConfig();
-      if (!latest) return;
-      if (!latest.ssh_link_handler) {
-        log.info(LogTag.Ssh, "Ignoring confirmed ssh:// link because the handler is off");
-        showToast("ssh:// link handling is off — the link was not opened", "info", 6000);
-        return;
-      }
+      if (!(await this.ensureSshLinkDispatchAllowed(true))) return;
 
       const checked = validateSshLinkUsername(result.username);
       if (!checked.ok) {
@@ -2058,7 +2081,9 @@ class App {
       const onConnected = result.dontAskAgain
         ? () => { void this.persistSshLinkConfirmOff(); }
         : undefined;
-      await this.onConnect(resolved.host, onConnected);
+      await this.onConnect(resolved.host, onConnected, () =>
+        this.ensureSshLinkDispatchAllowed(true),
+      );
       return;
     }
 
@@ -2077,7 +2102,9 @@ class App {
       return;
     }
     const resolved = resolveSshLinkHost(link, savedHost, checked.username);
-    await this.onConnect(resolved.host);
+    await this.onConnect(resolved.host, undefined, () =>
+      this.ensureSshLinkDispatchAllowed(false),
+    );
   }
 
   // ─── Side panel (docs/plans/066-plan-side-panel-undock.md) ─────────
