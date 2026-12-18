@@ -20,6 +20,8 @@ tauri-plugin-dialog = "~2.8"
 # P1.4 — in-app updater (minisign) + relaunch after install (ADR-006)
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # serde_yml's libyml backend is unsound and unmaintained (GHSA-gfxp-f68g-8x78,
@@ -53,6 +55,13 @@ keyring = { version = "3", features = ["windows-native", "apple-native", "linux-
 # single copy alongside tauri-plugin-updater 2.14.1's `zip = "9"`.
 zip = "9"
 russh-sftp = "4"
+
+[target.'cfg(windows)'.dependencies]
+# Per-user `ssh` protocol registration: ProgID + Capabilities + RegisteredApplications,
+# so Comnd is listed in Windows Settings alongside other ssh:// handlers.
+windows-registry = "0.6"
+# SHChangeNotify(SHCNE_ASSOCCHANGED) refreshes Windows Settings after registration changes.
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 
 [dev-dependencies]
 # Paused-clock tests (issue #190) need `tokio::time::pause`; features unify with

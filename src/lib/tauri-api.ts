@@ -43,6 +43,15 @@ export interface Host {
   netbox_chassis_members?: string[] | null;
   /** Host id of the chassis host a NetBox member is nested beneath. */
   parent_host_id?: string | null;
+  /** Transient connection target carried from an ssh:// link; never persisted. */
+  link_target?: SshLinkTarget | null;
+}
+
+/** Transient target from a validated ssh:// link (issue #358). */
+export interface SshLinkTarget {
+  hostname: string;
+  port: number;
+  username: string | null;
 }
 
 /** Legacy SSH algorithm families offered after russh's modern defaults. */
@@ -303,12 +312,14 @@ export async function sshConnect(params: {
   cols: number;
   rows: number;
   sessionId: number;
+  linkTarget?: SshLinkTarget | null;
 }): Promise<void> {
   return invoke<void>("ssh_connect", {
     hostId: params.hostId,
     cols: params.cols,
     rows: params.rows,
     sessionId: params.sessionId,
+    linkTarget: params.linkTarget ?? null,
   });
 }
 
@@ -418,6 +429,10 @@ export interface AppConfig {
   session_log_dir: string | null;
   /** Reconnect a session that dropped for a network reason (issue #329). */
   auto_reconnect: boolean;
+  /** Opt-in OS handler for ssh:// links (issue #358). */
+  ssh_link_handler: boolean;
+  /** Ask before connecting from an incoming ssh:// link (issue #358). */
+  confirm_ssh_link: boolean;
   /** User shortcut overrides (docs/specs/11): action id -> canonical combo. */
   shortcuts?: Record<string, string>;
   /** Side panel home and geometry (docs/plans/066). */
@@ -473,6 +488,21 @@ export async function setSessionLogTimestamps(enabled: boolean): Promise<void> {
 
 export async function setAutoReconnect(enabled: boolean): Promise<void> {
   return invoke<void>("set_auto_reconnect", { enabled });
+}
+
+/** Register or unregister the per-user ssh:// handler and persist the choice. */
+export async function setSshLinkHandler(enabled: boolean): Promise<void> {
+  return invoke<void>("set_ssh_link_handler", { enabled });
+}
+
+/** Persist whether incoming ssh:// links ask before connecting. */
+export async function setConfirmSshLink(enabled: boolean): Promise<void> {
+  return invoke<void>("set_confirm_ssh_link", { enabled });
+}
+
+/** Drain raw ssh:// URLs queued by cold start, forwarding or macOS events. */
+export async function takePendingSshLinks(): Promise<string[]> {
+  return invoke<string[]>("take_pending_ssh_links");
 }
 
 export async function setSessionLogDir(dir: string | null): Promise<void> {

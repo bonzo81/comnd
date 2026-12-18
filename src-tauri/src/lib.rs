@@ -24,6 +24,7 @@ mod replay;
 mod secrets;
 mod session_log;
 mod sftp;
+mod ssh_link;
 mod state;
 #[cfg(any(debug_assertions, test))]
 pub mod test_server;
@@ -576,6 +577,13 @@ pub fn run() {
     let data_dir: std::path::PathBuf = data_dir.unwrap_or_else(|_| std::path::PathBuf::from("."));
 
     tauri::Builder::default()
+        // Single-instance must be registered first so a second launch forwards
+        // its arguments (including ssh:// links) to this window instead of
+        // starting another app.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            ssh_link::handle_single_instance_args(app, &args);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         // P1.4 â€” in-app updater (minisign-signed; ADR-006) + relaunch after install.
         // The updater plugin has no `init()`; it is configured via tauri.conf.json and
@@ -637,6 +645,8 @@ pub fn run() {
             app.manage(panel::PanelGeometryWriter::default());
             panel::attach_main_window_cleanup(app.handle());
 
+            ssh_link::startup(app.handle());
+
             Ok(())
         })
         .invoke_handler({
@@ -679,6 +689,9 @@ pub fn run() {
                 config::set_session_logging,
                 config::set_session_log_timestamps,
                 config::set_auto_reconnect,
+                config::set_ssh_link_handler,
+                config::set_confirm_ssh_link,
+                ssh_link::take_pending_ssh_links,
                 config::set_log_file_path,
                 config::get_log_status,
                 config::log_frontend,

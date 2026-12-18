@@ -960,3 +960,82 @@ describe("TerminalView auto-reconnect (#329)", () => {
     expect(priv.reconnectLoop.state).toEqual({ kind: "waiting", attempt: 2, delayMs: 2_000 });
   });
 });
+
+/**
+ * PR #359 review: a link that focused an existing session still connecting
+ * must not persist "Don't ask me again" until that session connects. A failed
+ * attempt leaves the choice unconfirmed; an already-connected session reports
+ * success at once.
+ */
+describe("TerminalView connected-once callbacks", () => {
+  function makeConnectingView() {
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const priv = view as unknown as {
+      channel: { state: string; sessionId: number };
+      host: Host | null;
+      status: string;
+      handleSessionEvent(e: SessionEvent): void;
+    };
+    priv.channel = { state: "disconnected", sessionId: 1 };
+    priv.host = testHost;
+    return { view, priv };
+  }
+
+  it("waits for a connecting session to connect, then fires the callback once", () => {
+    const { view, priv } = makeConnectingView();
+    const onConnected = vi.fn();
+
+    view.whenConnected(onConnected);
+    expect(onConnected).not.toHaveBeenCalled();
+
+    priv.handleSessionEvent({ type: "connected" });
+    expect(onConnected).toHaveBeenCalledTimes(1);
+
+    priv.handleSessionEvent({ type: "connected" });
+    expect(onConnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire a focused connecting session's callback when the attempt fails", () => {
+    const { view, priv } = makeConnectingView();
+    const onConnected = vi.fn();
+
+    view.whenConnected(onConnected);
+    priv.handleSessionEvent({ type: "error", reason: "authentication failed" });
+
+    expect(priv.status).toBe("error");
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it("fires immediately when the focused session is already connected", () => {
+    const { view, priv } = makeConnectingView();
+    priv.handleSessionEvent({ type: "connected" });
+
+    const onConnected = vi.fn();
+    view.whenConnected(onConnected);
+
+    expect(onConnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an existing one-shot callback armed on the view", () => {
+    const { view, priv } = makeConnectingView();
+    const first = vi.fn();
+    const second = vi.fn();
+
+    view.whenConnected(first);
+    view.whenConnected(second);
+    priv.handleSessionEvent({ type: "connected" });
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a callback once the view is no longer live", () => {
+    const { view, priv } = makeConnectingView();
+    priv.handleSessionEvent({ type: "error", reason: "authentication failed" });
+
+    const onConnected = vi.fn();
+    view.whenConnected(onConnected);
+
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+});

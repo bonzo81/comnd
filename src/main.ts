@@ -30,7 +30,15 @@ import {
   type SessionLifecycle,
 } from "./lib/duplicate-session";
 import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
-import { getAppConfig, openUrl, setDuplicateSessionPolicy } from "./lib/tauri-api";
+import {
+  getAppConfig, getHosts, openUrl, setConfirmSshLink, setDuplicateSessionPolicy,
+  takePendingSshLinks, type AppConfig,
+} from "./lib/tauri-api";
+import { openSshLinkDialog } from "./lib/ssh-link-dialog";
+import {
+  connectAccountKey, findMatchingHost, formatSshLinkEndpoint, isSameConnectAccount, parseSshLink,
+  resolveSshLinkHost, validateSshLinkUsername,
+} from "./lib/ssh-link";
 import { getTerminalEvents } from "./lib/terminal-event-rules";
 import { setSidePanelEventsEnabled } from "./lib/side-panel";
 import { getAppTheme, setAppTheme } from "./lib/theme";
@@ -110,6 +118,7 @@ class App {
   private settingsWrapper: HTMLElement;
   private settingsScreen: SettingsScreen;
   private settingsItemId = "general";
+  private sshLinkQueue: Promise<void> = Promise.resolve();
   private replayWrapper: HTMLElement | null = null;
   private replayScreen: ReplayScreen | null = null;
   private contentCol: HTMLElement;
@@ -375,6 +384,7 @@ class App {
     void initShortcuts();
     this.registerGlobalShortcuts();
     this.initSidePanelBridge();
+    this.initSshLinkBridge();
     this.renderTitleBar();
     this.renderStatusBar();
     // P1.4 — check for updates on startup (silent; indicator shows only if one exists).
@@ -1150,7 +1160,11 @@ class App {
    * that already has a live session may open a second one, focus the existing
    * one, or prompt (issue #67).
    */
-  private async onConnect(host: Host) {
+  private async onConnect(
+    host: Host,
+    onConnected?: () => void,
+    beforeDispatch?: () => Promise<boolean>,
+  ) {
     // A chassis row is a tree node with no address of its own: its members
     // are the connect targets. A NetBox device with no primary IP is listed
     // for visibility only. Both leave the host-list keys as connectToHost()
@@ -1178,15 +1192,16 @@ class App {
     // Only live sessions count as "already connected": a failed attempt keeps
     // its tab open for Retry but holds no SSH session, so it must neither
     // trigger the prompt nor be focused instead of connecting.
+    const accountKey = connectAccountKey(host);
     const openForHost = [...this.tabs.values()].filter(
-      (t) => t.host.id === host.id && isLiveSession(t.view.connectionStatus),
+      (t) => isSameConnectAccount(t.host, host) && isLiveSession(t.view.connectionStatus),
     );
 
     if (openForHost.length > 0) {
       // One prompt per host at a time — a second connect while the dialog is
       // up would stack a second dialog and leave a request hanging.
-      if (this.pendingDuplicatePrompt.has(host.id)) return;
-      this.pendingDuplicatePrompt.add(host.id);
+      if (this.pendingDuplicatePrompt.has(accountKey)) return;
+      this.pendingDuplicatePrompt.add(accountKey);
       try {
         let policy: DuplicateSessionPolicy = "ask";
         // null = the cap could not be read; that is unknown, not unlimited.
@@ -1203,7 +1218,8 @@ class App {
         const action = resolveDuplicateSessionAction({ policy, limit });
 
         if (action === "focus") {
-          this.focusExistingSession(host.id);
+          if (beforeDispatch && !(await beforeDispatch())) return;
+          this.focusExistingSession(host, onConnected);
           return;
         }
 
@@ -1236,16 +1252,18 @@ class App {
             return;
           }
           if (result.choice === "focus") {
-            this.focusExistingSession(host.id);
+            if (beforeDispatch && !(await beforeDispatch())) return;
+            this.focusExistingSession(host, onConnected);
             return;
           }
         }
       } finally {
-        this.pendingDuplicatePrompt.delete(host.id);
+        this.pendingDuplicatePrompt.delete(accountKey);
       }
     }
 
-    this.openSession(host);
+    if (beforeDispatch && !(await beforeDispatch())) return;
+    this.openSession(host, onConnected);
   }
 
   /**
@@ -1263,16 +1281,22 @@ class App {
     if (this.currentView === "connections") this.hostScreen.rebindGlobalKeys();
   }
 
-  /** Activate the oldest live session for a host. */
-  private focusExistingSession(hostId: string) {
-    const candidates = [...this.tabs.values()].filter((t) => t.host.id === hostId);
+  /**
+   * Activate the oldest live session for a host and account. When a live
+   * session is focused, run `onConnected` only once it is actually connected:
+   * an already-connected session fires now, while one still connecting waits
+   * for its `connected` event, so a failed attempt never persists a preference.
+   */
+  private focusExistingSession(host: Host, onConnected?: () => void): void {
+    const candidates = [...this.tabs.values()].filter((t) => isSameConnectAccount(t.host, host));
     // Prefer a live session; fall back to any tab so the choice is never a
     // no-op if the session died while the prompt was open.
-    const existing =
-      candidates.find((t) => isLiveSession(t.view.connectionStatus)) ?? candidates[0];
+    const live = candidates.find((t) => isLiveSession(t.view.connectionStatus));
+    const existing = live ?? candidates[0];
     if (!existing) return;
     this.activateTab(existing.sessionId);
     this.showView("terminal");
+    if (live && onConnected) live.view.whenConnected(onConnected);
   }
 
   /**
@@ -1300,7 +1324,7 @@ class App {
   }
 
   /** Create an independent session and its own tab. */
-  private openSession(host: Host) {
+  private openSession(host: Host, onConnected?: () => void) {
     // The tab is keyed by the session id, so it must exist before the view.
     // The id is minted here and handed to the SSH channel; a reconnect inside
     // TerminalView mints a fresh transport id while the tab keeps this key.
@@ -1344,6 +1368,7 @@ class App {
     view.onControlsChange = () => {
       if (this.controlsMenuEl) this.syncTerminalControlsMenu();
     };
+    view.onConnectedOnce = onConnected ?? null;
     view.mount(wrapper);
 
     this.tabs.set(sessionId, { sessionId, host, view, wrapper });
@@ -1914,6 +1939,174 @@ class App {
   private closeShortcutsModal() {
     this.showShortcuts = false;
     this.renderShortcutsModal();
+  }
+
+  // ─── ssh:// link handling (issue #358) ─────────────────────────────
+
+  /**
+   * Rust owns OS registration, argv capture and forwarding and queues raw
+   * URLs; the frontend gates on the persisted opt-in, validates every URL and
+   * opens the confirmation dialog or connects through the normal entry point.
+   */
+  private initSshLinkBridge(): void {
+    void (async () => {
+      try {
+        await listen("comnd:ssh-link", () => {
+          this.enqueueSshLinkDrain();
+        });
+      } catch (err) {
+        log.warn(LogTag.Ssh, "Could not listen for ssh:// links:", err);
+      }
+      // Attach the listener before draining so a link queued during startup
+      // cannot slip into the gap between the first drain and registration.
+      this.enqueueSshLinkDrain();
+    })();
+  }
+
+  private enqueueSshLinkDrain(): void {
+    this.sshLinkQueue = this.sshLinkQueue
+      .then(() => this.drainPendingSshLinks())
+      .catch((err) => {
+        log.warn(LogTag.Ssh, "ssh:// link handling failed:", err);
+      });
+  }
+
+  private async readSshLinkConfig(): Promise<AppConfig | null> {
+    try {
+      return await getAppConfig();
+    } catch (err) {
+      log.warn(LogTag.Ssh, "Could not read ssh:// link settings:", err);
+      showToast("Could not check ssh:// link settings", "error", 6000);
+      return null;
+    }
+  }
+
+  /**
+   * Final policy check before a link-originated connection reaches the tab
+   * router. Link admission is not a one-shot snapshot: the handler may be
+   * turned off, or confirmation turned back on, while host lookup or a
+   * duplicate-session prompt is pending.
+   */
+  private async ensureSshLinkDispatchAllowed(confirmed: boolean): Promise<boolean> {
+    const config = await this.readSshLinkConfig();
+    if (!config) return false;
+    if (!config.ssh_link_handler) {
+      log.info(LogTag.Ssh, "Ignoring ssh:// link because the handler is off");
+      showToast("ssh:// link handling is off — the link was not opened", "info", 6000);
+      return false;
+    }
+    if (config.confirm_ssh_link && !confirmed) {
+      log.info(LogTag.Ssh, "Aborting ssh:// link because confirmation was turned on");
+      showToast("ssh:// link confirmation is on — open the link again to confirm", "info", 6000);
+      return false;
+    }
+    return true;
+  }
+
+  private async persistSshLinkConfirmOff(): Promise<void> {
+    try {
+      await setConfirmSshLink(false);
+      await this.settingsScreen.reloadConfig();
+    } catch (err) {
+      log.warn(LogTag.Ssh, "Could not save ssh:// link confirmation setting:", err);
+      showToast("Could not save the ssh:// link confirmation setting", "error", 6000);
+    }
+  }
+
+  private async drainPendingSshLinks(): Promise<void> {
+    for (;;) {
+      let urls: string[];
+      try {
+        urls = await takePendingSshLinks();
+      } catch (err) {
+        log.warn(LogTag.Ssh, "Could not read pending ssh:// links:", err);
+        return;
+      }
+      if (urls.length === 0) return;
+
+      for (const raw of urls) {
+        const config = await this.readSshLinkConfig();
+        if (!config) return;
+        if (!config.ssh_link_handler) {
+          log.info(LogTag.Ssh, "Ignoring incoming ssh:// link because the handler is off");
+          return;
+        }
+        await this.handleSshLink(raw);
+      }
+    }
+  }
+
+  private async handleSshLink(raw: string): Promise<void> {
+    const parsed = parseSshLink(raw);
+    if (!parsed.ok) {
+      log.warn(LogTag.Ssh, `Rejected incoming ssh:// link: ${parsed.error}`);
+      showToast(`Could not open ssh:// link: ${parsed.error}`, "error", 8000);
+      return;
+    }
+    const { link } = parsed;
+
+    let hosts: readonly Host[] = [];
+    try {
+      hosts = await getHosts();
+    } catch (err) {
+      log.warn(LogTag.Ssh, "Could not load hosts for ssh:// link matching:", err);
+      hosts = this.navPanel.getHosts();
+    }
+    const savedHost = findMatchingHost(hosts, link);
+    const initialUsername = (link.username ?? savedHost?.username ?? "").trim();
+
+    // Settings may have changed while hosts were loading.
+    const config = await this.readSshLinkConfig();
+    if (!config) return;
+    if (!config.ssh_link_handler) {
+      log.info(LogTag.Ssh, "Ignoring incoming ssh:// link because the handler is off");
+      return;
+    }
+
+    if (config.confirm_ssh_link) {
+      const result = await openSshLinkDialog({
+        link,
+        initialUsername,
+        savedHostName: savedHost?.display_name ?? null,
+      });
+      if (result.action !== "connect") return;
+
+      // Settings may have changed while the dialog was open.
+      if (!(await this.ensureSshLinkDispatchAllowed(true))) return;
+
+      const checked = validateSshLinkUsername(result.username);
+      if (!checked.ok) {
+        showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
+        return;
+      }
+      const resolved = resolveSshLinkHost(link, savedHost, checked.username);
+      const onConnected = result.dontAskAgain
+        ? () => { void this.persistSshLinkConfirmOff(); }
+        : undefined;
+      await this.onConnect(resolved.host, onConnected, () =>
+        this.ensureSshLinkDispatchAllowed(true),
+      );
+      return;
+    }
+
+    if (!initialUsername) {
+      const endpoint = formatSshLinkEndpoint(link);
+      showToast(
+        `Could not open ssh://${endpoint}: no username was given and no saved connection has one`,
+        "error",
+        8000,
+      );
+      return;
+    }
+    const checked = validateSshLinkUsername(initialUsername);
+    if (!checked.ok) {
+      showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
+      return;
+    }
+    const resolved = resolveSshLinkHost(link, savedHost, checked.username);
+    await this.onConnect(resolved.host, undefined, () =>
+      this.ensureSshLinkDispatchAllowed(false),
+    );
   }
 
   // ─── Side panel (docs/plans/066-plan-side-panel-undock.md) ─────────

@@ -283,7 +283,8 @@ select.form-input {
 }
 
 /* ─── Duplicate-session dialog ──────────────────────────────────── */
-.duplicate-session-remember-row {
+.duplicate-session-remember-row,
+.ssh-link-remember-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -293,9 +294,28 @@ select.form-input {
   cursor: pointer;
 }
 
-.duplicate-session-remember-row input[type="checkbox"] {
+.duplicate-session-remember-row input[type="checkbox"],
+.ssh-link-remember-row input[type="checkbox"] {
   accent-color: var(--color-accent);
   flex-shrink: 0;
+}
+
+/* ─── ssh:// link confirmation dialog (issue #358) ─────────────────── */
+.ssh-link-field {
+  display: block;
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.ssh-link-field > span {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-1);
+}
+
+.ssh-link-dialog .modal-intro {
+  margin-bottom: var(--space-2);
 }
 
 .duplicate-session-limit {

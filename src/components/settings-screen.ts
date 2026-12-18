@@ -12,6 +12,7 @@ import {
   getAppConfig, saveLlmSettings, testLlmConnection, setLogLevel,
   setLogMaxSize, setLogFilePath, setMaxSessions, setDuplicateSessionPolicy, setShortcutOverrides, exportData, importData,
   setSessionLogging, setSessionLogTimestamps, setSessionLogDir, getSessionLogDir, setAutoReconnect,
+  setSshLinkHandler, setConfirmSshLink,
   scanMerge, applyMerge, restartApp, MergeConflict,
   AppConfig, listProviders, getProviderState,
   saveProviderConfig, saveProviderSecret, ProviderInfo, ProviderState,
@@ -36,7 +37,10 @@ import {
   setTimestampFormat,
   TimestampFormat,
 } from "../lib/timestamps";
-import { checkForUpdatesNow, currentUpdateAction, getUpdateStatus, subscribeUpdates } from "../lib/updater";
+import {
+  checkForUpdatesNow, currentUpdateAction, detectPlatform, getUpdateStatus, subscribeUpdates,
+  UpdatePlatform,
+} from "../lib/updater";
 import { getSearchIncludeTags, setSearchIncludeTags } from "../lib/search-prefs";
 import { normalizeDuplicateSessionPolicy } from "../lib/duplicate-session";
 import { ConfigSaveDescriptor, ConfigSaver } from "../lib/config-save";
@@ -115,6 +119,17 @@ const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
  *  panes so both read the same. Colour comes from the import-test-* rules. */
 function inlineStatusClass(kind: "ok" | "err" | "progress" | ""): string {
   return `settings-inline-status${kind ? ` import-test-${kind}` : ""}`;
+}
+
+/** Help text for the ssh:// handler toggle, accurate per platform. */
+export function sshLinkHandlerHelp(platform: UpdatePlatform = detectPlatform()): string {
+  if (platform === "darwin") {
+    return "Lets Comnd open incoming ssh:// links. Turning this off stops Comnd acting on links; macOS declares the ssh:// scheme in the app bundle, so the toggle cannot remove it there.";
+  }
+  if (platform === "windows") {
+    return "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it. On Windows, if another app also handles ssh:// links, choose Comnd as the default in Windows Settings.";
+  }
+  return "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it.";
 }
 
 export class SettingsScreen {
@@ -547,6 +562,13 @@ export class SettingsScreen {
         ${this.switchRow("auto-reconnect", "Reconnect lost sessions",
           "When the network drops an open session, tries again after 1s, 2s, 4s, 8s, 15s and 30s. Stops after 6 tries, or at once if the connection keeps dropping within 15 seconds. A keystroke or Give up stops it.",
           this.config?.auto_reconnect ?? true)}
+        ${this.group("SSH links")}
+        ${this.switchRow("ssh-link-handler", "Handle ssh:// links",
+          sshLinkHandlerHelp(),
+          this.config?.ssh_link_handler ?? false)}
+        ${this.switchRow("confirm-ssh-link", "Confirm before connecting from ssh:// links",
+          "Opens a connection dialog for incoming ssh:// links. When off, valid links connect straight away.",
+          this.config?.confirm_ssh_link ?? true)}
         ${this.group("Search")}
         ${this.switchRow("search-tags", "Search command tags",
           "When off, search matches command names and aliases only.", tagsOn)}
@@ -1396,6 +1418,26 @@ export class SettingsScreen {
     };
   }
 
+  private sshLinkHandlerDescriptor(enabled: boolean): ConfigSaveDescriptor<HTMLInputElement> {
+    const resolve = () => this.container?.querySelector<HTMLInputElement>("#ssh-link-handler") ?? null;
+    return {
+      field: { key: "ssh_link_handler", failure: "Failed to save ssh:// link handling" },
+      get control() { return resolve(); },
+      write: () => setSshLinkHandler(enabled),
+      apply: (config, input) => { input.checked = config?.ssh_link_handler ?? false; },
+    };
+  }
+
+  private confirmSshLinkDescriptor(enabled: boolean): ConfigSaveDescriptor<HTMLInputElement> {
+    const resolve = () => this.container?.querySelector<HTMLInputElement>("#confirm-ssh-link") ?? null;
+    return {
+      field: { key: "confirm_ssh_link", failure: "Failed to save ssh:// link confirmation" },
+      get control() { return resolve(); },
+      write: () => setConfirmSshLink(enabled),
+      apply: (config, input) => { input.checked = config?.confirm_ssh_link ?? true; },
+    };
+  }
+
   private sessionLogTimestampsDescriptor(enabled: boolean): ConfigSaveDescriptor<HTMLInputElement> {
     const resolve =
       () => this.container?.querySelector<HTMLInputElement>("#session-log-timestamps") ?? null;
@@ -1557,6 +1599,16 @@ export class SettingsScreen {
     this.container?.querySelector<HTMLInputElement>("#auto-reconnect")?.addEventListener("change", (e) => {
       const enabled = (e.target as HTMLInputElement).checked;
       void this.saver.save(this.autoReconnectDescriptor(enabled), enabled);
+    });
+
+    this.container?.querySelector<HTMLInputElement>("#ssh-link-handler")?.addEventListener("change", (e) => {
+      const enabled = (e.target as HTMLInputElement).checked;
+      void this.saver.save(this.sshLinkHandlerDescriptor(enabled), enabled);
+    });
+
+    this.container?.querySelector<HTMLInputElement>("#confirm-ssh-link")?.addEventListener("change", (e) => {
+      const enabled = (e.target as HTMLInputElement).checked;
+      void this.saver.save(this.confirmSshLinkDescriptor(enabled), enabled);
     });
 
     this.container?.querySelector<HTMLInputElement>("#session-log-timestamps")?.addEventListener("change", (e) => {
