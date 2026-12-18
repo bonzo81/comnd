@@ -91,7 +91,7 @@ import {
   AutoReconnector,
   type AutoReconnectStatus,
 } from "../lib/auto-reconnect";
-import type { SessionLifecycle } from "../lib/duplicate-session";
+import { isLiveSession, type SessionLifecycle } from "../lib/duplicate-session";
 import { AuthInputCollector } from "../lib/auth-input";
 import { ariaKeyShortcuts, ctrlByteForCombo, matches, resolvedCombo } from "../lib/shortcuts";
   import { confirmDialog } from "../lib/confirm-dialog";
@@ -1786,6 +1786,27 @@ export class TerminalView {
   }
 
   /**
+   * Run `callback` once when this session connects successfully. A view that
+   * is still connecting waits for its `connected` event, so a failed attempt
+   * never fires it; a dead view ignores it. Existing one-shot callbacks are
+   * preserved, and a callback already connected runs now.
+   */
+  whenConnected(callback: () => void): void {
+    if (this.status === "connected") {
+      this.runConnectedCallback(callback);
+      return;
+    }
+    if (!isLiveSession(this.status)) return;
+    const previous = this.onConnectedOnce;
+    this.onConnectedOnce = previous
+      ? () => {
+          this.runConnectedCallback(previous);
+          this.runConnectedCallback(callback);
+        }
+      : callback;
+  }
+
+  /**
    * True when an open menu or modal owns keyboard focus. An asynchronous
    * connection event must not move focus into xterm and leave a visible menu
    * unable to receive arrows and Enter.
@@ -2987,6 +3008,10 @@ export class TerminalView {
     const callback = this.onConnectedOnce;
     this.onConnectedOnce = null;
     if (!callback) return;
+    this.runConnectedCallback(callback);
+  }
+
+  private runConnectedCallback(callback: () => void) {
     try {
       callback();
     } catch (err) {

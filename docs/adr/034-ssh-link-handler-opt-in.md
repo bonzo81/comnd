@@ -78,8 +78,10 @@ default.
   opens the prefilled connection dialog (`src/lib/ssh-link-dialog.ts`);
   Cancel makes no attempt. "Don't ask me again" + Connect turns the confirm
   flag off only once the connection actually succeeds (or an existing live
-  session for that host and account is focused); a duplicate-session prompt
-  that is cancelled, a failed attempt or a closed tab leaves confirmation on.
+  session for that host and account is focused and already connected, while one
+  still connecting waits for its connection to succeed); a duplicate-session
+  prompt that is cancelled, a failed attempt or a closed tab leaves confirmation
+  on.
   The setting can be re-enabled in Settings. A saved host matching host+port
   supplies its settings and username, and the backend rechecks the saved
   endpoint before reusing it so a NetBox sync during the dialog cannot

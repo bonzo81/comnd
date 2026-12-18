@@ -1219,7 +1219,7 @@ class App {
 
         if (action === "focus") {
           if (beforeDispatch && !(await beforeDispatch())) return;
-          if (this.focusExistingSession(host)) onConnected?.();
+          this.focusExistingSession(host, onConnected);
           return;
         }
 
@@ -1253,7 +1253,7 @@ class App {
           }
           if (result.choice === "focus") {
             if (beforeDispatch && !(await beforeDispatch())) return;
-            if (this.focusExistingSession(host)) onConnected?.();
+            this.focusExistingSession(host, onConnected);
             return;
           }
         }
@@ -1282,19 +1282,21 @@ class App {
   }
 
   /**
-   * Activate the oldest live session for a host and account. Returns whether
-   * a live session was focused.
+   * Activate the oldest live session for a host and account. When a live
+   * session is focused, run `onConnected` only once it is actually connected:
+   * an already-connected session fires now, while one still connecting waits
+   * for its `connected` event, so a failed attempt never persists a preference.
    */
-  private focusExistingSession(host: Host): boolean {
+  private focusExistingSession(host: Host, onConnected?: () => void): void {
     const candidates = [...this.tabs.values()].filter((t) => isSameConnectAccount(t.host, host));
     // Prefer a live session; fall back to any tab so the choice is never a
     // no-op if the session died while the prompt was open.
     const live = candidates.find((t) => isLiveSession(t.view.connectionStatus));
     const existing = live ?? candidates[0];
-    if (!existing) return false;
+    if (!existing) return;
     this.activateTab(existing.sessionId);
     this.showView("terminal");
-    return live !== undefined;
+    if (live && onConnected) live.view.whenConnected(onConnected);
   }
 
   /**
