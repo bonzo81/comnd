@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use tauri_plugin_deep_link::DeepLinkExt;
 
+#[cfg(any(windows, target_os = "linux"))]
 use crate::state::AppState;
 
 /// Frontend listens for this event and then drains [`PENDING_LINKS`].
@@ -63,9 +64,10 @@ pub fn apply_handler_registration(app: &AppHandle, enabled: bool) -> Result<(), 
 pub fn startup(app: &AppHandle) {
     #[cfg(any(windows, target_os = "linux"))]
     {
-        // Repair the handler path after an app update if the user opted in.
-        // Never register when the flag is off: an update must not silently
-        // re-enable a choice the user turned off.
+        // Reconcile OS registration with the persisted choice. On enable this
+        // repairs the handler path after an app update; on disable it removes
+        // a registration left behind by an interrupted toggle or failed save,
+        // so an update can never silently re-enable the handler.
         let enabled = app
             .try_state::<AppState>()
             .and_then(|state| {
@@ -76,9 +78,11 @@ pub fn startup(app: &AppHandle) {
                     .map(|config| config.ssh_link_handler_enabled())
             })
             .unwrap_or(false);
-        if enabled {
-            if let Err(error) = apply_handler_registration(app, true) {
+        if let Err(error) = apply_handler_registration(app, enabled) {
+            if enabled {
                 log::warn!("Failed to restore ssh:// link handler registration: {error}");
+            } else {
+                log::warn!("Failed to remove stale ssh:// link handler registration: {error}");
             }
         }
 
@@ -177,6 +181,15 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+fn strip_balanced_quotes(value: &str) -> &str {
+    let trimmed = value.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    }
+}
+
 fn extract_ssh_link_candidates<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -184,8 +197,12 @@ where
 {
     args.into_iter()
         .filter_map(|arg| {
-            let trimmed = arg.as_ref().trim().trim_matches('"');
-            is_ssh_link(trimmed).then(|| trimmed.to_string())
+            let value = strip_balanced_quotes(arg.as_ref());
+            // An unmatched quote is kept so the frontend parser rejects it
+            // visibly instead of silently repairing a malformed link.
+            let looks_like_link =
+                is_ssh_link(value) || value.strip_prefix('"').is_some_and(is_ssh_link);
+            looks_like_link.then(|| value.to_string())
         })
         .collect()
 }
@@ -266,6 +283,7 @@ mod windows {
     }
 
     fn unregister_user() -> windows_registry::Result<()> {
+        let mut changed = false;
         if let Ok(registered) = CURRENT_USER
             .options()
             .read()
@@ -277,12 +295,15 @@ mod windows {
                 .is_ok_and(|value| value.eq_ignore_ascii_case(CAPABILITIES_PATH));
             if owned {
                 registered.remove_value(APP_NAME)?;
+                changed = true;
             }
         }
-        remove_tree_if_exists(CAPABILITIES_PATH)?;
-        remove_tree_if_exists(PROG_ID_PATH)?;
-        release_bare_class()?;
-        notify_associations_changed();
+        changed |= remove_tree_if_exists(CAPABILITIES_PATH)?;
+        changed |= remove_tree_if_exists(PROG_ID_PATH)?;
+        changed |= release_bare_class()?;
+        if changed {
+            notify_associations_changed();
+        }
         Ok(())
     }
 
@@ -314,19 +335,19 @@ mod windows {
         CURRENT_USER
             .create(format!(r"{BARE_CLASS_PATH}\shell\open\command"))?
             .set_string("", command_for_exe(exe))?;
-        remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\DefaultIcon"))?;
+        let _ = remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\DefaultIcon"))?;
         Ok(())
     }
 
     // Keep the bare scheme class alive if another handler advertises ssh://,
     // pointing it at that handler so Windows Settings still lists it. When
     // Comnd was the only handler, remove the class we own.
-    fn release_bare_class() -> windows_registry::Result<()> {
+    fn release_bare_class() -> windows_registry::Result<bool> {
         let Ok(class) = CURRENT_USER.options().read().write().open(BARE_CLASS_PATH) else {
-            return Ok(());
+            return Ok(false);
         };
         if !is_comnd_owned_bare_class(&class) {
-            return Ok(());
+            return Ok(false);
         }
         match other_ssh_handler() {
             Some(handler) => {
@@ -340,7 +361,7 @@ mod windows {
                             .set_string("", command)?;
                     }
                     None => {
-                        remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\shell"))?;
+                        let _ = remove_tree_if_exists(&format!(r"{BARE_CLASS_PATH}\shell"))?;
                     }
                 }
             }
@@ -348,7 +369,7 @@ mod windows {
                 CURRENT_USER.remove_tree(BARE_CLASS_PATH)?;
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     struct OtherSshHandler {
@@ -414,11 +435,13 @@ mod windows {
             || default.is_some_and(is_comnd_legacy_marker)
     }
 
-    fn remove_tree_if_exists(path: &str) -> windows_registry::Result<()> {
+    fn remove_tree_if_exists(path: &str) -> windows_registry::Result<bool> {
         if CURRENT_USER.open(path).is_ok() {
             CURRENT_USER.remove_tree(path)?;
+            Ok(true)
+        } else {
+            Ok(false)
         }
-        Ok(())
     }
 
     fn notify_associations_changed() {
@@ -531,6 +554,26 @@ mod tests {
                 "ssh://[2001:db8::1]:2222",
                 "SSH://user@switch:2200",
                 "ssh:not-a-valid-authority",
+            ]
+        );
+    }
+
+    #[test]
+    fn strips_only_a_balanced_quote_pair_and_preserves_unmatched_quotes() {
+        let args = [
+            r#""ssh://host""#,
+            r#"ssh://admin@host""#,
+            r#""ssh://host"#,
+            r#""ssh://host" extra"#,
+        ];
+        let found = extract_ssh_link_candidates(args);
+        assert_eq!(
+            found,
+            vec![
+                "ssh://host",
+                "ssh://admin@host\"",
+                "\"ssh://host",
+                "\"ssh://host\" extra",
             ]
         );
     }

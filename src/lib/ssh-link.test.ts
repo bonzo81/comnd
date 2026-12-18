@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { host } from "../../tests/harness";
 import {
-  findMatchingHost, formatSshLinkEndpoint, normalizeLinkHost, parseSshLink,
-  resolveSshLinkHost, validateSshLinkUsername,
+  connectAccountKey, effectiveConnectUsername, findMatchingHost, formatSshLinkEndpoint,
+  isSameConnectAccount, normalizeLinkHost, parseSshLink, resolveSshLinkHost,
+  validateSshLinkUsername,
 } from "./ssh-link";
 
 function parsed(input: string) {
@@ -115,6 +116,9 @@ describe("parseSshLink", () => {
       "ssh://[2001:db8::1]junk",
       "ssh://[not-ipv6]",
       "ssh://[2001:db8::1%25eth0]",
+      'ssh://host"',
+      'ssh://admin@host"',
+      '"ssh://host"',
     ]) {
       expect(parseSshLink(input).ok, input).toBe(false);
     }
@@ -219,5 +223,46 @@ describe("resolveSshLinkHost", () => {
     expect(normalizeLinkHost(" Core.Example.COM ")).toBe("core.example.com");
     expect(normalizeLinkHost("[2001:DB8::1]")).toBe("2001:db8::1");
     expect(normalizeLinkHost("010.0.0.1")).toBe("010.0.0.1");
+  });
+});
+
+describe("account-aware connection identity", () => {
+  it("uses the link username override when present", () => {
+    const saved = host({ id: "h-1", username: "saved" });
+    expect(effectiveConnectUsername(saved)).toBe("saved");
+    expect(
+      effectiveConnectUsername({
+        ...saved,
+        link_target: { hostname: "core", port: 22, username: "override" },
+      }),
+    ).toBe("override");
+    expect(
+      effectiveConnectUsername({
+        ...saved,
+        link_target: { hostname: "core", port: 22, username: null },
+      }),
+    ).toBe("saved");
+  });
+
+  it("matches only the same host id and effective account", () => {
+    const saved = host({ id: "h-1", hostname: "core", port: 22, username: "saved" });
+    const same = resolveSshLinkHost(parsed("ssh://saved@core"), saved).host;
+    const different = resolveSshLinkHost(parsed("ssh://admin@core"), saved).host;
+    const otherHost = host({ id: "h-2", hostname: "core", port: 22, username: "saved" });
+
+    expect(isSameConnectAccount(saved, same)).toBe(true);
+    expect(isSameConnectAccount(saved, different)).toBe(false);
+    expect(isSameConnectAccount(saved, otherHost)).toBe(false);
+    expect(connectAccountKey(saved)).toBe(connectAccountKey(same));
+    expect(connectAccountKey(saved)).not.toBe(connectAccountKey(different));
+  });
+
+  it("separates accounts on the same unsaved endpoint", () => {
+    const alice = resolveSshLinkHost(parsed("ssh://alice@core:2222"), null).host;
+    const bob = resolveSshLinkHost(parsed("ssh://bob@core:2222"), null).host;
+    const aliceAgain = resolveSshLinkHost(parsed("ssh://alice@core:2222"), null).host;
+
+    expect(isSameConnectAccount(alice, bob)).toBe(false);
+    expect(isSameConnectAccount(alice, aliceAgain)).toBe(true);
   });
 });

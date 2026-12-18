@@ -903,19 +903,21 @@ pub async fn set_ssh_link_handler(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
-    let previous = {
-        let config = state.config.lock().map_err(|e| e.to_string())?;
-        config.ssh_link_handler_enabled()
-    };
+    // Hold the config lock across the OS registration and the save so two
+    // concurrent toggles cannot interleave and leave the OS or the saved
+    // setting describing the other request. No await runs while it is held.
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let previous = config.ssh_link_handler_enabled();
     crate::ssh_link::apply_handler_registration(&app, enabled)?;
-    let saved = {
-        let mut config = state.config.lock().map_err(|e| e.to_string())?;
-        config.save_ssh_link_handler(enabled)
-    };
-    if let Err(error) = saved {
-        let _ = crate::ssh_link::apply_handler_registration(&app, previous);
+    if let Err(error) = config.save_ssh_link_handler(enabled) {
+        if let Err(rollback) = crate::ssh_link::apply_handler_registration(&app, previous) {
+            log::warn!(
+                "Failed to roll back ssh:// link handler registration after a config save failure: {rollback}"
+            );
+        }
         return Err(error);
     }
+    drop(config);
     log::info!("ssh:// link handler enabled: {}", enabled);
     Ok(())
 }

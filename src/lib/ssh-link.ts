@@ -93,6 +93,24 @@ export function normalizeLinkHost(raw: string): string {
   return normalizeDnsHost(host) ?? host.toLowerCase().replace(/\.$/, "");
 }
 
+/** Username a connection actually authenticates with (link override wins). */
+export function effectiveConnectUsername(host: Pick<Host, "username" | "link_target">): string {
+  return (host.link_target?.username ?? host.username).trim();
+}
+
+/** True when two host objects describe the same saved host and account. */
+export function isSameConnectAccount(
+  a: Pick<Host, "id" | "username" | "link_target">,
+  b: Pick<Host, "id" | "username" | "link_target">,
+): boolean {
+  return a.id === b.id && effectiveConnectUsername(a) === effectiveConnectUsername(b);
+}
+
+/** Duplicate-session guard key: the saved host plus the effective account. */
+export function connectAccountKey(host: Pick<Host, "id" | "username" | "link_target">): string {
+  return `${host.id}\u0000${effectiveConnectUsername(host)}`;
+}
+
 /** Human-readable host:port, bracketing IPv6 literals. */
 export function formatSshLinkEndpoint(link: Pick<SshLink, "host" | "port">): string {
   const host = link.host.includes(":") ? `[${link.host}]` : link.host;

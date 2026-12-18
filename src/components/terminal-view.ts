@@ -45,6 +45,7 @@ import { ReplaySaveDialog } from "./replay-save-dialog";
 import { substitute } from "../lib/replay";
 import { escHtml } from "../lib/format";
 import { log, LogTag } from "../lib/logger";
+import { isSameConnectAccount } from "../lib/ssh-link";
 import { showToast } from "../lib/toast";
 import { LineTracker } from "../lib/line-tracker";
 import { isLivePagerFooter, isPagerFooter } from "../lib/interactive-detection";
@@ -289,6 +290,8 @@ export class TerminalView {
   onModeChange: ((mode: string) => void) | null = null;
   /** Observer for the six controls' state (an open controls menu). */
   onControlsChange: (() => void) | null = null;
+  /** One-shot observer fired after the first successful connection in this view. */
+  onConnectedOnce: (() => void) | null = null;
 
   // Line/prompt tracking & suggestion pipeline (controller owns buffer/engine)
   private tracker: LineTracker;
@@ -1143,11 +1146,12 @@ export class TerminalView {
     // If this view is already connected to this host, just reattach — no
     // reconnect needed. Duplicate sessions get their own view, so this only
     // fires when the same view is asked to connect again.
-    if (this.channel.state === "connected" && this.host?.id === host.id) {
+    if (this.channel.state === "connected" && this.host && isSameConnectAccount(this.host, host)) {
       log.info(LogTag.Terminal, `Reattaching to existing session for '${host.display_name}'`);
       this.hideOverlay();
       this.hideDisconnectBanner();
       this.updateStatusBar("connected");
+      this.notifyConnectedOnce();
       this.terminal?.focus();
       return;
     }
@@ -1424,6 +1428,7 @@ export class TerminalView {
           );
         }
         this.refreshRegisteredFilesPanel();
+        this.notifyConnectedOnce();
         break;
       }
 
@@ -2978,7 +2983,19 @@ export class TerminalView {
 
   // ─── Cleanup ─────────────────────────────────────────────────────
 
+  private notifyConnectedOnce() {
+    const callback = this.onConnectedOnce;
+    this.onConnectedOnce = null;
+    if (!callback) return;
+    try {
+      callback();
+    } catch (err) {
+      log.warn(LogTag.Terminal, "Connected callback failed:", err);
+    }
+  }
+
   private cleanup() {
+    this.onConnectedOnce = null;
     this.events?.dispose();
     this.events = null;
     if (this.panelActive && getSidePanelState().mode === "events") {

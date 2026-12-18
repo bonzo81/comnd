@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createHarness } from "../../tests/harness";
 import type { AppConfig, NetBoxConfig } from "../lib/tauri-api";
 import type { ConfigSaveDescriptor } from "../lib/config-save";
-import { SettingsScreen } from "./settings-screen";
+import { SettingsScreen, sshLinkHandlerHelp } from "./settings-screen";
 import { enable as rcEnable, disable as rcDisable } from "../lib/reading-comfort";
 import { clearStorage, readStorage } from "../lib/storage";
 import {
@@ -1059,6 +1059,21 @@ describe("SettingsScreen — config save wiring (#148)", () => {
 
     expect(container.querySelector<HTMLInputElement>("#ssh-link-handler")!.checked).toBe(false);
     expect(container.querySelector<HTMLInputElement>("#confirm-ssh-link")!.checked).toBe(true);
+  });
+
+  it("describes ssh:// handler scope accurately per platform", () => {
+    const mac = sshLinkHandlerHelp("darwin");
+    expect(mac).toContain("app bundle");
+    expect(mac).toContain("stops Comnd acting");
+    expect(mac).not.toContain("unregisters");
+
+    const windows = sshLinkHandlerHelp("windows");
+    expect(windows).toContain("unregisters");
+    expect(windows).toContain("Windows Settings");
+
+    const linux = sshLinkHandlerHelp("linux");
+    expect(linux).toContain("unregisters");
+    expect(linux).not.toContain("Windows Settings");
   });
 
   it("does not save when the browse dialog is dismissed", async () => {

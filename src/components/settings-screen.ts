@@ -37,7 +37,10 @@ import {
   setTimestampFormat,
   TimestampFormat,
 } from "../lib/timestamps";
-import { checkForUpdatesNow, currentUpdateAction, getUpdateStatus, subscribeUpdates } from "../lib/updater";
+import {
+  checkForUpdatesNow, currentUpdateAction, detectPlatform, getUpdateStatus, subscribeUpdates,
+  UpdatePlatform,
+} from "../lib/updater";
 import { getSearchIncludeTags, setSearchIncludeTags } from "../lib/search-prefs";
 import { normalizeDuplicateSessionPolicy } from "../lib/duplicate-session";
 import { ConfigSaveDescriptor, ConfigSaver } from "../lib/config-save";
@@ -116,6 +119,17 @@ const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
  *  panes so both read the same. Colour comes from the import-test-* rules. */
 function inlineStatusClass(kind: "ok" | "err" | "progress" | ""): string {
   return `settings-inline-status${kind ? ` import-test-${kind}` : ""}`;
+}
+
+/** Help text for the ssh:// handler toggle, accurate per platform. */
+export function sshLinkHandlerHelp(platform: UpdatePlatform = detectPlatform()): string {
+  if (platform === "darwin") {
+    return "Lets Comnd open incoming ssh:// links. Turning this off stops Comnd acting on links; macOS declares the ssh:// scheme in the app bundle, so the toggle cannot remove it there.";
+  }
+  if (platform === "windows") {
+    return "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it. On Windows, if another app also handles ssh:// links, choose Comnd as the default in Windows Settings.";
+  }
+  return "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it.";
 }
 
 export class SettingsScreen {
@@ -550,7 +564,7 @@ export class SettingsScreen {
           this.config?.auto_reconnect ?? true)}
         ${this.group("SSH links")}
         ${this.switchRow("ssh-link-handler", "Handle ssh:// links",
-          "Registers Comnd as the handler for ssh:// links. Turning this off unregisters it. On Windows, if another app also handles ssh:// links, choose Comnd as the default in Windows Settings.",
+          sshLinkHandlerHelp(),
           this.config?.ssh_link_handler ?? false)}
         ${this.switchRow("confirm-ssh-link", "Confirm before connecting from ssh:// links",
           "Opens a connection dialog for incoming ssh:// links. When off, valid links connect straight away.",

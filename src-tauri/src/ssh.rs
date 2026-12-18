@@ -2391,6 +2391,58 @@ mod tests {
                 .expect_err("a channel error must stay an error");
         assert_eq!(error, "Failed to send data: channel closed");
     }
+
+    #[test]
+    fn link_endpoint_normalization_compares_equivalent_hosts() {
+        assert_eq!(normalize_link_endpoint_host("Example.COM."), "example.com");
+        assert_eq!(
+            normalize_link_endpoint_host("[2001:0db8::1]"),
+            normalize_link_endpoint_host("2001:db8::1")
+        );
+        assert_eq!(normalize_link_endpoint_host("192.0.2.1"), "192.0.2.1");
+        assert_eq!(normalize_link_endpoint_host("  "), "");
+    }
+
+    #[test]
+    fn link_target_rejects_a_changed_endpoint() {
+        let target = LinkTarget {
+            hostname: "2001:db8::1".to_string(),
+            port: 2222,
+            username: Some("admin".to_string()),
+        };
+        assert!(ensure_link_target_matches(&target, "[2001:0db8::1]", 2222).is_ok());
+        assert!(ensure_link_target_matches(&target, "2001:db8::2", 2222).is_err());
+        assert!(ensure_link_target_matches(&target, "2001:db8::1", 22).is_err());
+    }
+
+    #[test]
+    fn link_username_override_applies_before_netbox_validation() {
+        let mut device: netbox::NetBoxDeviceEntry = serde_json::from_value(serde_json::json!({
+            "netbox_id": 42,
+            "name": "sw1",
+            "address": "192.0.2.10",
+            "platform": "cisco-iosxe"
+        }))
+        .expect("minimal device should deserialize");
+        let cfg = netbox::NetBoxConfig {
+            default_credential: Some(crate::credentials::CredentialSource::Password),
+            ..Default::default()
+        };
+        assert!(
+            netbox::resolve_connect_params(&device, &cfg).is_err(),
+            "without a username or override, resolution should fail"
+        );
+        let target = LinkTarget {
+            hostname: "192.0.2.10".to_string(),
+            port: 22,
+            username: Some("  admin  ".to_string()),
+        };
+        apply_link_target_username_override(&mut device, Some(&target));
+        let p = netbox::resolve_connect_params(&device, &cfg)
+            .expect("the link username override should satisfy validation");
+        assert_eq!(p.username, "admin");
+        assert!(ensure_link_target_matches(&target, &p.hostname, p.port).is_ok());
+    }
 }
 
 // ─── SSH Commands ───────────────────────────────────────────────────
@@ -2403,6 +2455,53 @@ pub struct LinkTarget {
     pub hostname: String,
     pub port: u16,
     pub username: Option<String>,
+}
+
+fn normalize_link_endpoint_host(raw: &str) -> String {
+    let host = raw.trim();
+    if host.is_empty() {
+        return String::new();
+    }
+    if let Some(inner) = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return inner
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|_| host.to_ascii_lowercase());
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return ip.to_string();
+    }
+    let lower = host.to_ascii_lowercase();
+    lower.strip_suffix('.').map(str::to_string).unwrap_or(lower)
+}
+
+fn ensure_link_target_matches(
+    target: &LinkTarget,
+    hostname: &str,
+    port: u16,
+) -> Result<(), String> {
+    if target.port != port
+        || normalize_link_endpoint_host(&target.hostname) != normalize_link_endpoint_host(hostname)
+    {
+        return Err("The ssh:// link no longer matches the saved connection".to_string());
+    }
+    Ok(())
+}
+
+fn apply_link_target_username_override(
+    device: &mut netbox::NetBoxDeviceEntry,
+    link_target: Option<&LinkTarget>,
+) {
+    if let Some(username) = link_target
+        .and_then(|target| target.username.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        device.overlay.username = Some(username.to_string());
+    }
 }
 
 #[tauri::command]
@@ -2423,22 +2522,27 @@ pub async fn ssh_connect(
     let (hostname, port, username, credential, secret_key, legacy_ssh) = {
         let hosts = state.hosts.lock().map_err(|e| e.to_string())?;
         match hosts.get_all()?.into_iter().find(|h| h.id == host_id) {
-            Some(host) => (
-                host.hostname,
-                host.port,
-                link_target
-                    .as_ref()
-                    .and_then(|target| target.username.clone())
-                    .unwrap_or(host.username),
-                host.credential,
-                credentials::host_key(&host_id),
-                host.legacy_ssh,
-            ),
+            Some(host) => {
+                if let Some(target) = link_target.as_ref() {
+                    ensure_link_target_matches(target, &host.hostname, host.port)?;
+                }
+                (
+                    host.hostname,
+                    host.port,
+                    link_target
+                        .as_ref()
+                        .and_then(|target| target.username.clone())
+                        .unwrap_or(host.username),
+                    host.credential,
+                    credentials::host_key(&host_id),
+                    host.legacy_ssh,
+                )
+            }
             None if netbox::is_netbox_host_id(&host_id) => {
                 log::info!("Connecting to NetBox-sourced host {}", host_id);
                 // Clone the device out, then read source config separately
                 // (sequential locks — never nested).
-                let device = {
+                let mut device = {
                     drop(hosts);
                     let netbox = state.netbox.lock().map_err(|e| e.to_string())?;
                     netbox
@@ -2446,20 +2550,23 @@ pub async fn ssh_connect(
                         .filter(|d| d.enabled)
                         .ok_or_else(|| format!("Host not found: {}", host_id))?
                 };
+                apply_link_target_username_override(&mut device, link_target.as_ref());
                 let netbox_cfg = {
                     let config = state.config.lock().map_err(|e| e.to_string())?;
                     netbox::NetBoxConfig::from_json(config.host_source_config("netbox"))
                 };
 
-                // Overlay wins over source defaults (plan §6)
+                // Overlay wins over source defaults (plan §6). The link username
+                // override was applied to the cloned overlay so it counts as a
+                // configured username before required-field validation.
                 let p = netbox::resolve_connect_params(&device, &netbox_cfg)?;
+                if let Some(target) = link_target.as_ref() {
+                    ensure_link_target_matches(target, &p.hostname, p.port)?;
+                }
                 (
                     p.hostname,
                     p.port,
-                    link_target
-                        .as_ref()
-                        .and_then(|target| target.username.clone())
-                        .unwrap_or(p.username),
+                    p.username,
                     p.credential,
                     p.secret_key,
                     p.legacy_ssh,

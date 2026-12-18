@@ -37,11 +37,30 @@ default.
   claimed schemes. The Settings toggle then only persists the flag, and the
   frontend ignores incoming links when `ssh_link_handler` is off
   (`drainPendingSshLinks` in `src/main.ts`).
+- **macOS cannot reject some malformed ports.** macOS delivers incoming URLs
+  to the app as parsed `url::Url` values (`RunEvent::Opened { urls }`, through
+  tao), not as the original link text. `url::Url` drops an empty port
+  (`ssh://alice@router:` reaches Comnd as `ssh://alice@router`) and discards
+  invalid ports (`ssh://host:abc`, `ssh://host:70000`) before any Comnd
+  callback runs, so those malformed inputs cannot produce the visible
+  rejection that Windows and Linux give. Every URL that does reach Comnd is
+  still validated by `parseSshLink`. Closing this gap would require native
+  Apple Event intake of the raw string on both startup and later open events,
+  which the Tauri/tao API does not expose; it is left as a known limitation
+  rather than adding untested platform-specific code.
 - **The choice persists in config and is never re-enabled by an update.**
   `ssh_link_handler` is `false` by default and `confirm_ssh_link` is `true`
-  (`src-tauri/src/config.rs`). Startup re-applies registration only when the
-  stored flag is on, which also repairs the executable path after an update
-  (`ssh_link::startup`).
+  (`src-tauri/src/config.rs`). Startup reconciles OS registration with the
+  stored flag on Windows and Linux: on it repairs the executable path after an
+  update, and off it removes any Comnd registration left by an interrupted
+  toggle or failed save, so an update cannot silently re-enable the handler
+  (`ssh_link::startup`). Windows associations are only notified when the
+  registry actually changed. `set_ssh_link_handler` holds the config lock
+  across the previous-state read, the registration call, the save and the
+  rollback, so overlapping toggles cannot leave the saved flag and the OS
+  registration disagreeing. Command-line and single-instance arguments strip
+  only one balanced surrounding quote pair; unmatched quotes are preserved so
+  `parseSshLink` rejects them.
 - **Single-instance forwarding is the transport.** `tauri-plugin-single-instance`
   with the `deep-link` feature is registered first in `src-tauri/src/lib.rs`,
   and a second launch forwards its `ssh:` arguments to the existing window via
@@ -57,9 +76,18 @@ default.
   host and never carry credentials.
 - **Confirmation defaults on.** With `confirm_ssh_link` on, an incoming link
   opens the prefilled connection dialog (`src/lib/ssh-link-dialog.ts`);
-  Cancel makes no attempt, and "Don't ask me again" + Connect persists the
-  confirm flag off. The setting can be re-enabled in Settings. A saved host
-  matching host+port supplies its settings and username.
+  Cancel makes no attempt. "Don't ask me again" + Connect turns the confirm
+  flag off only once the connection actually succeeds (or an existing live
+  session for that host and account is focused); a duplicate-session prompt
+  that is cancelled, a failed attempt or a closed tab leaves confirmation on.
+  The setting can be re-enabled in Settings. A saved host matching host+port
+  supplies its settings and username, and the backend rechecks the saved
+  endpoint before reusing it so a NetBox sync during the dialog cannot
+  redirect the attempt. Duplicate-session detection and focusing use the host
+  id plus the effective username, so a link for a different account on the
+  same saved host opens its own session. The link handler and confirmation
+  settings are re-read after async waits, so turning handling off while the
+  dialog is open stops the link from connecting.
 
 **Why this needs a written decision.** The Windows registration shape, the
 macOS static declaration with a runtime gate, and the "never re-enable on
@@ -105,8 +133,8 @@ links arriving in a second launch to the running window through
 Validate every link strictly on the frontend before acting, never accept
 credentials in a URL, and never auto-save a host. With confirmation on, show
 the prefilled dialog and act only after Connect; "Don't ask me again" +
-Connect turns the confirm setting off. Validate links even when confirmation
-is off.
+Connect turns the confirm setting off after a successful connection. Validate
+links even when confirmation is off.
 
 ## Consequences
 
@@ -129,6 +157,10 @@ is off.
 - Lesson from this session: a Windows/browser-normalised `ssh://host/`
   (trailing slash) is the common case from real links, not an edge case —
   parser tests and the acceptance check should exercise the normalised form.
+- Known limitation: on macOS, malformed ports such as `ssh://host:` or
+  `ssh://host:abc` are normalised or dropped by the OS/tao URL parser before
+  Comnd sees them, so they cannot trigger Comnd's visible rejection message.
+  The same link is rejected with a visible message on Windows and Linux.
 - Revisit when Tauri's deep-link plugin gains Windows `Capabilities` +
   bare-class support that matches this behaviour, or if a platform adds a
   stable per-user API for claiming URL schemes.
