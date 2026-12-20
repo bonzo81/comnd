@@ -1,0 +1,62 @@
+show logging
+show processes cpu
+show processes memory
+show environment
+show inventory
+snmp-server community
+logging buffered
+logging host
+show snmp
+debug
+undebug all
+show ip interface brief
+show ip route
+show running-config
+show interfaces
+show ip arp
+show ip protocols
+show ip bgp summary
+show cdp neighbors
+show mac address-table
+show vlan brief
+show version
+show clock
+show users
+ping
+traceroute
+show ip ospf neighbor
+show ip ospf interface
+router ospf
+network
+router bgp
+neighbor
+ip route
+redistribute
+ip address
+interface
+no shutdown
+shutdown
+description
+route-map
+access-list (standard)
+access-list (extended)
+ip access-list
+ip access-group
+username
+line vty
+transport input
+crypto key generate rsa
+ip ssh version
+show access-lists
+hostname
+enable secret
+copy running-config startup-config
+write memory
+reload
+show startup-config
+configure terminal
+enable
+clock set
+ntp server
+banner motd
+service password-encryption

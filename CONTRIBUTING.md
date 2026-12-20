@@ -51,6 +51,7 @@ The easiest way to contribute is adding commands to the knowledge base.
 - Descriptions should be practical — what the command does and when you'd use it
 - Version `introduced` should be the earliest major version where the command exists
 - Tags help with search — include the protocol, category, and use case
+- Every new or changed bundled command needs a `provenance` block (authoritative source URL + `verified_on`). `cargo test` enforces it. See `docs/plans/070-plan-kb-expansion-process.md`
 
 ## Releases
 

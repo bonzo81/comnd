@@ -1,0 +1,87 @@
+show interfaces
+show interfaces terse
+show interfaces extensive
+show interfaces diagnostics optics
+show lldp neighbors
+show arp
+set interfaces description
+set interfaces disable
+set interfaces mtu
+set interfaces unit family inet address
+delete interfaces description
+delete interfaces unit family inet address
+show log messages
+show log
+show system alarms
+show chassis alarms
+monitor traffic interface
+monitor interface
+show system processes extensive
+show version
+show chassis hardware
+show chassis routing-engine
+show configuration
+configure
+ping
+traceroute
+request system reboot
+request system halt
+request system storage cleanup
+file list
+file show
+start shell
+show route
+show route summary
+show route protocol
+show route forwarding-table
+show ospf neighbor
+show bgp summary
+show bgp neighbor
+show isis adjacency
+set routing-options static route next-hop
+set routing-options static route discard
+set routing-options static route reject
+set protocols ospf area interface
+set protocols bgp group neighbor
+delete routing-options static route
+show security policies
+show security policies from-zone
+show security policies to-zone
+show security policies zone-pair
+show security flow session
+show security ike sa
+show security ipsec sa
+show firewall filter
+set security zones interfaces
+set security policies match
+set firewall filter then accept
+cli
+ls
+cat
+grep
+ps
+df
+ifconfig
+netstat
+show ethernet-switching table
+show ethernet-switching table vlan-name
+show ethernet-switching table vlan
+show vlans
+show spanning-tree bridge
+show spanning-tree interface
+show lacp interfaces
+set vlans vlan-id
+set interfaces ethernet-switching vlan members
+delete vlans
+show system uptime
+show system storage
+exit
+commit
+commit check
+rollback
+set system host-name
+set system name-server
+set system ntp server
+set system syslog host
+set system login user class
+set system services ssh

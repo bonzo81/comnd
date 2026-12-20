@@ -2,6 +2,9 @@ id: f5-tmos
 name: F5 BIG-IP TMOS
 description: F5 BIG-IP Traffic Management Operating System (tmsh + bash)
 reference_url: "https://clouddocs.f5.com/cli/tmsh-reference/latest/"
+source_domains:
+  - clouddocs.f5.com
+  - techdocs.f5.com
 versions:
   - "14.x"
   - "15.x"

@@ -135,6 +135,28 @@ commands:
       - troubleshooting
 ```
 
+### Provenance
+
+Every bundled command carries a `provenance` block recording where its syntax came from and how it was checked. The app does not read it at runtime (serde ignores the key); it exists so a reviewer can verify any entry in seconds and CI can refuse an unsourced one. See ADR-035 and `docs/plans/070-plan-kb-expansion-process.md`.
+
+```yaml
+    provenance:
+      sources:
+        - url: "https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/command_reference/b_1717_9300_cr/interface_and_hardware_commands.html"
+          doc_version: "Cisco IOS XE 17.17.x (Catalyst 9300)"
+      verified_on:
+        method: documentation      # documentation | device
+        version: "17.17.x"         # software version the check applies to
+        date: 2026-12-20           # YYYY-MM-DD
+        device: "Catalyst 9300"    # required when method is device
+```
+
+* `sources` — at least one entry. `url` must be `https` with a host in the platform's `source_domains` (see below). `doc_version` names the documentation release the page describes.
+* `verified_on.method: documentation` means syntax was checked against the cited page only. `device` means the command was also run on the named device or lab image, and `device` is then required.
+* A command without `provenance` must be listed in `<platform>/legacy-unverified.txt` (one command name per line). The list is a ratchet: it may only shrink. A listed command that gains `provenance` must be removed from the list, and a listed name that no longer exists fails CI.
+
+The platform `index.yaml` carries `source_domains`, the allow-list of hosts a source URL may use (for example `cisco.com`; a subdomain such as `www.cisco.com` matches). It is read only by the CI check.
+
 ### Disabled commands
 
 Ignoring a command in the KB viewer is a non-destructive disable. Its name is

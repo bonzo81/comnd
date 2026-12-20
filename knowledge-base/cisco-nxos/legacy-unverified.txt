@@ -1,0 +1,19 @@
+show ip interface brief
+show interface
+show running-config
+show vlan
+show vrf
+show mac address-table
+show ip route
+router ospf
+router bgp
+neighbor
+network
+feature
+aaa authentication
+username
+hostname
+copy running-config startup-config
+show version
+reload
+vdc

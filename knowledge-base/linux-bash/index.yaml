@@ -2,6 +2,9 @@ id: linux-bash
 name: Linux Bash
 description: Generic Linux server with a bash shell
 reference_url: "https://www.gnu.org/software/bash/manual/bash.html"
+source_domains:
+  - gnu.org
+  - man7.org
 versions:
   - "bash-4"
   - "bash-5"
