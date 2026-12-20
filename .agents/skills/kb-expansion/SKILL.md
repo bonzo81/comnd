@@ -37,6 +37,14 @@ Read first: `docs/specs/06-knowledge-base.md` (schema and Provenance), `docs/adr
 7. Tokens: choice values are single words. If a command has multi-word choices, omit
    `tokens` and keep the syntax string.
 8. Never invent a source, quote, or URL.
+9. Versions: one entry covers every release in its range. Never duplicate a command per
+   release. Set `introduced` to the earliest release the docs state, and `deprecated` only
+   if the docs say it was removed. If the docs give no introduction version, omit it. The
+   engine filters on the major version only, so `16.5.1a` behaves as `16`. Keep the exact
+   value as documentation, and use `versions.notes` for behaviour that differs between
+   releases. If syntax differs between releases, add a note or drop the command, because
+   the same name and mode cannot appear twice. Do not add minor-version filtering without
+   a trusted release history (post-MVP).
 
 ## Steps
 
