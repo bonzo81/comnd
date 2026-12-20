@@ -37,7 +37,8 @@ Rules are in `docs/specs/06-knowledge-base.md` (Provenance) and ADR-035.
 - [ ] `mode`, `introduced`, `negatable` and tokens are correct.
 - [ ] Multi-word choice values are avoided or the command has no tokens.
 - [ ] Lab-verified entries name the device and version.
-- [ ] No name was added to `legacy-unverified.txt`.
+- [ ] No name was added to `legacy-unverified.txt` (the CI check cannot see this).
+- [ ] Any edited legacy command was back-filled with provenance and removed from the list.
 
 ## Backfill
 

@@ -62,6 +62,8 @@ commands:
       The bpduguard, psp and security-violation causes take the 'shutdown vlan' keywords to
       error-disable only the offending VLAN instead of the whole port.
       Verify with show errdisable detect.
+    aliases:
+      - no errdisable detect cause
     category: networking
     mode: global-config
     negatable: true

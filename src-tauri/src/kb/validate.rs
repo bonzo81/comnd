@@ -883,7 +883,15 @@ mod bundled_provenance {
             return false;
         };
         let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-        if host.is_empty() || host.contains('@') || host.contains(':') {
+        let valid_chars = host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+        if host.is_empty()
+            || !valid_chars
+            || host.starts_with('.')
+            || host.ends_with('.')
+            || host.contains("..")
+        {
             return false;
         }
         let host = host.to_lowercase();
@@ -893,17 +901,18 @@ mod bundled_provenance {
     }
 
     fn valid_date(date: &str) -> bool {
-        let b = date.as_bytes();
-        if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-            return false;
-        }
-        let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-        if !(digits(0..4) && digits(5..7) && digits(8..10)) {
-            return false;
-        }
-        let month: u32 = date[5..7].parse().unwrap_or(0);
-        let day: u32 = date[8..10].parse().unwrap_or(0);
-        (1..=12).contains(&month) && (1..=31).contains(&day)
+        date.len() == 10 && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+    }
+
+    fn valid_domain(domain: &str) -> bool {
+        !domain.is_empty()
+            && !domain.starts_with(['.', '-'])
+            && !domain.ends_with(['.', '-'])
+            && !domain.contains("..")
+            && domain.contains('.')
+            && domain
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
     }
 
     fn check_provenance(prov: &Value, domains: &[String]) -> Vec<String> {
@@ -956,17 +965,17 @@ mod bundled_provenance {
     fn check_platform(kb_path: &Path, platform: &str) -> Vec<String> {
         let dir = kb_path.join(platform);
         let index = read_yaml(&dir.join("index.yaml"));
-        let domains: Vec<String> = index
-            .get("source_domains")
-            .and_then(Value::as_sequence)
-            .map(|seq| {
-                seq.iter()
-                    .filter_map(Value::as_str)
-                    .map(|d| d.trim().to_lowercase())
-                    .collect()
-            })
-            .unwrap_or_default();
         let mut failures = Vec::new();
+        let mut domains: Vec<String> = Vec::new();
+        let entries = index.get("source_domains").and_then(Value::as_sequence);
+        for entry in entries.into_iter().flatten() {
+            match entry.as_str().map(|d| d.trim().to_lowercase()) {
+                Some(d) if valid_domain(&d) => domains.push(d),
+                _ => failures.push(format!(
+                    "platform '{platform}': invalid source_domains entry {entry:?}"
+                )),
+            }
+        }
         if domains.is_empty() {
             failures.push(format!(
                 "platform '{platform}': index.yaml needs a non-empty source_domains list"
@@ -1145,6 +1154,7 @@ mod bundled_provenance {
             "http://www.example.com/doc",
             "https://example.com.evil.test/doc",
             "https://example.com@evil.test/doc",
+            "https://evil.test\\\\.example.com/doc",
         ] {
             let prov = GOOD_PROV.replace("https://www.example.com/doc.html", bad);
             let dir = TempDir::new("kb-prov-domain");
@@ -1166,6 +1176,36 @@ mod bundled_provenance {
         assert_eq!(failures.len(), 2, "{failures:#?}");
         assert!(failures.iter().any(|f| f.contains("verified_on.device")));
         assert!(failures.iter().any(|f| f.contains("YYYY-MM-DD")));
+    }
+
+    #[test]
+    fn impossible_calendar_dates_are_rejected() {
+        for bad in ["2026-02-31", "2025-02-29"] {
+            let prov = GOOD_PROV.replace("2026-12-20", bad);
+            let dir = TempDir::new("kb-prov-date");
+            write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+            let failures = check_platform(dir.path(), "test-plat");
+            assert!(failures.iter().any(|f| f.contains("YYYY-MM-DD")), "{bad}");
+        }
+        let prov = GOOD_PROV.replace("2026-12-20", "2028-02-29");
+        let dir = TempDir::new("kb-prov-leap");
+        write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+        assert!(check_platform(dir.path(), "test-plat").is_empty());
+    }
+
+    #[test]
+    fn malformed_source_domains_entries_are_rejected() {
+        for domains in ["[\"\"]", "[example.com, 42]", "[\"example.com.\"]"] {
+            let dir = TempDir::new("kb-prov-baddomain");
+            write_platform(dir.path(), domains, &command_with(GOOD_PROV), None);
+            let failures = check_platform(dir.path(), "test-plat");
+            assert!(
+                failures
+                    .iter()
+                    .any(|f| f.contains("invalid source_domains")),
+                "{domains}: {failures:#?}"
+            );
+        }
     }
 
     #[test]

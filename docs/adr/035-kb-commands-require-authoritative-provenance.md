@@ -21,7 +21,10 @@ Nothing recorded where an entry came from or whether anyone checked it.
   A listed command must not have provenance; a name that no longer exists
   fails as stale.
 - The check is a Rust test in `src-tauri/src/kb/validate.rs`, run by
-  `cargo test`. `provenance` and `source_domains` are not Rust struct fields,
+  `cargo test`. It compares names in the working tree, not a base revision, so
+  it cannot detect a name added to the legacy list or an edit to a legacy
+  command. Reviewers enforce the shrink-only rule and back-fill on edit.
+  `provenance` and `source_domains` are not Rust struct fields,
   so the runtime schema and the contract fixture stay unchanged.
 - Drafts come from fetched authoritative pages, never from model memory. A
   second, independent pass checks each field against the source.
