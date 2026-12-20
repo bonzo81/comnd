@@ -259,4 +259,8 @@ Issues are tracked in GitHub Issues (`bonzo81/comnd`) via the `gh` CLI. See `doc
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### KB expansion
+
+Adding or back-filling bundled KB commands follows the tool-agnostic runbook in `.agents/skills/kb-expansion/SKILL.md`. Every new bundled command needs `provenance` (authoritative source on the platform's `source_domains`, plus `verified_on`); `cargo test` enforces it for any command not in `knowledge-base/<platform>/legacy-unverified.txt`, a shrink-only list. Never write commands from memory. See ADR-035 and `docs/plans/070-plan-kb-expansion-process.md`.
+
 Reviewed: 2026-12-09

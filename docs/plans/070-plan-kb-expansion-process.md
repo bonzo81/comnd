@@ -2,6 +2,7 @@
 
 Repeatable process for adding commands to the bundled KB. Accuracy comes first.
 Rules are in `docs/specs/06-knowledge-base.md` (Provenance) and ADR-035.
+An agent-executable, tool-agnostic version of these steps is `.agents/skills/kb-expansion/SKILL.md`.
 
 ## Batch scope
 
