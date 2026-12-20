@@ -59,7 +59,7 @@ russh-sftp = "4"
 [target.'cfg(windows)'.dependencies]
 # Per-user `ssh` protocol registration: ProgID + Capabilities + RegisteredApplications,
 # so Comnd is listed in Windows Settings alongside other ssh:// handlers.
-windows-registry = "0.6"
+windows-registry = "0.101"
 # SHChangeNotify(SHCNE_ASSOCCHANGED) refreshes Windows Settings after registration changes.
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 
