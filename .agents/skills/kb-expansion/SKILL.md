@@ -49,7 +49,9 @@ Read first: `docs/specs/06-knowledge-base.md` (schema and Provenance), `docs/adr
 ## Steps
 
 1. **Pin scope.** Confirm the four inputs. Read the platform's `index.yaml` and list the
-   existing command names (including `legacy-unverified.txt`) so you skip duplicates.
+   existing command names (including `legacy-unverified.txt`). For a new batch, skip
+   names that already exist. For a backfill request, the targets are existing legacy
+   entries: select them by name and add provenance instead of skipping them.
 2. **Select commands.** Fetch the vendor's command reference index for the pinned version.
    Choose commands for the category, preferring ones network engineers use daily. Pass
    condition: a list with a source page URL for each.
@@ -82,6 +84,7 @@ alternative exists; or the second pass finds a mismatch you cannot resolve from 
 - Commands skipped and why.
 - A list of every command still needing device verification. A human runs these on a lab
   device (CML, DevNet sandbox, vJunos, F5 BIG-IP VE, a Linux container), then changes
-  `verified_on` to `method: device` with a `device` value.
+  `verified_on` to `method: device` with a `device` value, and updates `version` and
+  `date` to the software version tested and the date of that test.
 - Reminder for reviewers: CI checks names, not edits, so confirm no name was added to
   `legacy-unverified.txt` and that edited legacy commands were back-filled.
