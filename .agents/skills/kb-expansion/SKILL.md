@@ -68,7 +68,7 @@ Read first: `docs/specs/06-knowledge-base.md` (schema and Provenance), `docs/adr
    drop every mismatch. Pass condition: zero unresolved mismatches.
 6. **Run the gates** in `src-tauri/`: `cargo test --lib kb::`, then `cargo test`,
    `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`. From the repo
-   root, after `git add`: `npm run lint:eol`.
+   root, after `git add`: `npm run lint:eol` and `npm run lint:legacy-ratchet`.
 7. **Commit and open a PR** using Conventional Commits (`feat(kb): ...`, body lines at most
    100 characters). Follow the repo PR template.
 
@@ -86,5 +86,5 @@ alternative exists; or the second pass finds a mismatch you cannot resolve from 
   device (CML, DevNet sandbox, vJunos, F5 BIG-IP VE, a Linux container), then changes
   `verified_on` to `method: device` with a `device` value, and updates `version` and
   `date` to the software version tested and the date of that test.
-- Reminder for reviewers: CI checks names, not edits, so confirm no name was added to
-  `legacy-unverified.txt` and that edited legacy commands were back-filled.
+- Reminder for reviewers: CI rejects new names in `legacy-unverified.txt` and checks names,
+  not content, so confirm that edited legacy commands were back-filled with provenance.

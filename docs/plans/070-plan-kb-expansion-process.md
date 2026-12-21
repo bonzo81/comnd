@@ -28,7 +28,7 @@ An agent-executable, tool-agnostic version of these steps is `.agents/skills/kb-
    `verified_on.method: device` and the `device` value. Documentation-only
    entries use `method: documentation`.
 5. Run `cargo test`, `cargo clippy --all-targets -- -D warnings`,
-   `cargo fmt --all -- --check`.
+   `cargo fmt --all -- --check`, and `npm run lint:legacy-ratchet`.
 6. Open a small PR using the checklist below.
 
 ## Reviewer checklist
@@ -38,7 +38,7 @@ An agent-executable, tool-agnostic version of these steps is `.agents/skills/kb-
 - [ ] `mode`, `introduced`, `negatable` and tokens are correct.
 - [ ] Multi-word choice values are avoided or the command has no tokens.
 - [ ] Lab-verified entries name the device and version.
-- [ ] No name was added to `legacy-unverified.txt` (the CI check cannot see this).
+- [ ] No name was added to `legacy-unverified.txt` (`npm run lint:legacy-ratchet` enforces this against the base revision).
 - [ ] Any edited legacy command was back-filled with provenance and removed from the list.
 
 ## Backfill

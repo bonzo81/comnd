@@ -17,6 +17,7 @@
     "lint:deps": "node scripts/check-dependencies.mjs",
     "lint:ci-sync": "node scripts/check-ci-sync.mjs",
     "lint:eol": "node scripts/check-eol.mjs",
+    "lint:legacy-ratchet": "node scripts/check-legacy-ratchet.mjs",
     "lint:window-capabilities": "node scripts/check-window-capabilities.mjs",
     "tauri": "tauri",
     "build:smoke": "tsc && vite build --mode smoke",

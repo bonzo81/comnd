@@ -153,7 +153,7 @@ Every bundled command carries a `provenance` block recording where its syntax ca
 
 * `sources` — at least one entry. `url` must be `https` with a host in the platform's `source_domains` (see below). `doc_version` names the documentation release the page describes.
 * `verified_on.method: documentation` means syntax was checked against the cited page only. `device` means the command was also run on the named device or lab image, and `device` is then required.
-* A command without `provenance` must be listed in `<platform>/legacy-unverified.txt` (one command name per line). The list is a ratchet: it may only shrink. A listed command that gains `provenance` must be removed from the list, and a listed name that no longer exists fails CI.
+* A command without `provenance` must be listed in `<platform>/legacy-unverified.txt` (one command name per line). The list is a ratchet: it may only shrink. A listed command that gains `provenance` must be removed from the list, a listed name that no longer exists fails `cargo test`, and adding a name fails `npm run lint:legacy-ratchet`, which compares the list with the base revision.
 
 The platform `index.yaml` carries `source_domains`, the allow-list of hosts a source URL may use (for example `cisco.com`; a subdomain such as `www.cisco.com` matches). It is read only by the CI check.
 

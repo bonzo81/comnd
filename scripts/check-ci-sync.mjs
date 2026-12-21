@@ -70,6 +70,15 @@ export const GATES = [
     docsEntry: "Dependency policy:",
   },
   {
+    id: "kb-legacy-ratchet",
+    job: "frontend",
+    ci: "npm run lint:legacy-ratchet",
+    template: "npm run lint:legacy-ratchet",
+    docs: "npm run lint:legacy-ratchet",
+    docsSection: "Verification Requirements",
+    docsEntry: "KB legacy ratchet:",
+  },
+  {
     id: "ci-template-sync",
     job: "frontend",
     ci: "npm run lint:ci-sync",

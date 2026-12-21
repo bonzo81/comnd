@@ -23,7 +23,11 @@ jobs:
       matrix:
         platform: [ubuntu-22.04, windows-latest, macos-latest]
     steps:
+      # Full history so the KB legacy-list ratchet can compare against the base
+      # revision (origin/<base> or origin/main).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -63,6 +67,14 @@ jobs:
       # uses the maintained yaml_serde, never serde_yml/serde_yaml (issue #348).
       - name: dependency policy gate
         run: npm run lint:deps
+
+      # knowledge-base/*/legacy-unverified.txt is a shrink-only allow-list. The
+      # Rust provenance test reads the post-change tree, so it cannot catch a
+      # PR that adds a new entry; this gate compares against the base revision
+      # (ADR-035).
+      - name: KB legacy unverified list ratchet
+        if: matrix.platform == 'ubuntu-22.04'
+        run: npm run lint:legacy-ratchet
 
       # The PR template checklist and AGENTS.md gates must match the gates CI
       # runs (issue #349): scripts/check-ci-sync.mjs parses ci.yml and fails on

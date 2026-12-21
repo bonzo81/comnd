@@ -170,6 +170,7 @@ knowledge-base/         # YAML knowledge bases per platform
 
 Before marking a task complete:
 - Dependency policy: run `npm run lint:deps` when changing `package.json`, `src-tauri/Cargo.toml`, or `src-tauri/Cargo.lock`; it fails on React/Vue/Svelte, `serde_yml`/`serde_yaml`, or a missing `yaml_serde`. It must exit 0.
+- KB legacy ratchet: run `npm run lint:legacy-ratchet` when touching `knowledge-base/*/legacy-unverified.txt`. `scripts/check-legacy-ratchet.mjs` compares each list with the base revision (`origin/$GITHUB_BASE_REF` in CI, `LEGACY_RATCHET_BASE` to override, else `origin/main`) and fails when a list gains an entry — the list is shrink-only. When the base has no list for a platform, every entry must name a command that already exists in that platform at the base revision, so a PR introducing the list cannot hide a new unsourced command in it. CI runs it on the `ubuntu-22.04` leg, where the frontend checkout uses full history; locally run `git fetch origin main` first. It must exit 0.
 - Window close capability: run `npm run lint:window-capabilities`. Windows using `onCloseRequested`/`destroy()` require `core:window:allow-destroy` in `src-tauri/capabilities/default.json`; the gate scans `src` and `src-tauri/src` and must exit 0.
 - CI gate sync: run `npm run lint:ci-sync` when changing CI gates, `.github/pull_request_template.md`, or this file. `scripts/check-ci-sync.mjs` holds the canonical gate manifest and fails when `ci.yml`, the PR template checklist, and the documented gates drift; it must exit 0.
 - Frontend changes: run `npm run build`. It runs `tsc`. The command must exit 0.
@@ -261,6 +262,6 @@ Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agent
 
 ### KB expansion
 
-Adding or back-filling bundled KB commands follows the tool-agnostic runbook in `.agents/skills/kb-expansion/SKILL.md`. Every new bundled command needs `provenance` (authoritative source on the platform's `source_domains`, plus `verified_on`); `cargo test` enforces it for any command not in `knowledge-base/<platform>/legacy-unverified.txt`, a shrink-only list. Never write commands from memory. See ADR-035 and `docs/plans/070-plan-kb-expansion-process.md`.
+Adding or back-filling bundled KB commands follows the tool-agnostic runbook in `.agents/skills/kb-expansion/SKILL.md`. Every new bundled command needs `provenance` (authoritative source on the platform's `source_domains`, plus `verified_on`); `cargo test` enforces it for any command not in `knowledge-base/<platform>/legacy-unverified.txt`, and `npm run lint:legacy-ratchet` enforces that the list is shrink-only (no entry is added compared with the base revision). Never write commands from memory. See ADR-035 and `docs/plans/070-plan-kb-expansion-process.md`.
 
 Reviewed: 2026-12-09
