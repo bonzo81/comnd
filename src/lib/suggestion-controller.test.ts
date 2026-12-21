@@ -310,6 +310,21 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.input).toBe("no errdisable detect cause");
   });
 
+  it("clicking a dropdown alias row with no payload still inserts the alias remainder", () => {
+    const ctx = makeController();
+    const detect = command("errdisable detect cause", {
+      description: "",
+      mode: "global-config",
+      aliases: ["no errdisable detect cause"],
+    });
+    ctx.c.loadCommands([detect], "cisco-iosxe", null);
+    ctx.c.setMode("global-config");
+    ctx.c.buffer.appendAll("no errdisable det");
+    ctx.c.acceptFromDropdown(detect, null);
+    expect(ctx.sent).toEqual(["ect cause"]);
+    expect(ctx.c.input).toBe("no errdisable detect cause");
+  });
+
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });

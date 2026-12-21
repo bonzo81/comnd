@@ -776,12 +776,23 @@ export class SuggestionController {
     this.cancelPendingQuery();
     const text = payload
       ? ghostPayloadAcceptText(payload)
-      : this.remainderFor(cmd.name, currentLine(this.shadowBuffer.content));
+      : this.legacyRemainder(cmd, currentLine(this.shadowBuffer.content));
     if (text) {
       this.deps.send(text);
       this.keepAcceptedLine(text);
     }
     this.deps.ghost()?.hide();
+  }
+
+  /** Remainder for a command with no token payload, trying its aliases too. */
+  private legacyRemainder(cmd: Command, input: string): string | null {
+    const byName = this.remainderFor(cmd.name, input);
+    if (byName !== null) return byName;
+    for (const alias of cmd.aliases) {
+      const byAlias = this.remainderFor(alias, input);
+      if (byAlias !== null) return byAlias;
+    }
+    return null;
   }
 
   private openDropdown(results: SuggestionResult[]) {
