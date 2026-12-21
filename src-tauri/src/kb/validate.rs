@@ -901,7 +901,16 @@ mod bundled_provenance {
     }
 
     fn valid_date(date: &str) -> bool {
-        date.len() == 10 && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+        let bytes = date.as_bytes();
+        bytes.len() == 10
+            && bytes.iter().enumerate().all(|(i, b)| {
+                if i == 4 || i == 7 {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+            && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
     }
 
     fn valid_domain(domain: &str) -> bool {
@@ -1180,7 +1189,7 @@ mod bundled_provenance {
 
     #[test]
     fn impossible_calendar_dates_are_rejected() {
-        for bad in ["2026-02-31", "2025-02-29"] {
+        for bad in ["2026-02-31", "2025-02-29", "2026- 2-03"] {
             let prov = GOOD_PROV.replace("2026-12-20", bad);
             let dir = TempDir::new("kb-prov-date");
             write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
