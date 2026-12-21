@@ -61,7 +61,7 @@ russh-sftp = "4"
 # so Comnd is listed in Windows Settings alongside other ssh:// handlers.
 windows-registry = "0.101"
 # SHChangeNotify(SHCNE_ASSOCCHANGED) refreshes Windows Settings after registration changes.
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell"] }
 
 [dev-dependencies]
 # Paused-clock tests (issue #190) need `tokio::time::pause`; features unify with
