@@ -293,6 +293,23 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.input).toBe("show interfaces");
   });
 
+  it("ghosts and accepts the matched alias remainder, not the positive name", () => {
+    const ctx = makeController();
+    const detect = command("errdisable detect cause", {
+      description: "",
+      mode: "global-config",
+      aliases: ["no errdisable detect cause"],
+    });
+    ctx.c.loadCommands([detect], "cisco-iosxe", null);
+    ctx.c.setMode("global-config");
+    type(ctx, "no errdisable det");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("ect cause");
+    ctx.c.keyIn("\t");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("ect cause");
+    expect(ctx.c.input).toBe("no errdisable detect cause");
+  });
+
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });

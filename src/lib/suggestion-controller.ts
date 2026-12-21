@@ -711,7 +711,8 @@ export class SuggestionController {
     const effInput = top.prefix && input.toLowerCase().startsWith(top.prefix + " ")
       ? this.engine.effectiveInputAfterPrefix(input, top.prefix)
       : input;
-    const remainder = this.remainderFor(top.command.name, effInput);
+    const target = top.matchType === "alias" ? top.matchedText : top.command.name;
+    const remainder = this.remainderFor(target, effInput);
     return remainder ? { kind: "text", text: remainder } : null;
   }
 
