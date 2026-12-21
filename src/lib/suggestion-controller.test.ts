@@ -293,6 +293,66 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.input).toBe("show interfaces");
   });
 
+  it("ghosts and accepts the matched alias remainder, not the positive name", () => {
+    const ctx = makeController();
+    const detect = command("errdisable detect cause", {
+      description: "",
+      mode: "global-config",
+      aliases: ["no errdisable detect cause"],
+    });
+    ctx.c.loadCommands([detect], "cisco-iosxe", null);
+    ctx.c.setMode("global-config");
+    type(ctx, "no errdisable det");
+    vi.advanceTimersByTime(50);
+    expect(ghostText(ctx.container)).toBe("ect cause");
+    ctx.c.keyIn("\t");
+    expect(ctx.sent[ctx.sent.length - 1]).toBe("ect cause");
+    expect(ctx.c.input).toBe("no errdisable detect cause");
+  });
+
+  it("clicking a dropdown alias row with no payload still inserts the alias remainder", () => {
+    const ctx = makeController();
+    const detect = command("errdisable detect cause", {
+      description: "",
+      mode: "global-config",
+      aliases: ["no errdisable detect cause"],
+    });
+    ctx.c.loadCommands([detect], "cisco-iosxe", null);
+    ctx.c.setMode("global-config");
+    ctx.c.buffer.appendAll("no errdisable det");
+    ctx.c.acceptFromDropdown(detect, null);
+    expect(ctx.sent).toEqual(["ect cause"]);
+    expect(ctx.c.input).toBe("no errdisable detect cause");
+  });
+
+  it("does not append a longer alias when the input already matches the name", () => {
+    const ctx = makeController();
+    const show = command("show", {
+      description: "",
+      mode: "exec",
+      aliases: ["show version"],
+    });
+    ctx.c.loadCommands([show], "cisco-iosxe", null);
+    ctx.c.setMode("exec");
+    ctx.c.buffer.appendAll("show");
+    ctx.c.acceptFromDropdown(show, null);
+    expect(ctx.sent).toEqual([]);
+  });
+
+  it("does not append an alias suffix when the exact alias ends with a space", () => {
+    const ctx = makeController();
+    const writeMemory = command("write memory", {
+      description: "",
+      mode: "exec",
+      aliases: ["wr", "wr mem"],
+    });
+    ctx.c.loadCommands([writeMemory], "cisco-iosxe", null);
+    ctx.c.setMode("exec");
+    ctx.c.buffer.appendAll("wr ");
+    ctx.c.acceptFromDropdown(writeMemory, null);
+    expect(ctx.sent).toEqual([]);
+  });
+
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });

@@ -1,0 +1,21 @@
+uname
+ls
+cat
+grep
+tail
+tmsh
+list ltm virtual
+create ltm virtual
+modify ltm virtual
+delete ltm virtual
+list ltm pool
+create ltm pool
+list net interface
+list net self
+list net route
+list net vlan
+show sys version
+show sys hardware
+show sys uptime
+save sys config
+restart sys service

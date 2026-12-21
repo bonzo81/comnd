@@ -21,6 +21,8 @@ Closes #
       require `core:window:allow-destroy`
 - [ ] `npm run lint:deps` — no React/Vue/Svelte or `serde_yml`/`serde_yaml`; `yaml_serde`
       present in `Cargo.toml` and `Cargo.lock`
+- [ ] `npm run lint:legacy-ratchet` — `knowledge-base/*/legacy-unverified.txt` is shrink-only;
+      fails if this branch adds an entry compared with the base revision
 - [ ] `npm run lint:ci-sync` — PR template checklist and AGENTS.md gates match `ci.yml`
 - [ ] `cargo check --all-targets` (in `src-tauri/`)
 - [ ] `cargo fmt --all -- --check` (in `src-tauri/`) — CI runs it on one leg, formatting is

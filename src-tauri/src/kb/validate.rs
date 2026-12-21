@@ -854,3 +854,377 @@ mod bundled_catalog {
         assert!(failures.is_empty(), "failures: {failures:#?}");
     }
 }
+
+/// CI-only provenance rules for the bundled catalog (ADR-035). Every bundled
+/// command needs a `provenance` block with allow-listed source URLs, or a name in
+/// the platform's shrink-only `legacy-unverified.txt`. The runtime ignores the
+/// key, so this reads the YAML as raw values rather than through `Command`.
+#[cfg(test)]
+mod bundled_provenance {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use yaml_serde::Value;
+
+    use crate::fixtures::{get_kb_path, TempDir};
+
+    const METHODS: [&str; 2] = ["documentation", "device"];
+
+    fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    fn host_allowed(url: &str, domains: &[String]) -> bool {
+        let Some(rest) = url.strip_prefix("https://") else {
+            return false;
+        };
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let valid_chars = host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+        if host.is_empty()
+            || !valid_chars
+            || host.starts_with('.')
+            || host.ends_with('.')
+            || host.contains("..")
+        {
+            return false;
+        }
+        let host = host.to_lowercase();
+        domains
+            .iter()
+            .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    }
+
+    fn valid_date(date: &str) -> bool {
+        let bytes = date.as_bytes();
+        bytes.len() == 10
+            && bytes.iter().enumerate().all(|(i, b)| {
+                if i == 4 || i == 7 {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+            && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+    }
+
+    fn valid_domain(domain: &str) -> bool {
+        !domain.is_empty()
+            && !domain.starts_with(['.', '-'])
+            && !domain.ends_with(['.', '-'])
+            && !domain.contains("..")
+            && domain.contains('.')
+            && domain
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+    }
+
+    fn check_provenance(prov: &Value, domains: &[String]) -> Vec<String> {
+        let mut problems = Vec::new();
+        match prov.get("sources").and_then(Value::as_sequence) {
+            Some(sources) if !sources.is_empty() => {
+                for source in sources {
+                    match text(source, "url") {
+                        Some(url) if host_allowed(url, domains) => {}
+                        Some(url) => problems.push(format!(
+                            "source url '{url}' is not https on an allowed source_domains host"
+                        )),
+                        None => problems.push("source is missing url".to_string()),
+                    }
+                    if text(source, "doc_version").is_none() {
+                        problems.push("source is missing doc_version".to_string());
+                    }
+                }
+            }
+            _ => problems.push("provenance.sources needs at least one entry".to_string()),
+        }
+        match prov.get("verified_on") {
+            Some(v) => {
+                let method = text(v, "method");
+                if !method.is_some_and(|m| METHODS.contains(&m)) {
+                    problems.push("verified_on.method must be documentation or device".to_string());
+                }
+                if method == Some("device") && text(v, "device").is_none() {
+                    problems
+                        .push("verified_on.device is required when method is device".to_string());
+                }
+                if text(v, "version").is_none() {
+                    problems.push("verified_on.version is missing".to_string());
+                }
+                if !text(v, "date").is_some_and(valid_date) {
+                    problems.push("verified_on.date must be YYYY-MM-DD".to_string());
+                }
+            }
+            None => problems.push("provenance.verified_on is missing".to_string()),
+        }
+        problems
+    }
+
+    fn read_yaml(path: &Path) -> Value {
+        let text = std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
+        yaml_serde::from_str(&text).unwrap_or_else(|e| panic!("parse {}: {}", path.display(), e))
+    }
+
+    fn check_platform(kb_path: &Path, platform: &str) -> Vec<String> {
+        let dir = kb_path.join(platform);
+        let index = read_yaml(&dir.join("index.yaml"));
+        let mut failures = Vec::new();
+        let mut domains: Vec<String> = Vec::new();
+        let entries = index.get("source_domains").and_then(Value::as_sequence);
+        for entry in entries.into_iter().flatten() {
+            match entry.as_str().map(|d| d.trim().to_lowercase()) {
+                Some(d) if valid_domain(&d) => domains.push(d),
+                _ => failures.push(format!(
+                    "platform '{platform}': invalid source_domains entry {entry:?}"
+                )),
+            }
+        }
+        if domains.is_empty() {
+            failures.push(format!(
+                "platform '{platform}': index.yaml needs a non-empty source_domains list"
+            ));
+        }
+
+        let legacy: BTreeSet<String> = std::fs::read_to_string(dir.join("legacy-unverified.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_lowercase())
+            .filter(|l| !l.is_empty())
+            .collect();
+
+        let mut files: Vec<_> = std::fs::read_dir(dir.join("commands"))
+            .unwrap_or_else(|e| panic!("read commands dir for {platform}: {e}"))
+            .map(|entry| entry.expect("read commands dir entry").path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("yaml"))
+            .collect();
+        files.sort();
+
+        let mut seen = BTreeSet::new();
+        for path in files {
+            let file = path.file_name().unwrap().to_string_lossy().to_string();
+            let parsed = read_yaml(&path);
+            let commands = parsed
+                .get("commands")
+                .and_then(Value::as_sequence)
+                .cloned()
+                .unwrap_or_default();
+            for cmd in commands {
+                let Some(name) = text(&cmd, "name") else {
+                    continue;
+                };
+                let key = name.to_lowercase();
+                seen.insert(key.clone());
+                let is_legacy = legacy.contains(&key);
+                match (cmd.get("provenance"), is_legacy) {
+                    (None, false) => failures.push(format!(
+                        "platform '{platform}': commands/{file}: '{name}' has no provenance and is \
+                         not in legacy-unverified.txt (rule: missing provenance)"
+                    )),
+                    (None, true) => {}
+                    (Some(prov), is_legacy) => {
+                        if is_legacy {
+                            failures.push(format!(
+                                "platform '{platform}': commands/{file}: '{name}' has provenance \
+                                 but is still in legacy-unverified.txt (rule: legacy ratchet)"
+                            ));
+                        }
+                        for problem in check_provenance(prov, &domains) {
+                            failures.push(format!(
+                                "platform '{platform}': commands/{file}: '{name}': {problem} \
+                                 (rule: invalid provenance)"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for name in legacy.difference(&seen) {
+            failures.push(format!(
+                "platform '{platform}': legacy-unverified.txt lists '{name}' which is not a \
+                 bundled command (rule: stale legacy entry)"
+            ));
+        }
+        failures
+    }
+
+    fn write_platform(root: &Path, domains: &str, commands: &str, legacy: Option<&str>) {
+        let dir = root.join("test-plat");
+        std::fs::create_dir_all(dir.join("commands")).unwrap();
+        std::fs::write(
+            dir.join("index.yaml"),
+            format!(
+                "id: test-plat\nname: Test\ndescription: \"\"\nreference_url: \"\"\n\
+                 source_domains: {domains}\nversions: []\nprompt_patterns: {{}}\n\
+                 default_mode: default\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(dir.join("commands/a.yaml"), commands).unwrap();
+        if let Some(legacy) = legacy {
+            std::fs::write(dir.join("legacy-unverified.txt"), legacy).unwrap();
+        }
+    }
+
+    fn command_with(prov: &str) -> String {
+        format!(
+            "commands:\n  - name: show x\n    syntax: show x\n    description: d\n    \
+             category: c\n    mode: default\n{prov}"
+        )
+    }
+
+    const GOOD_PROV: &str = "    provenance:\n      sources:\n        - url: \
+        \"https://www.example.com/doc.html\"\n          doc_version: \"v1\"\n      verified_on:\n        \
+        method: documentation\n        version: \"1.0\"\n        date: 2026-12-20\n";
+
+    #[test]
+    fn bundled_catalog_provenance_is_complete_and_allow_listed() {
+        let kb_path = get_kb_path();
+        let mut platforms = 0;
+        for entry in std::fs::read_dir(&kb_path).unwrap() {
+            let path = entry.unwrap().path();
+            if path.join("index.yaml").exists() {
+                platforms += 1;
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                let failures = check_platform(&kb_path, &name);
+                assert!(
+                    failures.is_empty(),
+                    "bundled provenance failures:\n{}",
+                    failures.join("\n")
+                );
+            }
+        }
+        assert!(platforms >= 5, "bundled platforms found: {platforms}");
+    }
+
+    #[test]
+    fn valid_provenance_passes() {
+        let dir = TempDir::new("kb-prov-ok");
+        write_platform(dir.path(), "[example.com]", &command_with(GOOD_PROV), None);
+        assert_eq!(
+            check_platform(dir.path(), "test-plat"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn command_without_provenance_or_legacy_entry_is_rejected() {
+        let dir = TempDir::new("kb-prov-missing");
+        write_platform(dir.path(), "[example.com]", &command_with(""), None);
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 1, "{failures:#?}");
+        assert!(
+            failures[0].contains("rule: missing provenance"),
+            "{failures:#?}"
+        );
+    }
+
+    #[test]
+    fn legacy_entry_without_provenance_passes() {
+        let dir = TempDir::new("kb-prov-legacy");
+        write_platform(
+            dir.path(),
+            "[example.com]",
+            &command_with(""),
+            Some("Show X\n"),
+        );
+        assert_eq!(
+            check_platform(dir.path(), "test-plat"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn legacy_ratchet_rejects_sourced_and_stale_entries() {
+        let dir = TempDir::new("kb-prov-ratchet");
+        write_platform(
+            dir.path(),
+            "[example.com]",
+            &command_with(GOOD_PROV),
+            Some("show x\nshow gone\n"),
+        );
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 2, "{failures:#?}");
+        assert!(failures.iter().any(|f| f.contains("rule: legacy ratchet")));
+        assert!(failures
+            .iter()
+            .any(|f| f.contains("rule: stale legacy entry")));
+    }
+
+    #[test]
+    fn disallowed_or_non_https_source_is_rejected() {
+        for bad in [
+            "https://evil.test/doc",
+            "http://www.example.com/doc",
+            "https://example.com.evil.test/doc",
+            "https://example.com@evil.test/doc",
+            "https://evil.test\\\\.example.com/doc",
+        ] {
+            let prov = GOOD_PROV.replace("https://www.example.com/doc.html", bad);
+            let dir = TempDir::new("kb-prov-domain");
+            write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+            let failures = check_platform(dir.path(), "test-plat");
+            assert_eq!(failures.len(), 1, "{bad}: {failures:#?}");
+            assert!(failures[0].contains("rule: invalid provenance"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn device_method_needs_device_and_dates_must_be_valid() {
+        let prov = GOOD_PROV
+            .replace("method: documentation", "method: device")
+            .replace("2026-12-20", "2026-13-40");
+        let dir = TempDir::new("kb-prov-verified");
+        write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+        let failures = check_platform(dir.path(), "test-plat");
+        assert_eq!(failures.len(), 2, "{failures:#?}");
+        assert!(failures.iter().any(|f| f.contains("verified_on.device")));
+        assert!(failures.iter().any(|f| f.contains("YYYY-MM-DD")));
+    }
+
+    #[test]
+    fn impossible_calendar_dates_are_rejected() {
+        for bad in ["2026-02-31", "2025-02-29", "2026- 2-03"] {
+            let prov = GOOD_PROV.replace("2026-12-20", bad);
+            let dir = TempDir::new("kb-prov-date");
+            write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+            let failures = check_platform(dir.path(), "test-plat");
+            assert!(failures.iter().any(|f| f.contains("YYYY-MM-DD")), "{bad}");
+        }
+        let prov = GOOD_PROV.replace("2026-12-20", "2028-02-29");
+        let dir = TempDir::new("kb-prov-leap");
+        write_platform(dir.path(), "[example.com]", &command_with(&prov), None);
+        assert!(check_platform(dir.path(), "test-plat").is_empty());
+    }
+
+    #[test]
+    fn malformed_source_domains_entries_are_rejected() {
+        for domains in ["[\"\"]", "[example.com, 42]", "[\"example.com.\"]"] {
+            let dir = TempDir::new("kb-prov-baddomain");
+            write_platform(dir.path(), domains, &command_with(GOOD_PROV), None);
+            let failures = check_platform(dir.path(), "test-plat");
+            assert!(
+                failures
+                    .iter()
+                    .any(|f| f.contains("invalid source_domains")),
+                "{domains}: {failures:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn platform_without_source_domains_is_rejected() {
+        let dir = TempDir::new("kb-prov-nodomains");
+        write_platform(dir.path(), "[]", &command_with(GOOD_PROV), None);
+        let failures = check_platform(dir.path(), "test-plat");
+        assert!(
+            failures.iter().any(|f| f.contains("source_domains")),
+            "{failures:#?}"
+        );
+    }
+}

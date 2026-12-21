@@ -1,0 +1,87 @@
+commands:
+  - name: errdisable recovery cause
+    syntax: "errdisable recovery cause {all | arp-inspection | bpduguard | channel-misconfig | dhcp-rate-limit | dtp-flap | gbic-invalid | inline-power | link-flap | loopback | mac-limit | pagp-flap | port-mode-failure | pppoe-ia-rate-limit | psecure-violation | psp | security-violation | sfp-config-mismatch | storm-control | udld}"
+    tokens:
+      - lit: errdisable recovery cause
+      - choice:
+          - all
+          - arp-inspection
+          - bpduguard
+          - channel-misconfig
+          - dhcp-rate-limit
+          - dtp-flap
+          - gbic-invalid
+          - inline-power
+          - link-flap
+          - loopback
+          - mac-limit
+          - pagp-flap
+          - port-mode-failure
+          - pppoe-ia-rate-limit
+          - psecure-violation
+          - psp
+          - security-violation
+          - sfp-config-mismatch
+          - storm-control
+          - udld
+    description: |
+      Enables the error-disabled mechanism to recover automatically from a specific cause.
+
+      Without recovery enabled for a cause, an error-disabled interface stays down until
+      you enter shutdown and then no shutdown on it. Use 'all' to enable recovery for every cause.
+      Verify with show errdisable recovery.
+    category: networking
+    mode: global-config
+    negatable: true
+    examples:
+      - command: errdisable recovery cause bpduguard
+        description: Recover interfaces that were error-disabled by BPDU guard
+    versions:
+      introduced: "16.5.1a"
+      deprecated: null
+      notes: "Documented in the Catalyst 9300 command reference; other IOS-XE platforms may differ."
+    tags:
+      - interfaces
+      - troubleshooting
+    provenance:
+      sources:
+        - url: "https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/command_reference/b_1717_9300_cr/interface_and_hardware_commands.html"
+          doc_version: "Cisco IOS XE 17.17.x (Catalyst 9300 Switches)"
+      verified_on:
+        method: documentation
+        version: "17.17.x"
+        date: 2026-12-20
+
+  - name: errdisable detect cause
+    syntax: "errdisable detect cause {all | arp-inspection | bpduguard shutdown vlan | dhcp-rate-limit | dtp-flap | gbic-invalid | inline-power | link-flap | loopback | pagp-flap | pppoe-ia-rate-limit | psp shutdown vlan | security-violation shutdown vlan | sfp-config-mismatch}"
+    description: |
+      Enables error-disable detection for a specific cause, or for all causes.
+
+      Detection is enabled for all causes by default. When a cause is detected on an interface,
+      the interface is placed in the error-disabled state, which behaves like link down.
+      The bpduguard, psp and security-violation causes take the 'shutdown vlan' keywords to
+      error-disable only the offending VLAN instead of the whole port.
+      Verify with show errdisable detect.
+    aliases:
+      - no errdisable detect cause
+    category: networking
+    mode: global-config
+    negatable: true
+    examples:
+      - command: errdisable detect cause link-flap
+        description: Detect link-state flapping as an error-disabled cause
+    versions:
+      introduced: "16.5.1a"
+      deprecated: null
+      notes: "Documented in the Catalyst 9300 command reference; other IOS-XE platforms may differ."
+    tags:
+      - interfaces
+      - troubleshooting
+    provenance:
+      sources:
+        - url: "https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-17/command_reference/b_1717_9300_cr/interface_and_hardware_commands.html"
+          doc_version: "Cisco IOS XE 17.17.x (Catalyst 9300 Switches)"
+      verified_on:
+        method: documentation
+        version: "17.17.x"
+        date: 2026-12-20

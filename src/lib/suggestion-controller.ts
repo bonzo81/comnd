@@ -711,7 +711,8 @@ export class SuggestionController {
     const effInput = top.prefix && input.toLowerCase().startsWith(top.prefix + " ")
       ? this.engine.effectiveInputAfterPrefix(input, top.prefix)
       : input;
-    const remainder = this.remainderFor(top.command.name, effInput);
+    const target = top.matchType === "alias" ? top.matchedText : top.command.name;
+    const remainder = this.remainderFor(target, effInput);
     return remainder ? { kind: "text", text: remainder } : null;
   }
 
@@ -775,12 +776,32 @@ export class SuggestionController {
     this.cancelPendingQuery();
     const text = payload
       ? ghostPayloadAcceptText(payload)
-      : this.remainderFor(cmd.name, currentLine(this.shadowBuffer.content));
+      : this.legacyRemainder(cmd, currentLine(this.shadowBuffer.content));
     if (text) {
       this.deps.send(text);
       this.keepAcceptedLine(text);
     }
     this.deps.ghost()?.hide();
+  }
+
+  /**
+   * Remainder for a command with no token payload, trying its aliases too.
+   * Stop at the first name or alias the input is a prefix of, so an exact
+   * match returns null instead of falling through to a longer one. Trim for
+   * the prefix test (as matchInput does) but keep the original input for the
+   * remainder, so a trailing space yields nothing instead of appending words.
+   */
+  private legacyRemainder(cmd: Command, input: string): string | null {
+    const lowerInput = input.trim().toLowerCase();
+    if (cmd.name.toLowerCase().startsWith(lowerInput)) {
+      return this.remainderFor(cmd.name, input);
+    }
+    for (const alias of cmd.aliases) {
+      if (alias.toLowerCase().startsWith(lowerInput)) {
+        return this.remainderFor(alias, input);
+      }
+    }
+    return null;
   }
 
   private openDropdown(results: SuggestionResult[]) {

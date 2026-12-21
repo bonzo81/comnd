@@ -2,6 +2,8 @@ id: juniper-junos
 name: Juniper Junos OS
 description: Juniper Junos OS for MX, EX, SRX and PTX platforms
 reference_url: "https://www.juniper.net/documentation/us/en/software/junos/cli-reference/"
+source_domains:
+  - juniper.net
 versions:
   - "23.x"
   - "24.x"
