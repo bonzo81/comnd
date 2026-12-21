@@ -787,10 +787,12 @@ export class SuggestionController {
   /**
    * Remainder for a command with no token payload, trying its aliases too.
    * Stop at the first name or alias the input is a prefix of, so an exact
-   * match returns null instead of falling through to a longer one.
+   * match returns null instead of falling through to a longer one. Trim for
+   * the prefix test (as matchInput does) but keep the original input for the
+   * remainder, so a trailing space yields nothing instead of appending words.
    */
   private legacyRemainder(cmd: Command, input: string): string | null {
-    const lowerInput = input.toLowerCase();
+    const lowerInput = input.trim().toLowerCase();
     if (cmd.name.toLowerCase().startsWith(lowerInput)) {
       return this.remainderFor(cmd.name, input);
     }

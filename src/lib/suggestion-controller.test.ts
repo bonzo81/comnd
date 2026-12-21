@@ -339,6 +339,20 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.sent).toEqual([]);
   });
 
+  it("does not append an alias suffix when the exact alias ends with a space", () => {
+    const ctx = makeController();
+    const writeMemory = command("write memory", {
+      description: "",
+      mode: "exec",
+      aliases: ["wr", "wr mem"],
+    });
+    ctx.c.loadCommands([writeMemory], "cisco-iosxe", null);
+    ctx.c.setMode("exec");
+    ctx.c.buffer.appendAll("wr ");
+    ctx.c.acceptFromDropdown(writeMemory, null);
+    expect(ctx.sent).toEqual([]);
+  });
+
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });
