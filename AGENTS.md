@@ -223,6 +223,12 @@ Conventional Commits are enforced in CI on pull requests (the `commitlint` job i
 
 Version bump rules (release-please): `feat` → minor, `fix` → patch, breaking change → minor while pre-1.0.0 (major after). `docs`/`chore`/`refactor`/`test`/`perf` do not bump the version; they are grouped in the changelog "Miscellaneous" section.
 
+## Dependency updates
+
+- Dependabot does not rebase a PR that is merely behind `main`: the default `rebase-strategy: auto` fires only on a merge conflict, so a green PR built on an old commit keeps failing every job. Comment `@dependabot rebase`, then re-check — a rebase fixes a stale branch, never a real failure such as a peer-dependency mismatch or a genuine test break.
+- Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`, so two merged in parallel leave the second conflicted.
+- Alert disposition is ADR 009: dismiss only when the code cannot ship and no fix exists; otherwise the alert stays open and closes itself when the stack moves.
+
 ## Release Flow
 
 1. A conventional commit lands on main → release-please opens or updates a `chore(main): release X.Y.Z` PR that bumps `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, and updates `CHANGELOG.md`.
