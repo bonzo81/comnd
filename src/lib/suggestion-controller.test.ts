@@ -325,6 +325,20 @@ describe("SuggestionController — accept paths", () => {
     expect(ctx.c.input).toBe("no errdisable detect cause");
   });
 
+  it("does not append a longer alias when the input already matches the name", () => {
+    const ctx = makeController();
+    const show = command("show", {
+      description: "",
+      mode: "exec",
+      aliases: ["show version"],
+    });
+    ctx.c.loadCommands([show], "cisco-iosxe", null);
+    ctx.c.setMode("exec");
+    ctx.c.buffer.appendAll("show");
+    ctx.c.acceptFromDropdown(show, null);
+    expect(ctx.sent).toEqual([]);
+  });
+
   it("acceptFromDropdown sends payload text when provided", () => {
     const ctx = makeController();
     ctx.c.acceptFromDropdown(cmd("x"), { kind: "text", text: "tok" });

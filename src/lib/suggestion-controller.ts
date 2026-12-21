@@ -784,13 +784,20 @@ export class SuggestionController {
     this.deps.ghost()?.hide();
   }
 
-  /** Remainder for a command with no token payload, trying its aliases too. */
+  /**
+   * Remainder for a command with no token payload, trying its aliases too.
+   * Stop at the first name or alias the input is a prefix of, so an exact
+   * match returns null instead of falling through to a longer one.
+   */
   private legacyRemainder(cmd: Command, input: string): string | null {
-    const byName = this.remainderFor(cmd.name, input);
-    if (byName !== null) return byName;
+    const lowerInput = input.toLowerCase();
+    if (cmd.name.toLowerCase().startsWith(lowerInput)) {
+      return this.remainderFor(cmd.name, input);
+    }
     for (const alias of cmd.aliases) {
-      const byAlias = this.remainderFor(alias, input);
-      if (byAlias !== null) return byAlias;
+      if (alias.toLowerCase().startsWith(lowerInput)) {
+        return this.remainderFor(alias, input);
+      }
     }
     return null;
   }
