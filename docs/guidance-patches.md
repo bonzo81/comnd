@@ -248,25 +248,32 @@ currently drop the rejection, so the rule does not claim a toast repo-wide.
 
 ## 2026-12-21 (weekly session audit)
 
-Source: weekly session audit. One session triaged eight failing Dependabot PRs
-(2026-12-03, `e4c15cbf-a3a4-4561-8f42-84149bbaa631`); the same rebase-behaviour
-fact was dropped for want of a second occurrence by the 2026-12-07 run
-(`3d93de7f-4f52-451a-905c-e6a681553369`), so this is its recurrence.
+Source: weekly session audit. The 2026-12-07 run dropped the Dependabot
+rebase fact for want of a second occurrence: its only sighting was the
+2026-11-22 triage. The 2026-11-29 triage of eight failing Dependabot PRs
+(#241–#248) hit it again and also showed why Cargo bumps conflict, so this
+is its recurrence.
 
 ### Dependency updates
 
 Added:
 
 > Dependabot does not rebase a PR that is merely behind `main`: the default
-> `rebase-strategy: auto` fires only on a merge conflict, so a green PR built on
-> an old commit keeps failing every job. Comment `@dependabot rebase`, then
-> re-check — a rebase fixes a stale branch, never a real failure such as a
-> peer-dependency mismatch or a genuine test break.
+> `rebase-strategy: auto` fires only on a merge conflict. A PR that would pass on
+> current `main` can therefore keep failing CI until it is rebased. Comment
+> `@dependabot rebase`, then re-check — a rebase fixes a stale branch, never a
+> real failure such as a peer-dependency mismatch or a genuine test break.
 
 > Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`, so
 > two merged in parallel leave the second conflicted.
 
-Why: six PRs were all based on the same two-commits-old `main` and failed the
-same smoke assertion, while two others failed `npm ci` on a peer mismatch that
-no rebase could fix. Sorting the two groups took a full triage pass, and the
-repo said nothing about either the rebase trigger or the lockfile ordering.
+> Alert disposition is ADR 009: dismiss only when the code cannot ship and no
+> fix exists; otherwise the alert stays open and closes itself when the stack
+> moves.
+
+Why: all eight PRs in the 2026-11-29 batch were based on a `main` two commits
+old, and sorting their CI failures took a full triage pass. Commenting
+`@dependabot rebase` confirmed the split: three went green, three still failed
+on current `main` (two on the same smoke assertion, one in the mutation sweep),
+and the two that failed `npm ci` on a peer mismatch stayed red. The repo said
+nothing about either the rebase trigger or the lockfile ordering.

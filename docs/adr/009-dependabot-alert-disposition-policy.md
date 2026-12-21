@@ -11,8 +11,8 @@ Amended 2026-10-29: the extract-zip dismissals are retired. The webdriverio 10 u
 issue #66 dropped extract-zip from the dependency tree, so that worked example is history;
 the rule and the glib example stand.
 
-Amended 2026-12-21: the glib tracking issue exists — #153, filed after the 2026-10-29
-amendment. The closing consequence line recorded the opposite and is corrected.
+Amended 2026-12-21: the glib tracking issue exists — #153, opened 2026-11-13, after the
+2026-10-29 amendment. The closing consequence line said none had been filed and is corrected.
 
 Two alerts on this repo pull in opposite directions, and without a written rule the
 dispositions drift.
@@ -94,5 +94,6 @@ or a linked issue, never only in the alert comment.
   through a major upgrade, so check the parent chain before treating an alert as permanent.
 - Revisit when tauri 3 lands: the glib alert should close on its own, and this ADR's first
   worked example becomes history.
-- The glib alert's tracking issue is #153; check it at each `tauri` bump and let it close
-  when the stack reaches glib 0.20.
+- The glib alert's tracking issue is #153; its revisit trigger is any `tauri`, `wry`, `tao`,
+  `muda` or `webkit2gtk` bump, or tauri 3 stable. Let the alert close when the stack reaches
+  glib 0.20.
