@@ -251,8 +251,8 @@ currently drop the rejection, so the rule does not claim a toast repo-wide.
 Source: weekly session audit. The 2026-12-07 run dropped the Dependabot
 rebase fact for want of a second occurrence: its only sighting was the
 2026-11-22 triage. The 2026-11-29 triage of eight failing Dependabot PRs
-(#241–#248) hit it again and also showed why Cargo bumps conflict, so this
-is its recurrence.
+(#241–#248) hit it again and also showed how parallel Cargo bumps can
+conflict, so this is its recurrence.
 
 ### Dependency updates
 
@@ -264,12 +264,13 @@ Added:
 > `@dependabot rebase`, then re-check — a rebase fixes a stale branch, never a
 > real failure such as a peer-dependency mismatch or a genuine test break.
 
-> Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`, so
-> two merged in parallel leave the second conflicted.
+> Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`,
+> so parallel bumps can conflict; merge one, then rebase or regenerate the
+> lockfile for the next.
 
-> Alert disposition is ADR 009: dismiss only when the code cannot ship and no
-> fix exists; otherwise the alert stays open and closes itself when the stack
-> moves.
+> Alert disposition is ADR 009: dismiss only when the vulnerable code cannot
+> reach a release artifact and either no patched version exists or the only
+> path to one is out of scope; otherwise leave the alert open.
 
 Why: all eight PRs in the 2026-11-29 batch were based on a `main` two commits
 old, and sorting their CI failures took a full triage pass. Commenting

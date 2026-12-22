@@ -226,8 +226,8 @@ Version bump rules (release-please): `feat` → minor, `fix` → patch, breaking
 ## Dependency updates
 
 - Dependabot does not rebase a PR that is merely behind `main`: the default `rebase-strategy: auto` fires only on a merge conflict. A PR that would pass on current `main` can therefore keep failing CI until it is rebased. Comment `@dependabot rebase`, then re-check — a rebase fixes a stale branch, never a real failure such as a peer-dependency mismatch or a genuine test break.
-- Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`, so two merged in parallel leave the second conflicted.
-- Alert disposition is ADR 009: dismiss only when the code cannot ship and no fix exists; otherwise the alert stays open and closes itself when the stack moves.
+- Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`, so parallel bumps can conflict; merge one, then rebase or regenerate the lockfile for the next.
+- Alert disposition is ADR 009: dismiss only when the vulnerable code cannot reach a release artifact and either no patched version exists or the only path to one is out of scope; otherwise leave the alert open.
 
 ## Release Flow
 
