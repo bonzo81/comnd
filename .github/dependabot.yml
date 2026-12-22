@@ -42,7 +42,9 @@ updates:
         patterns:
           - "vitest"
           - "@vitest/*"
-      minor-and-patch:
+      # Keep the group key short: Dependabot embeds it in the PR title, which
+      # is also the commit header, and commitlint caps that at 72 characters.
+      deps:
         patterns:
           - "*"
         exclude-patterns:
