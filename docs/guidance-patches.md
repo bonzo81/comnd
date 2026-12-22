@@ -245,3 +245,36 @@ rule had to be restated in two prompts two days apart (#229, 2026-11-26, and #23
 focusable and inert: no navigation, no error, no toast. `wireReferenceLink` is the only
 call site that reports an open failure; the main-window and terminal-link handlers
 currently drop the rejection, so the rule does not claim a toast repo-wide.
+
+## 2026-12-21 (weekly session audit)
+
+Source: weekly session audit. The 2026-12-07 run dropped the Dependabot
+rebase fact for want of a second occurrence: its only sighting was the
+2026-11-22 triage. The 2026-11-29 triage of eight failing Dependabot PRs
+(#241–#248) hit it again and also showed how parallel Cargo bumps can
+conflict, so this is its recurrence.
+
+### Dependency updates
+
+Added:
+
+> Dependabot does not rebase a PR that is merely behind `main`: the default
+> `rebase-strategy: auto` fires only on a merge conflict. A PR that would pass on
+> current `main` can therefore keep failing CI until it is rebased. Comment
+> `@dependabot rebase`, then re-check — a rebase fixes a stale branch, never a
+> real failure such as a peer-dependency mismatch or a genuine test break.
+
+> Merge Cargo bumps one at a time. Each one rewrites `src-tauri/Cargo.lock`,
+> so parallel bumps can conflict; merge one, then rebase or regenerate the
+> lockfile for the next.
+
+> Alert disposition is ADR 009: dismiss only when the vulnerable code cannot
+> reach a release artifact and either no patched version exists or the only
+> path to one is out of scope; otherwise leave the alert open.
+
+Why: all eight PRs in the 2026-11-29 batch were based on a `main` two commits
+old, and sorting their CI failures took a full triage pass. Commenting
+`@dependabot rebase` confirmed the split: three went green, three still failed
+on current `main` (two on the same smoke assertion, one in the mutation sweep),
+and the two that failed `npm ci` on a peer mismatch stayed red. The repo said
+nothing about either the rebase trigger or the lockfile ordering.
