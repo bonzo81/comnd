@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0](https://github.com/bonzo81/comnd/compare/v0.12.0...v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **kb:** add provenance rules and kb expansion process ([#363](https://github.com/bonzo81/comnd/issues/363)) ([f2dbec4](https://github.com/bonzo81/comnd/commit/f2dbec448ee7dc2df62af2423385afffb645f4fc))
+
+
+### Dependencies
+
+* **deps:** bump russh from 0.66.1 to 0.66.2 in /src-tauri ([#365](https://github.com/bonzo81/comnd/issues/365)) ([2694f0e](https://github.com/bonzo81/comnd/commit/2694f0eab8a682f47ad65e5f86c691b3b9b01fc6))
+* **deps:** bump the deps group with 5 updates ([#373](https://github.com/bonzo81/comnd/issues/373)) ([b6a3a32](https://github.com/bonzo81/comnd/commit/b6a3a3239172d999098f456ebf1d5ecf5639bab9))
+* **deps:** bump tokio from 1.54.1 to 1.54.2 in /src-tauri ([#366](https://github.com/bonzo81/comnd/issues/366)) ([f9011c9](https://github.com/bonzo81/comnd/commit/f9011c9b9b39ecb8375be67bfff9685e86b1052b))
+* **deps:** bump windows-registry from 0.6.1 to 0.101.0 in /src-tauri ([#367](https://github.com/bonzo81/comnd/issues/367)) ([f34ce00](https://github.com/bonzo81/comnd/commit/f34ce00e306ed5d75b77d4e8f00b9e7b6822356c))
+* **deps:** bump windows-sys from 0.61.2 to 0.101.0 in /src-tauri ([#364](https://github.com/bonzo81/comnd/issues/364)) ([89aeb14](https://github.com/bonzo81/comnd/commit/89aeb1418bf68c02390526a4421f59a9a24f5d6d))
+* **deps:** bump zip from 9.9.0 to 9.10.0 in /src-tauri ([#372](https://github.com/bonzo81/comnd/issues/372)) ([fab1708](https://github.com/bonzo81/comnd/commit/fab1708fe849e72abd898e1a00bae3aef9ef8148))
+* **deps:** shorten npm Dependabot group key for commitlint ([#371](https://github.com/bonzo81/comnd/issues/371)) ([fe799c6](https://github.com/bonzo81/comnd/commit/fe799c62d7117fb7e33095f7f6124d1ab1b4688e))
+
 ## [0.12.0](https://github.com/bonzo81/comnd/compare/v0.11.0...v0.12.0) (2026-12-18)
 
 
