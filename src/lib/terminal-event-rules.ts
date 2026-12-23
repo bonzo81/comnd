@@ -1,4 +1,5 @@
 import defaults from "./terminal-event-defaults.json";
+import { getAppConfig } from "./tauri-api";
 
 export interface TerminalEventRule {
   id: string;
@@ -29,15 +30,39 @@ export function defaultTerminalEvents(): TerminalEventConfig {
 }
 
 let config = defaultTerminalEvents();
+let loaded = false;
+let loading: Promise<void> | null = null;
 
 export function getTerminalEvents(): TerminalEventConfig {
   return config;
 }
 
 export function applyTerminalEvents(next: TerminalEventConfig): void {
+  loaded = true;
   if (JSON.stringify(config) === JSON.stringify(next)) return;
   config = structuredClone(next);
   window.dispatchEvent(new CustomEvent("comnd:terminal-events"));
+}
+
+/** Load saved event settings once before a session seeds its visibility.
+ * An apply while the read is in flight (settings mount or an optimistic save)
+ * wins over the stale response; a failed read can be retried on the next connect. */
+export function loadTerminalEvents(): Promise<void> {
+  if (loaded) return Promise.resolve();
+  if (!loading) {
+    loading = getAppConfig()
+      .then((appConfig) => {
+        if (loaded) return;
+        applyTerminalEvents(appConfig.terminal_events ?? defaultTerminalEvents());
+      })
+      .finally(() => { loading = null; });
+  }
+  return loading;
+}
+
+export function __resetTerminalEventsLoader(): void {
+  loaded = false;
+  loading = null;
 }
 
 export function eventApplies(rule: TerminalEventRule, platform: string): boolean {

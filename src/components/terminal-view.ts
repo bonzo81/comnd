@@ -121,7 +121,7 @@ function validLocalTransferName(name: string): boolean {
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name));
   return !!name && name !== "." && name !== ".." && !/[/\\\0]/.test(name) && !invalidWindowsName;
 }
-import { getTerminalEvents } from "../lib/terminal-event-rules";
+import { getTerminalEvents, loadTerminalEvents } from "../lib/terminal-event-rules";
 
 declare global {
   interface Window {
@@ -1158,7 +1158,6 @@ export class TerminalView {
 
     this.host = host;
     this.filesRegisteredSessionId = null;
-    this.events?.configure(host.platform);
     // A connect (or Reconnect) is a new SSH session: nothing the previous one
     // fetched may be reused, including a summary fetched while this view was
     // disconnected. Publishing below then republishes the subject and fetches
@@ -1175,6 +1174,9 @@ export class TerminalView {
     const autoReconnectSetting = getAppConfig()
       .then((config) => { this.autoReconnectEnabled = config.auto_reconnect; })
       .catch(() => undefined);
+    // Seed event visibility only after saved settings have loaded, so a saved
+    // hidden rule never starts from built-in defaults in a fresh session.
+    const eventsReady = loadTerminalEvents().catch(() => undefined);
     // A new session is a new stall surface: a previous session's stall must
     // not suppress this session's first report (issue #190).
     this.stalledSessionId = null;
@@ -1213,13 +1215,14 @@ export class TerminalView {
         log.warn(LogTag.Terminal, `Failed to load platform index: ${e}`);
       }
 
-      // Settle the setting read before the session can drop.
-      await autoReconnectSetting;
+      // Settle the setting and event-config reads before the session can drop.
+      await Promise.all([autoReconnectSetting, eventsReady]);
 
       // The awaits above are a teardown window: cleanup() nils `this.host` and
       // disposes the channel, and a cancel marks the connect abandoned. Opening
       // a session now would register it in the backend with no view listening.
       if (this.connectCancelled || this.host !== host) return;
+      this.events?.configure(host.platform);
 
       // Determine terminal dimensions
       const cols = this.terminal?.cols ?? 80;
