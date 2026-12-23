@@ -6,7 +6,9 @@ import { NavPanel } from "./components/nav-panel";
 import { GlobalSearch } from "./components/global-search";
 import { SettingsScreen } from "./components/settings-screen";
 import { ReplayScreen } from "./components/replay-screen";
-import { Host, getLogLevel, getLogStatus } from "./lib/tauri-api";
+import {
+  Host, getHosts, getLogLevel, getLogStatus, openUrl, setDuplicateSessionPolicy,
+} from "./lib/tauri-api";
 import { isNetboxHostId } from "./lib/host-filters";
 import { showToast } from "./lib/toast";
 import { log, LogLevel, LogTag, setLogLevel } from "./lib/logger";
@@ -20,25 +22,8 @@ import { confirmUpdate } from "./lib/update-confirm";
 import { escHtml } from "./lib/format";
 import { confirmDialog } from "./lib/confirm-dialog";
 import { describeWindowClose } from "./lib/window-close";
-import { shouldConfirmSessionClose } from "./lib/session-close";
 import { openModal, ModalHandle } from "./lib/modal";
-import { TabState, activateTab as activateTabState, closeTab as closeTabState } from "./lib/tab-state";
-import { mintSessionId } from "./lib/session-id";
-import {
-  countLiveSessions, isLiveSession, normalizeDuplicateSessionPolicy,
-  resolveDuplicateSessionAction, resolveSessionLimit, type DuplicateSessionPolicy,
-  type SessionLifecycle,
-} from "./lib/duplicate-session";
-import { openDuplicateSessionDialog, policyForRememberedChoice } from "./lib/duplicate-session-dialog";
-import {
-  getAppConfig, getHosts, openUrl, setConfirmSshLink, setDuplicateSessionPolicy,
-  takePendingSshLinks, type AppConfig,
-} from "./lib/tauri-api";
-import { openSshLinkDialog } from "./lib/ssh-link-dialog";
-import {
-  connectAccountKey, findMatchingHost, formatSshLinkEndpoint, isSameConnectAccount, parseSshLink,
-  resolveSshLinkHost, validateSshLinkUsername,
-} from "./lib/ssh-link";
+import type { SessionLifecycle } from "./lib/duplicate-session";
 import { getTerminalEvents } from "./lib/terminal-event-rules";
 import { setSidePanelEventsEnabled } from "./lib/side-panel";
 import { getAppTheme, setAppTheme } from "./lib/theme";
@@ -49,21 +34,24 @@ import {
 } from "./lib/reading-comfort";
 import { startApp } from "./lib/app-startup";
 import {
-  applySidePanelAction, closeSidePanel, cycleSidePanel, flushSidePanelWidth,
+  applySidePanelAction, closeSidePanel, flushSidePanelWidth,
   getSidePanelState, handlePanelWindowClosed, initSidePanel,
   notifySidePanelSessionsChanged, onSidePanelAction, subscribeSidePanel, toggleSidePanel,
   type SidePanelAction,
 } from "./lib/side-panel";
-import { resolvePeerHost as matchNetboxPeerHost, type NetBoxPeerSession } from "./lib/netbox-peer";
-import { sessionTabLabels } from "./lib/session-label";
+import { resolvePeerHost as matchNetboxPeerHost } from "./lib/netbox-peer";
 import {
-  buildSessionMenuModel, showSessionMenu, type SessionMenuHandle, type SessionMenuTab,
+  buildSessionMenuModel, showSessionMenu, type SessionMenuHandle,
 } from "./lib/session-menu";
-import { getTerminalFontSize, setTerminalFontSize, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX, TERMINAL_FONT_DEFAULT } from "./lib/terminal-prefs";
+import { getTerminalFontSize, setTerminalFontSize, TERMINAL_FONT_MIN, TERMINAL_FONT_MAX } from "./lib/terminal-prefs";
 import {
-  ariaKeyShortcuts, formatCombo, getOverrides, initShortcuts, matches, resolvedCombo,
+  ariaKeyShortcuts, formatCombo, getOverrides, initShortcuts, resolvedCombo,
   SECTION_TITLES, SHORTCUT_DEFS, SHORTCUT_SECTIONS,
 } from "./lib/shortcuts";
+import type { AppView } from "./lib/app-view";
+import { SessionTabs, type CreatedSessionTab } from "./lib/session-tabs";
+import { createSshLinkBridge } from "./lib/ssh-link-bridge";
+import { bindGlobalShortcuts } from "./lib/global-shortcuts";
 import { initContextMenu, setToggleState } from "./lib/a11y";
 import { buildControlsMenu, syncControlsMenu } from "./lib/terminal-controls-menu";
 import { tabText } from "./lib/tab-description";
@@ -89,17 +77,6 @@ import "./styles/components/_sftp.css";
 document.fonts?.load("14px 'JetBrains Mono'", "W")?.catch(() => {});
 
 // App state
-type AppView = "connections" | "terminal" | "knowledge-base" | "replay" | "settings";
-
-interface SessionTab {
-  /** Tab key — the SSH session id, not the host id. Two live sessions to the
-   *  same host are independent tabs with their own id. */
-  sessionId: number;
-  host: Host;
-  view: TerminalView;
-  wrapper: HTMLElement;
-}
-
 /**
  * Live-session states for the window-close guard. App registers this once its
  * tab map exists; a close request before then has no sessions to lose.
@@ -118,7 +95,6 @@ class App {
   private settingsWrapper: HTMLElement;
   private settingsScreen: SettingsScreen;
   private settingsItemId = "general";
-  private sshLinkQueue: Promise<void> = Promise.resolve();
   private replayWrapper: HTMLElement | null = null;
   private replayScreen: ReplayScreen | null = null;
   private contentCol: HTMLElement;
@@ -133,13 +109,9 @@ class App {
   private navCollapsed = false;
   private navPanel: NavPanel;
 
-  // Session tabs — one per live SSH session, keyed by session id. A host may
-  // appear in more than one tab (issue #67).
-  private tabs = new Map<number, SessionTab>();
-  private activeTabId: number | null = null;
-  /** Host ids with a duplicate-session prompt on screen, so a repeated connect
-   *  cannot stack a second dialog. */
-  private pendingDuplicatePrompt = new Set<string>();
+  // Owner of the session tab map, keyed by session id. A host may appear in
+  // more than one tab (issue #67).
+  private sessionTabs!: SessionTabs<TerminalView>;
   private sessionTabBar: HTMLElement | null = null;
   private sessionTabList: HTMLElement | null = null;
   private sessionTabDescs: HTMLElement | null = null;
@@ -155,9 +127,9 @@ class App {
   private terminalArea: HTMLElement;
 
   /** Host ids that currently have at least one live session. Derived from
-   *  `tabs` so duplicate sessions collapse to one connected host. */
+   *  the session tab map so duplicate sessions collapse to one connected host. */
   get activeSessions(): Set<string> {
-    return new Set([...this.tabs.values()].map((t) => t.host.id));
+    return this.sessionTabs.activeSessions;
   }
 
   // Global shortcuts modal (lives in app tab bar, visible in all views)
@@ -185,10 +157,6 @@ class App {
     // flashes expanded on a profile that hid the panel.
     this.navCollapsed = navCollapsedFromStorage(readStorage(NAV_COLLAPSED_KEY));
     this.container.classList.toggle("nav-collapsed", this.navCollapsed);
-
-    // The window-close guard reads live status off the tab map.
-    sessionStatesForClose = () =>
-      [...this.tabs.values()].map((t) => t.view.connectionStatus);
 
     // Suppress native context menus everywhere except host list items
     document.addEventListener(
@@ -247,6 +215,34 @@ class App {
 
     this.contentCol.appendChild(this.hostScreenWrapper);
     this.contentCol.appendChild(this.terminalArea);
+
+    this.sessionTabs = new SessionTabs<TerminalView>({
+      createTab: (sessionId, host, onConnected) =>
+        this.createSessionTab(sessionId, host, onConnected),
+      showTabWrapper: (tab, visible) => {
+        tab.wrapper.style.display = visible ? "" : "none";
+      },
+      removeTabWrapper: (tab) => tab.wrapper.remove(),
+      getView: () => this.currentView,
+      showView: (view) => this.showView(view),
+      refreshTabBar: () => this.renderSessionTabBar(),
+      refreshStatusBar: () => this.refreshStatusBar(),
+      refreshTabFacts: (sessionId) => this.updateTabFacts(sessionId),
+      refreshSessionDots: () => this.navPanel.refreshSessionDots(),
+      refreshHostScreen: () => void this.hostScreen.refresh(),
+      sessionsChanged: () => notifySidePanelSessionsChanged(),
+      closeSidePanel: () => closeSidePanel(),
+      restoreConnectionsKeyboard: () => this.restoreConnectionsKeyboard(),
+      confirmClose: (hostName, onConfirm) => this.showCloseConfirm(hostName, onConfirm),
+      scheduleFrame: (cb) => requestAnimationFrame(cb),
+      persistDuplicatePolicy: async (policy) => {
+        await setDuplicateSessionPolicy(policy);
+        await this.settingsScreen.reloadConfig();
+      },
+    });
+
+    // The window-close guard reads live status off the tab map.
+    sessionStatesForClose = () => this.sessionTabs.lifecycleStates();
 
     // KB screen wrapper (persistent — import progress events never lost)
     this.kbScreenWrapper = document.createElement("div");
@@ -382,9 +378,29 @@ class App {
     // Registry overrides load async from config; matches() runs on
     // defaults until then — no race (docs/plans/058 phase 1).
     void initShortcuts();
-    this.registerGlobalShortcuts();
+    bindGlobalShortcuts({
+      getView: () => this.currentView,
+      getActiveSessionId: () => this.sessionTabs.activeTabId,
+      showView: (view) => this.showView(view),
+      detachSession: (id) => this.onDetach(id),
+      closeSessionTab: (id) => this.sessionTabs.requestClose(id),
+      openNewConnection: () => this.hostScreen.openNewConnection(),
+      isNavCollapsed: () => this.navCollapsed,
+      setNavCollapsed: (collapsed) => this.setNavCollapsed(collapsed),
+      focusSearch: () => this.globalSearch?.focus(),
+      toggleShortcutsModal: () => {
+        this.showShortcuts = !this.showShortcuts;
+        this.renderShortcutsModal();
+      },
+    });
     this.initSidePanelBridge();
-    this.initSshLinkBridge();
+    void createSshLinkBridge({
+      connect: (host, onConnected, beforeDispatch) =>
+        this.onConnect(host, onConnected, beforeDispatch),
+      loadHosts: () => getHosts(),
+      getHostsFallback: () => this.navPanel.getHosts(),
+      reloadSettings: () => this.settingsScreen.reloadConfig(),
+    }).start();
     this.renderTitleBar();
     this.renderStatusBar();
     // P1.4 — check for updates on startup (silent; indicator shows only if one exists).
@@ -965,7 +981,10 @@ class App {
 
   private refreshStatusBar() {
     if (!this.sbSessions || !this.sbView) return;
-    const model = buildSessionMenuModel(this.sessionMenuTabs(), this.activeTabId);
+    const model = buildSessionMenuModel(
+      this.sessionTabs.sessionMenuTabs(),
+      this.sessionTabs.activeTabId,
+    );
     const n = model.count;
     // A switch-port LED, not a bullet: dark when nothing is live, solid green
     // when connected, breathing while a session is still dialling.
@@ -1112,9 +1131,7 @@ class App {
     if (this.replayWrapper) this.replayWrapper.style.display = view === "replay" ? "" : "none";
     this.settingsWrapper.style.display = view === "settings" ? "" : "none";
     // Only the active tab in the terminal view can run a pending retro pass.
-    for (const t of this.tabs.values()) {
-      t.view.setShown(view === "terminal" && t.sessionId === this.activeTabId);
-    }
+    this.sessionTabs.setTerminalShown(view === "terminal");
     // Nav panel keeps its current section state in the terminal view
     if (view === "connections") {
       this.navPanel.setSection("connections");
@@ -1189,91 +1206,7 @@ class App {
       );
       return;
     }
-    // Only live sessions count as "already connected": a failed attempt keeps
-    // its tab open for Retry but holds no SSH session, so it must neither
-    // trigger the prompt nor be focused instead of connecting.
-    const accountKey = connectAccountKey(host);
-    const openForHost = [...this.tabs.values()].filter(
-      (t) => isSameConnectAccount(t.host, host) && isLiveSession(t.view.connectionStatus),
-    );
-
-    if (openForHost.length > 0) {
-      // One prompt per host at a time — a second connect while the dialog is
-      // up would stack a second dialog and leave a request hanging.
-      if (this.pendingDuplicatePrompt.has(accountKey)) return;
-      this.pendingDuplicatePrompt.add(accountKey);
-      try {
-        let policy: DuplicateSessionPolicy = "ask";
-        // null = the cap could not be read; that is unknown, not unlimited.
-        let maxSessions: number | null = null;
-        try {
-          const config = await getAppConfig();
-          policy = normalizeDuplicateSessionPolicy(config.duplicate_session_policy);
-          maxSessions = config.max_sessions ?? 0;
-        } catch (err) {
-          log.warn(LogTag.App, "Could not read app config, using defaults:", err);
-        }
-
-        const limit = resolveSessionLimit(this.liveSessionCount, maxSessions);
-        const action = resolveDuplicateSessionAction({ policy, limit });
-
-        if (action === "focus") {
-          if (beforeDispatch && !(await beforeDispatch())) return;
-          this.focusExistingSession(host, onConnected);
-          return;
-        }
-
-        if (action !== "new") {
-          const result = await openDuplicateSessionDialog({
-            deviceName: host.display_name,
-            atLimit: limit === "at",
-            maxSessions: maxSessions ?? 0,
-            limitUnknown: limit === "unknown",
-          });
-
-          // "Remember my choice" — persist real choices, including "go to the
-          // existing session", before branching so neither is lost. Awaited
-          // while the prompt guard is still held: a connect racing this save
-          // would otherwise read the stale policy and prompt again.
-          const remembered = policyForRememberedChoice(result.choice, result.remember);
-          if (remembered) {
-            try {
-              await setDuplicateSessionPolicy(remembered);
-              await this.settingsScreen.reloadConfig();
-            } catch (err) {
-              log.warn(LogTag.App, "Could not save duplicate session policy:", err);
-            }
-          }
-
-          if (result.choice === "cancel") {
-            // connectToHost() unbinds the host-list keys before connecting, so
-            // a cancelled connect must give them back.
-            this.restoreConnectionsKeyboard();
-            return;
-          }
-          if (result.choice === "focus") {
-            if (beforeDispatch && !(await beforeDispatch())) return;
-            this.focusExistingSession(host, onConnected);
-            return;
-          }
-        }
-      } finally {
-        this.pendingDuplicatePrompt.delete(accountKey);
-      }
-    }
-
-    if (beforeDispatch && !(await beforeDispatch())) return;
-    this.openSession(host, onConnected);
-  }
-
-  /**
-   * Sessions occupying a backend slot. A failed attempt keeps its tab open for
-   * Retry but holds no SSH session, so it must not count against the limit.
-   */
-  private get liveSessionCount(): number {
-    return countLiveSessions(
-      [...this.tabs.values()].map((t) => t.view.connectionStatus),
-    );
+    await this.sessionTabs.connect(host, onConnected, beforeDispatch);
   }
 
   /** Rebind the host-list keys after a connect that stayed on Connections. */
@@ -1281,55 +1214,12 @@ class App {
     if (this.currentView === "connections") this.hostScreen.rebindGlobalKeys();
   }
 
-  /**
-   * Activate the oldest live session for a host and account. When a live
-   * session is focused, run `onConnected` only once it is actually connected:
-   * an already-connected session fires now, while one still connecting waits
-   * for its `connected` event, so a failed attempt never persists a preference.
-   */
-  private focusExistingSession(host: Host, onConnected?: () => void): void {
-    const candidates = [...this.tabs.values()].filter((t) => isSameConnectAccount(t.host, host));
-    // Prefer a live session; fall back to any tab so the choice is never a
-    // no-op if the session died while the prompt was open.
-    const live = candidates.find((t) => isLiveSession(t.view.connectionStatus));
-    const existing = live ?? candidates[0];
-    if (!existing) return;
-    this.activateTab(existing.sessionId);
-    this.showView("terminal");
-    if (live && onConnected) live.view.whenConnected(onConnected);
-  }
-
-  /**
-   * The live session for a NetBox peer's matched host, named exactly as its
-   * tab. Oldest live session wins, matching `focusExistingSession`; no live
-   * session means the panel keeps offering Connect.
-   */
-  private sessionLabelForHost(hostId: string): NetBoxPeerSession | null {
-    const tabs = [...this.tabs.values()];
-    const live = tabs.find(
-      (tab) => tab.host.id === hostId && isLiveSession(tab.view.connectionStatus),
-    );
-    if (!live) return null;
-    const labels = sessionTabLabels(
-      tabs.map((tab) => ({
-        sessionId: tab.sessionId,
-        hostId: tab.host.id,
-        displayName: tab.host.display_name,
-      })),
-    );
-    return {
-      sessionId: live.sessionId,
-      label: labels.get(live.sessionId)?.accessibleLabel ?? live.host.display_name,
-    };
-  }
-
-  /** Create an independent session and its own tab. */
-  private openSession(host: Host, onConnected?: () => void) {
-    // The tab is keyed by the session id, so it must exist before the view.
-    // The id is minted here and handed to the SSH channel; a reconnect inside
-    // TerminalView mints a fresh transport id while the tab keeps this key.
-    const sessionId = mintSessionId();
-
+  /** Create the wrapper and terminal view for a new session tab. */
+  private createSessionTab(
+    sessionId: number,
+    host: Host,
+    onConnected?: () => void,
+  ): CreatedSessionTab<TerminalView> {
     const wrapper = document.createElement("div");
     wrapper.className = "app-view session-tab-wrapper";
     wrapper.style.display = "";
@@ -1340,18 +1230,17 @@ class App {
       () => this.onFullDisconnect(sessionId),
       () => this.onSessionDied(sessionId),
       () => this.onConnectionLost(sessionId),
-      () => this.closeTab(sessionId),
+      () => this.sessionTabs.requestClose(sessionId),
       (hostId) => this.connectHostById(hostId),
     );
     // The scrollback-search shortcut opens the controls menu, whose first row
     // is the search field; the caret lands there ready to type. An already
-    // active tab skips activation, because activateTab() focuses the terminal
-    // on the next frame and would pull the caret back out of the field.
+    // active tab skips activation, because activate() focuses the terminal on
+    // the next frame and would pull the caret back out of the field.
     view.onOpenSearchCb = () => {
-      if (this.activeTabId !== sessionId) this.activateTab(sessionId);
+      if (this.sessionTabs.activeTabId !== sessionId) this.sessionTabs.activate(sessionId);
       this.openTerminalControlsMenu();
     };
-    // Failed attempts keep their tab open for Retry but hold no SSH session,
     // Failed attempts keep their tab open for Retry but hold no SSH session,
     // so the tab must follow each transition, not just tab add/remove.
     // The NetBox peer action follows the same transitions: a session that
@@ -1370,65 +1259,7 @@ class App {
     };
     view.onConnectedOnce = onConnected ?? null;
     view.mount(wrapper);
-
-    this.tabs.set(sessionId, { sessionId, host, view, wrapper });
-    this.activateTab(sessionId);
-    this.showView("terminal");
-    this.navPanel.refreshSessionDots();
-
-    view.connect(host, sessionId).catch((err) => {
-      // Safety net: TerminalView.connect logs its primary failure path
-      // (terminal-view.ts "Connection failed: …"). This fires only if it
-      // throws before that — LogTag.Ssh marks the connection lifecycle.
-      log.error(LogTag.Ssh, "Connect failed:", err);
-    });
-  }
-
-  private activateTab(sessionId: number) {
-    const tab = this.tabs.get(sessionId);
-    if (!tab) return;
-    this.activeTabId = sessionId;
-
-    // Pure transition — exactly one tab active (see tab-state.ts)
-    const order = activateTabState(this.tabStates(), sessionId);
-    for (const t of order) {
-      const entry = this.tabs.get(t.id);
-      if (entry) {
-        entry.wrapper.style.display = t.active ? "" : "none";
-        // Retro highlighting applies lazily: a hidden tab keeps its pending
-        // pass until it is the one the terminal view is showing.
-        entry.view.setShown(t.active && this.currentView === "terminal");
-      }
-    }
-
-    // One app-wide panel follows the active tab (ADR-013) — every tab stays
-    // mounted, so exactly one view may publish the panel's content.
-    for (const t of this.tabs.values()) {
-      t.view.setPanelActive(t.sessionId === sessionId);
-    }
-
-    // Kept: an explicit fit for the caller that knows the tab just appeared;
-    // the observer also fires on the new box before the next paint.
-    requestAnimationFrame(() => {
-      tab.view.fit();
-      tab.view.applyChromeTint();
-      tab.view.focus();
-    });
-
-    this.renderSessionTabBar();
-    // The open session list marks the active row, so an activation from the
-    // tab bar or a menu rebuild must keep it in step.
-    this.refreshStatusBar();
-  }
-
-  /** Tab facts in tab order, for the status-bar live-session list. */
-  private sessionMenuTabs(): SessionMenuTab[] {
-    return [...this.tabs.values()].map((tab) => ({
-      sessionId: tab.sessionId,
-      hostId: tab.host.id,
-      displayName: tab.host.display_name,
-      status: tab.view.connectionStatus,
-    }));
+    return { view, wrapper };
   }
 
   /**
@@ -1438,7 +1269,10 @@ class App {
    */
   private openSessionMenu(focusKey?: string | null): void {
     if (!this.sbSessions) return;
-    const model = buildSessionMenuModel(this.sessionMenuTabs(), this.activeTabId);
+    const model = buildSessionMenuModel(
+      this.sessionTabs.sessionMenuTabs(),
+      this.sessionTabs.activeTabId,
+    );
     if (model.items.length === 0) {
       this.closeSessionMenu(false);
       return;
@@ -1454,7 +1288,7 @@ class App {
       onSelect: (sessionId) => {
         this.sessionMenu = null;
         this.sbSessions?.setAttribute("aria-expanded", "false");
-        this.activateTab(sessionId);
+        this.sessionTabs.activate(sessionId);
         this.showView("terminal");
       },
       onClose: () => {
@@ -1467,27 +1301,6 @@ class App {
   private closeSessionMenu(restoreFocus = false): void {
     this.sessionMenu?.close(restoreFocus);
     this.sessionMenu = null;
-  }
-
-  private closeTab(sessionId: number) {
-    const tab = this.tabs.get(sessionId);
-    if (!tab) return;
-
-    const doClose = () => {
-      // disconnect() triggers onFullDisconnect, which removes the tab,
-      // activates a neighbor (or returns to connections), and refreshes dots.
-      void tab.view.disconnect();
-    };
-
-    // A dropped or failed session holds no SSH session, so closing it cannot
-    // terminate one — skip the prompt (issue #306). Only a live session
-    // (connecting or connected) confirms.
-    if (!shouldConfirmSessionClose(tab.view.connectionStatus)) {
-      doClose();
-      return;
-    }
-
-    this.showCloseConfirm(tab.host.display_name, doClose);
   }
 
   /**
@@ -1504,7 +1317,7 @@ class App {
    */
   private onFullDisconnect(sessionId: number) {
     log.info(LogTag.App, `Session ${sessionId} ended`);
-    this.removeSessionTab(sessionId);
+    this.sessionTabs.remove(sessionId);
   }
 
   /**
@@ -1512,7 +1325,7 @@ class App {
    */
   private onSessionDied(sessionId: number) {
     log.info(LogTag.App, `Session ${sessionId} silently ended`);
-    this.removeSessionTab(sessionId);
+    this.sessionTabs.remove(sessionId);
   }
 
   /**
@@ -1524,55 +1337,10 @@ class App {
    */
   private onConnectionLost(sessionId: number) {
     log.info(LogTag.App, `Session ${sessionId} lost its connection; keeping the tab for Reconnect`);
-    this.navPanel.refreshSessionDots();
-    this.updateTabFacts(sessionId);
-    this.renderSessionTabBar();
-    this.refreshStatusBar();
-    void this.hostScreen.refresh();
-    notifySidePanelSessionsChanged();
-  }
-
-  /**
-   * Drop a tab. Other tabs — including other sessions to the same host — are
-   * left untouched.
-   */
-  private removeSessionTab(sessionId: number) {
-    const tab = this.tabs.get(sessionId);
-    if (tab) {
-      this.tabs.delete(sessionId);
-      tab.wrapper.remove();
-    }
-    this.navPanel.refreshSessionDots();
-
-    if (this.activeTabId === sessionId) {
-      this.activeTabId = null;
-      // Pure transition — activate last remaining tab (see tab-state.ts)
-      const next = closeTabState(this.tabStates(), sessionId);
-      if (next.length > 0) {
-        this.activateTab(next[next.length - 1].id);
-      } else if (this.currentView === "terminal") {
-        this.showView("connections");
-      }
-    }
-    this.renderSessionTabBar();
-    this.refreshStatusBar();
-    void this.hostScreen.refresh();
-    // A peer's session may have just closed while the NetBox tab kept its
-    // subject; rebuild Switch/Connect labels without a network refetch.
-    notifySidePanelSessionsChanged();
-    // The panel shows the active session; with no session left it has no
-    // subject, so its window goes too (docked or not).
-    if (this.tabs.size === 0) closeSidePanel();
+    this.sessionTabs.connectionLost(sessionId);
   }
 
   // ─── Session Tab Bar ─────────────────────────────────────────────
-
-  private tabStates(): TabState<number>[] {
-    return [...this.tabs.keys()].map((sessionId) => ({
-      id: sessionId,
-      active: sessionId === this.activeTabId,
-    }));
-  }
 
   /**
    * Build the persistent shell of the session tab bar. Only the tab list and
@@ -1658,21 +1426,16 @@ class App {
     // accessible name carries the position instead — it still contains the
     // visible text, keeping WCAG 2.5.3 "label in name" intact. The NetBox tab's
     // Switch control reuses the same label.
-    const labels = sessionTabLabels(
-      [...this.tabs.values()].map((tab) => ({
-        sessionId: tab.sessionId,
-        hostId: tab.host.id,
-        displayName: tab.host.display_name,
-      })),
-    );
+    const labels = this.sessionTabs.tabLabels();
 
-    for (const [sessionId, tab] of this.tabs) {
+    for (const [sessionId, tab] of this.sessionTabs.entries()) {
       const naming = labels.get(sessionId)!;
       const sessionSuffix = naming.suffix;
       const text = tabText(tab.host, tab.view.detectedMode, tab.view.connectionStatus);
 
       const el = document.createElement("div");
-      el.className = "session-tab" + (sessionId === this.activeTabId ? " active" : "");
+      el.className =
+        "session-tab" + (sessionId === this.sessionTabs.activeTabId ? " active" : "");
       el.dataset.sessionId = String(sessionId);
       el.dataset.hostId = tab.host.id;
       el.dataset.status = tab.view.connectionStatus;
@@ -1682,12 +1445,12 @@ class App {
       if (sessionSuffix) {
         el.setAttribute("aria-label", naming.accessibleLabel);
       }
-      el.setAttribute("aria-selected", String(sessionId === this.activeTabId));
+      el.setAttribute("aria-selected", String(sessionId === this.sessionTabs.activeTabId));
       el.tabIndex = 0;
       el.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          this.activateTab(sessionId);
+          this.sessionTabs.activate(sessionId);
         }
       });
 
@@ -1712,12 +1475,12 @@ class App {
       close.title = `Close session ${naming.accessibleLabel}`;
       close.addEventListener("click", (e) => {
         e.stopPropagation();
-        this.closeTab(sessionId);
+        this.sessionTabs.requestClose(sessionId);
       });
 
       el.appendChild(label);
       el.appendChild(close);
-      el.addEventListener("click", () => this.activateTab(sessionId));
+      el.addEventListener("click", () => this.sessionTabs.activate(sessionId));
       list.appendChild(el);
     }
   }
@@ -1728,7 +1491,7 @@ class App {
    * the tab bar.
    */
   private updateTabFacts(sessionId: number): void {
-    const tab = this.tabs.get(sessionId);
+    const tab = this.sessionTabs.get(sessionId);
     const el = this.sessionTabList?.querySelector<HTMLElement>(
       `.session-tab[data-session-id="${sessionId}"]`,
     );
@@ -1745,7 +1508,7 @@ class App {
   // ─── Terminal controls menu ──────────────────────────────────────
 
   private openTerminalControlsMenu(): void {
-    const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
+    const view = this.sessionTabs.activeView();
     const trigger = this.sessionTabBar?.querySelector<HTMLElement>(".tv-menu-btn");
     if (!view || !trigger) return;
 
@@ -1853,7 +1616,7 @@ class App {
 
   /** Paint the open menu from the active session's current control state. */
   private syncTerminalControlsMenu(): void {
-    const view = this.activeTabId === null ? null : this.tabs.get(this.activeTabId)?.view;
+    const view = this.sessionTabs.activeView();
     if (!view || !this.controlsMenuEl) return;
     syncControlsMenu(this.controlsMenuEl, view.getControlState());
   }
@@ -1941,174 +1704,6 @@ class App {
     this.renderShortcutsModal();
   }
 
-  // ─── ssh:// link handling (issue #358) ─────────────────────────────
-
-  /**
-   * Rust owns OS registration, argv capture and forwarding and queues raw
-   * URLs; the frontend gates on the persisted opt-in, validates every URL and
-   * opens the confirmation dialog or connects through the normal entry point.
-   */
-  private initSshLinkBridge(): void {
-    void (async () => {
-      try {
-        await listen("comnd:ssh-link", () => {
-          this.enqueueSshLinkDrain();
-        });
-      } catch (err) {
-        log.warn(LogTag.Ssh, "Could not listen for ssh:// links:", err);
-      }
-      // Attach the listener before draining so a link queued during startup
-      // cannot slip into the gap between the first drain and registration.
-      this.enqueueSshLinkDrain();
-    })();
-  }
-
-  private enqueueSshLinkDrain(): void {
-    this.sshLinkQueue = this.sshLinkQueue
-      .then(() => this.drainPendingSshLinks())
-      .catch((err) => {
-        log.warn(LogTag.Ssh, "ssh:// link handling failed:", err);
-      });
-  }
-
-  private async readSshLinkConfig(): Promise<AppConfig | null> {
-    try {
-      return await getAppConfig();
-    } catch (err) {
-      log.warn(LogTag.Ssh, "Could not read ssh:// link settings:", err);
-      showToast("Could not check ssh:// link settings", "error", 6000);
-      return null;
-    }
-  }
-
-  /**
-   * Final policy check before a link-originated connection reaches the tab
-   * router. Link admission is not a one-shot snapshot: the handler may be
-   * turned off, or confirmation turned back on, while host lookup or a
-   * duplicate-session prompt is pending.
-   */
-  private async ensureSshLinkDispatchAllowed(confirmed: boolean): Promise<boolean> {
-    const config = await this.readSshLinkConfig();
-    if (!config) return false;
-    if (!config.ssh_link_handler) {
-      log.info(LogTag.Ssh, "Ignoring ssh:// link because the handler is off");
-      showToast("ssh:// link handling is off — the link was not opened", "info", 6000);
-      return false;
-    }
-    if (config.confirm_ssh_link && !confirmed) {
-      log.info(LogTag.Ssh, "Aborting ssh:// link because confirmation was turned on");
-      showToast("ssh:// link confirmation is on — open the link again to confirm", "info", 6000);
-      return false;
-    }
-    return true;
-  }
-
-  private async persistSshLinkConfirmOff(): Promise<void> {
-    try {
-      await setConfirmSshLink(false);
-      await this.settingsScreen.reloadConfig();
-    } catch (err) {
-      log.warn(LogTag.Ssh, "Could not save ssh:// link confirmation setting:", err);
-      showToast("Could not save the ssh:// link confirmation setting", "error", 6000);
-    }
-  }
-
-  private async drainPendingSshLinks(): Promise<void> {
-    for (;;) {
-      let urls: string[];
-      try {
-        urls = await takePendingSshLinks();
-      } catch (err) {
-        log.warn(LogTag.Ssh, "Could not read pending ssh:// links:", err);
-        return;
-      }
-      if (urls.length === 0) return;
-
-      for (const raw of urls) {
-        const config = await this.readSshLinkConfig();
-        if (!config) return;
-        if (!config.ssh_link_handler) {
-          log.info(LogTag.Ssh, "Ignoring incoming ssh:// link because the handler is off");
-          return;
-        }
-        await this.handleSshLink(raw);
-      }
-    }
-  }
-
-  private async handleSshLink(raw: string): Promise<void> {
-    const parsed = parseSshLink(raw);
-    if (!parsed.ok) {
-      log.warn(LogTag.Ssh, `Rejected incoming ssh:// link: ${parsed.error}`);
-      showToast(`Could not open ssh:// link: ${parsed.error}`, "error", 8000);
-      return;
-    }
-    const { link } = parsed;
-
-    let hosts: readonly Host[] = [];
-    try {
-      hosts = await getHosts();
-    } catch (err) {
-      log.warn(LogTag.Ssh, "Could not load hosts for ssh:// link matching:", err);
-      hosts = this.navPanel.getHosts();
-    }
-    const savedHost = findMatchingHost(hosts, link);
-    const initialUsername = (link.username ?? savedHost?.username ?? "").trim();
-
-    // Settings may have changed while hosts were loading.
-    const config = await this.readSshLinkConfig();
-    if (!config) return;
-    if (!config.ssh_link_handler) {
-      log.info(LogTag.Ssh, "Ignoring incoming ssh:// link because the handler is off");
-      return;
-    }
-
-    if (config.confirm_ssh_link) {
-      const result = await openSshLinkDialog({
-        link,
-        initialUsername,
-        savedHostName: savedHost?.display_name ?? null,
-      });
-      if (result.action !== "connect") return;
-
-      // Settings may have changed while the dialog was open.
-      if (!(await this.ensureSshLinkDispatchAllowed(true))) return;
-
-      const checked = validateSshLinkUsername(result.username);
-      if (!checked.ok) {
-        showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
-        return;
-      }
-      const resolved = resolveSshLinkHost(link, savedHost, checked.username);
-      const onConnected = result.dontAskAgain
-        ? () => { void this.persistSshLinkConfirmOff(); }
-        : undefined;
-      await this.onConnect(resolved.host, onConnected, () =>
-        this.ensureSshLinkDispatchAllowed(true),
-      );
-      return;
-    }
-
-    if (!initialUsername) {
-      const endpoint = formatSshLinkEndpoint(link);
-      showToast(
-        `Could not open ssh://${endpoint}: no username was given and no saved connection has one`,
-        "error",
-        8000,
-      );
-      return;
-    }
-    const checked = validateSshLinkUsername(initialUsername);
-    if (!checked.ok) {
-      showToast(`Could not open ssh:// link: ${checked.error}`, "error", 8000);
-      return;
-    }
-    const resolved = resolveSshLinkHost(link, savedHost, checked.username);
-    await this.onConnect(resolved.host, undefined, () =>
-      this.ensureSshLinkDispatchAllowed(false),
-    );
-  }
-
   // ─── Side panel (docs/plans/066-plan-side-panel-undock.md) ─────────
 
   /**
@@ -2127,7 +1722,7 @@ class App {
       resolvePeerHost: (peer) => matchNetboxPeerHost(peer, this.navPanel.getHosts()),
       // Same for live sessions: the panel carries the exact session id and
       // the tab bar's label, so Switch never has to look anything up.
-      resolvePeerSession: (hostId) => this.sessionLabelForHost(hostId),
+      resolvePeerSession: (hostId) => this.sessionTabs.sessionLabelForHost(hostId),
     }).then(() => {
       // An undocked panel window may have been created while we booted.
       this.publishPanelState();
@@ -2180,11 +1775,6 @@ class App {
     }).catch(() => {});
   }
 
-  private activeView(): TerminalView | null {
-    if (this.activeTabId == null) return null;
-    return this.tabs.get(this.activeTabId)?.view ?? null;
-  }
-
   /**
    * An action from the undocked window. Session-bound actions go to the active
    * tab — the session the docked panel would be showing (ADR-013).
@@ -2192,44 +1782,44 @@ class App {
   private onPanelAction(action: SidePanelAction): void {
     switch (action.type) {
       case "files-navigate":
-        void this.activeView()?.navigateFiles(action.sessionId, action.path);
+        void this.sessionTabs.activeView()?.navigateFiles(action.sessionId, action.path);
         return;
       case "files-toggle-directory":
-        void this.activeView()?.toggleFilesDirectory(action.sessionId, action.path);
+        void this.sessionTabs.activeView()?.toggleFilesDirectory(action.sessionId, action.path);
         return;
       case "files-refresh":
-        void this.activeView()?.refreshFilesPanel(action.sessionId);
+        void this.sessionTabs.activeView()?.refreshFilesPanel(action.sessionId);
         return;
       case "files-upload":
-        void this.activeView()?.uploadFile(action.sessionId, action.path, action.folder);
+        void this.sessionTabs.activeView()?.uploadFile(action.sessionId, action.path, action.folder);
         return;
       case "files-download":
-        void this.activeView()?.downloadFile(action.sessionId, action.path, action.name, action.folder);
+        void this.sessionTabs.activeView()?.downloadFile(action.sessionId, action.path, action.name, action.folder);
         return;
       case "files-cancel":
-        void this.activeView()?.cancelFileTransfer(action.sessionId, action.transferId);
+        void this.sessionTabs.activeView()?.cancelFileTransfer(action.sessionId, action.transferId);
         return;
       case "event-filter":
-        this.activeView()?.filterEvents(
+        this.sessionTabs.activeView()?.filterEvents(
           action.owner, action.query, action.ruleId, action.checked, action.queryId,
         );
         return;
       case "event-navigate":
-        this.activeView()?.navigateEvent(action.owner, action.target);
+        this.sessionTabs.activeView()?.navigateEvent(action.owner, action.target);
         return;
       case "event-add-temporary":
-        this.activeView()?.addTemporaryEvent(action.owner, action.text);
+        this.sessionTabs.activeView()?.addTemporaryEvent(action.owner, action.text);
         return;
       case "event-remove-temporary":
-        this.activeView()?.removeTemporaryEvent(action.owner, action.id);
+        this.sessionTabs.activeView()?.removeTemporaryEvent(action.owner, action.id);
         return;
       case "connect":
         this.connectHostById(action.hostId);
         return;
       case "switch":
         // An exact existing tab, never a second session to the same device.
-        if (!this.tabs.has(action.sessionId)) return;
-        this.activateTab(action.sessionId);
+        if (!this.sessionTabs.has(action.sessionId)) return;
+        this.sessionTabs.activate(action.sessionId);
         this.showView("terminal");
         return;
       case "open-url":
@@ -2237,149 +1827,25 @@ class App {
         openUrl(action.url).catch(() => {});
         return;
       case "play":
-        this.activeView()?.playReplayById(action.id);
+        this.sessionTabs.activeView()?.playReplayById(action.id);
         return;
       case "add":
-        this.activeView()?.openReplaySave();
+        this.sessionTabs.activeView()?.openReplaySave();
         return;
       case "run":
-        this.activeView()?.runExampleCommand(action.command);
+        this.sessionTabs.activeView()?.runExampleCommand(action.command);
         return;
       default:
         applySidePanelAction(action);
         if (action.type === "mode" && action.mode === "replay") {
-          void this.activeView()?.refreshReplayPanel();
+          void this.sessionTabs.activeView()?.refreshReplayPanel();
         }
-        if (action.type === "mode" && action.mode === "events") this.activeView()?.refreshEventsPanel();
-        if (action.type === "mode" && action.mode === "files") void this.activeView()?.refreshFilesPanel();
+        if (action.type === "mode" && action.mode === "events") this.sessionTabs.activeView()?.refreshEventsPanel();
+        if (action.type === "mode" && action.mode === "files") void this.sessionTabs.activeView()?.refreshFilesPanel();
     }
   }
 
-  private registerGlobalShortcuts() {
-    window.addEventListener("keydown", (e: KeyboardEvent) => {
-      // Ctrl+W — MUST pass through to remote. Prevent browser/app close.
-      // Never a registry action (AGENTS.md rule 6; spec 11 Fixed table) —
-      // the guard stays hardcoded and first so no override can ever
-      // swallow the delete-word byte.
-      if (e.ctrlKey && !e.shiftKey && e.key === "w") {
-        if (this.currentView === "terminal") {
-          e.preventDefault();
-        }
-        return;
-      }
 
-      // Open / undock / dock the side panel — terminal scope, because the
-      // panel belongs to the active session (ADR-013). TerminalView's xterm
-      // handler swallows the byte for this combo, so the key never reaches the
-      // remote and this listener is its only owner.
-      if (
-        this.currentView === "terminal" && this.activeTabId &&
-        matches(e, "terminal") === "toggle-side-panel"
-      ) {
-        e.preventDefault();
-        cycleSidePanel();
-        return;
-      }
-
-      // Registry-driven actions (docs/specs/11). The cases call the exact
-      // code paths the old per-combo if-chains had, preventDefault at the
-      // same points included.
-      switch (matches(e, "global")) {
-        case "toggle-kb": {
-          e.preventDefault();
-          if (this.currentView === "knowledge-base") {
-            this.showView("connections");
-          } else {
-            // Detach terminal if needed (keep session alive)
-            if (this.currentView === "terminal" && this.activeTabId) {
-              this.onDetach(this.activeTabId);
-            }
-            this.showView("knowledge-base");
-          }
-          return;
-        }
-
-        // Ctrl+Shift+N — hide/expand the nav column (issue #287).
-        case "toggle-nav":
-          e.preventDefault();
-          this.setNavCollapsed(!this.navCollapsed);
-          return;
-
-        // Ctrl+N — new connection, the same seam as the nav panel's
-        // New Connection button (spec 11 "Also decided").
-        case "new-connection":
-          e.preventDefault();
-          this.showView("connections");
-          this.hostScreen.openNewConnection();
-          return;
-
-        // Ctrl+, — open Settings
-        case "open-settings":
-          e.preventDefault();
-          this.showView("settings");
-          return;
-
-        // Ctrl+Shift+W / Ctrl+Shift+Q — close active tab with confirm.
-        // Two registry ids, one behaviour: both were promised by the old
-        // help modal and stay separately mappable (spec 11 "Also decided").
-        case "close-session-tab":
-        case "disconnect":
-          if (this.currentView === "terminal" && this.activeTabId) {
-            e.preventDefault();
-            this.closeTab(this.activeTabId);
-          }
-          return;
-
-        // Ctrl+= / Ctrl++ — zoom in
-        case "font-zoom-in":
-          if (this.currentView === "terminal" && this.activeTabId) {
-            e.preventDefault();
-            setTerminalFontSize(getTerminalFontSize() + 2);
-          }
-          return;
-
-        // Ctrl+- — zoom out
-        case "font-zoom-out":
-          if (this.currentView === "terminal" && this.activeTabId) {
-            e.preventDefault();
-            setTerminalFontSize(getTerminalFontSize() - 2);
-          }
-          return;
-
-        // Ctrl+0 — zoom reset
-        case "font-zoom-reset":
-          if (this.currentView === "terminal" && this.activeTabId) {
-            e.preventDefault();
-            setTerminalFontSize(TERMINAL_FONT_DEFAULT);
-          }
-          return;
-
-        // / — focus global search (bareKeyOnly gate lives in the matcher)
-        case "focus-search":
-          e.preventDefault();
-          this.globalSearch?.focus();
-          return;
-
-        // ? — toggle shortcuts modal (bareKeyOnly gate lives in the matcher)
-        case "shortcuts-modal":
-          e.preventDefault();
-          this.showShortcuts = !this.showShortcuts;
-          this.renderShortcutsModal();
-          return;
-      }
-
-      // Escape — from KB / settings view, return to connections.
-      // Open modals handle Escape themselves (modal shell, capture phase).
-      // Not a registry action: fixed cascade semantics (spec 11 Fixed table).
-      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        if (this.currentView === "knowledge-base" || this.currentView === "settings") {
-          e.preventDefault();
-          this.showView("connections");
-          return;
-        }
-      }
-    });
-  }
 }
 
 /**

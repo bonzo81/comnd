@@ -2,7 +2,7 @@
  * Shortcut registry — the single source of truth for key bindings
  * (docs/specs/11-shortcut-customization.md).
  *
- * One table drives the global handler (main.ts), the terminal-scope handler
+ * One table drives the global handler (global-shortcuts.ts), the terminal-scope handler
  * (terminal-view.ts, suggestion-controller.ts), the shortcuts help modal,
  * and the Settings pane. Canonical combos are platform-agnostic: "Mod" is
  * the platform modifier (Ctrl on Windows/Linux, Cmd on macOS) and resolves
@@ -203,7 +203,7 @@ function focusInInput(): boolean {
  *  Guard the EVENT, not the combo string: "Mod+" resolves per platform,
  *  so a string-level guard would also swallow Cmd+W on macOS, which the
  *  spec's reserved list deliberately does not name. Mirrors the hardcoded
- *  first check in main.ts registerGlobalShortcuts(). Shifted variants
+ *  first check in global-shortcuts.ts bindGlobalShortcuts(). Shifted variants
  *  stay free — Ctrl+Shift+W is the close-session-tab default. */
 function reservedEvent(e: KeyboardEvent): boolean {
   const k = keyToken(e.key);
