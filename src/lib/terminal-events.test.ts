@@ -23,10 +23,11 @@ describe("terminal event matching", () => {
   });
 });
 
-function setup(text: string[]) {
+function setup(text: string[], prepare?: (config: ReturnType<typeof defaultTerminalEvents>) => void) {
   vi.useFakeTimers();
   const config = defaultTerminalEvents();
   config.enabled = true;
+  prepare?.(config);
   applyTerminalEvents(config);
   const fake = createTerminalFake({ cursorY: text.length });
   let markerId = 0;
@@ -297,6 +298,31 @@ describe("session terminal events", () => {
     vi.runAllTimers();
     expect(events.snapshot().filters.find((filter) => filter.id === "errors")!.checked).toBe(true);
     expect(decorations[decorations.length - 1]?.overviewRulerOptions?.color).toBe("#123456");
+    events.dispose();
+  });
+
+  it("omits a rule saved hidden from filters, rows and ruler marks", () => {
+    const { events, decorations } = setup(["error: hidden"], (config) => {
+      config.rules.find((rule) => rule.id === "errors")!.visible = false;
+    });
+    vi.runAllTimers();
+    const snapshot = events.snapshot();
+    expect(snapshot.filters.some((filter) => filter.id === "errors")).toBe(false);
+    expect(snapshot.filters.some((filter) => filter.id === "interfaces")).toBe(false);
+    expect(snapshot.items).toEqual([]);
+    expect(snapshot.total).toBe(0);
+    expect(decorations).toHaveLength(0);
+    events.dispose();
+  });
+
+  it("keeps a live filter chip visible when switched off during the session", () => {
+    const { events } = setup(["error: live"]);
+    vi.runAllTimers();
+    const owner = events.snapshot().owner;
+    events.filter(owner, "", "errors", false);
+    const snapshot = events.snapshot();
+    expect(snapshot.filters.find((filter) => filter.id === "errors")).toMatchObject({ checked: false });
+    expect(snapshot.items).toEqual([]);
     events.dispose();
   });
 });

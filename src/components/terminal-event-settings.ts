@@ -95,10 +95,18 @@ export class TerminalEventSettings {
     this.saving = true;
     this.setControlsDisabled(true);
     const run = saveQueue.then(async () => {
-      const next = structuredClone(getTerminalEvents());
+      const previous = getTerminalEvents();
+      const next = structuredClone(previous);
       mutate(next);
-      await setTerminalEvents(next);
       applyTerminalEvents(next);
+      try {
+        await setTerminalEvents(next);
+      } catch (error) {
+        if (JSON.stringify(getTerminalEvents()) === JSON.stringify(next)) {
+          applyTerminalEvents(previous);
+        }
+        throw error;
+      }
       this.saved(next);
       return true;
     }).catch((error: unknown) => {

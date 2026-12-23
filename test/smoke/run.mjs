@@ -2433,6 +2433,22 @@ async function main() {
           "Events: User commands must not have an editor");
         assert.equal(await browser.execute(() => !!document.querySelector('[data-event-delete="commands"]')), false,
           "Events: User commands must not have a delete control");
+        const disabledName = "Disabled smoke event 375";
+        await actOn(browser, "#event-add");
+        await waitForSelector(browser, ".event-rule-modal", "Events: hidden-rule editor did not open");
+        await setInput(browser, "#event-name", disabledName);
+        await setInput(browser, "#event-values", "mock Linux");
+        await actOn(browser, "#event-all-platforms");
+        await actOn(browser, "#event-visible");
+        assert.equal(await browser.execute(() => document.querySelector("#event-visible")?.checked), false,
+          "Events: the default-visible checkbox did not turn off");
+        await actOn(browser, '#event-rule-form button[type="submit"]');
+        await waitFor(browser, () => !document.querySelector(".event-rule-modal"),
+          "Events: hidden rule did not save");
+        await browser.waitUntil(async () => {
+          const configured = await invoke(browser, "get_app_config");
+          return configured.terminal_events.rules.some((rule) => rule.name === disabledName && rule.visible === false);
+        }, { timeout: WAIT_MS, interval: 100, timeoutMsg: "Events: hidden rule visibility did not persist" });
         await actOn(browser, '[data-event-delete="warnings"]');
         await waitForSelector(browser, ".delete-confirm", "Events: deleting an event did not ask for confirmation");
         await actOn(browser, ".delete-confirm .confirm-ok");
@@ -2452,10 +2468,24 @@ async function main() {
         const reloaded = await invoke(browser, "get_app_config");
         assert(!reloaded.terminal_events.rules.some((rule) => rule.id === "warnings"),
           "Events: the deleted event returned after an app reload");
+        const disabledRule = reloaded.terminal_events.rules.find((rule) => rule.name === disabledName);
+        assert(disabledRule && disabledRule.visible === false,
+          "Events: the hidden rule was lost or became visible after an app reload");
         await sendKeys(browser, "echo event-smoke");
         await sendKeys(browser, "\uE007");
         await panelShortcut(browser);
         await actOn(browser, "#tv-sidebar .sb-toggle-events");
+        await browser.waitUntil(async () => browser.execute((ruleId, name) => {
+          const filters = [...document.querySelectorAll(".event-filter input")];
+          return filters.some((input) => input.value === "commands")
+            && !filters.some((input) => input.value === ruleId)
+            && ![...document.querySelectorAll(".event-filter-name")]
+              .some((label) => label.textContent === name);
+        }, disabledRule.id, disabledName), {
+          timeout: WAIT_MS,
+          interval: 100,
+          timeoutMsg: "Events: disabled event appeared in a new session's filter list",
+        });
         await waitFor(browser, () => [...document.querySelectorAll(".event-item-text")]
           .some((item) => item.textContent.includes("echo event-smoke")),
         "Events: submitted command was not collected");
@@ -2463,6 +2493,9 @@ async function main() {
           [...document.querySelectorAll(".event-item-heading")].some((item) => item.textContent.includes(name)), eventName),
         { timeout: WAIT_MS, interval: 100, timeoutMsg:
           "Events: platform-tagged rule did not match remote output" });
+        assert.equal(await browser.execute((name) =>
+          [...document.querySelectorAll(".event-item-heading")].some((item) => item.textContent.includes(name)), disabledName), false,
+        "Events: disabled event produced an event row");
         await waitFor(browser, () => {
           const canvas = document.querySelector(".xterm-decoration-overview-ruler");
           const pixels = canvas?.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;

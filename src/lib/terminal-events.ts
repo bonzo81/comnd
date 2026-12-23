@@ -88,6 +88,7 @@ export class TerminalEvents {
   private readonly commands = new Set<IMarker>();
   private readonly decorations = new Map<string, IDecoration>();
   private readonly overrides = new Map<string, boolean>();
+  private readonly listed = new Set<string>();
   private readonly temporary: TemporaryEvent[] = [];
   private readonly subscriptions: IDisposable[];
   private query = "";
@@ -122,22 +123,29 @@ export class TerminalEvents {
 
   configure(platform: string): void {
     this.platform = platform;
-    for (const rule of getTerminalEvents().rules) {
-      if (!this.overrides.has(rule.id)) this.overrides.set(rule.id, rule.visible);
+    const config = getTerminalEvents();
+    for (const rule of config.rules) {
+      if (this.overrides.has(rule.id)) continue;
+      this.overrides.set(rule.id, rule.visible);
+      // Seeded for this session: a rule saved hidden starts absent from the
+      // filter list, while one toggled off in a live session keeps its chip.
+      if (rule.visible) this.listed.add(rule.id);
     }
-    const ruleIds = new Set(getTerminalEvents().rules.map((rule) => rule.id));
+    const ruleIds = new Set(config.rules.map((rule) => rule.id));
     for (const id of this.overrides.keys()) {
-      if (!ruleIds.has(id)) this.overrides.delete(id);
+      if (ruleIds.has(id)) continue;
+      this.overrides.delete(id);
+      this.listed.delete(id);
     }
     this.dirty = true;
     for (const decoration of this.decorations.values()) decoration.dispose();
     this.decorations.clear();
     this.invalidate();
-    const width = getTerminalEvents().enabled ? 12 : 0;
+    const width = config.enabled ? 12 : 0;
     if ((this.terminal.options.overviewRuler?.width ?? 0) !== width) {
       this.terminal.options.overviewRuler = { width };
     }
-    if (!getTerminalEvents().enabled) this.clear();
+    if (!config.enabled) this.clear();
     this.schedule();
     this.changed();
   }
@@ -378,10 +386,12 @@ export class TerminalEvents {
     return {
       kind: "events", owner: this.owner, enabled: getTerminalEvents().enabled, query: this.query,
       queryId: this.queryId,
-      filters: rules.map((rule) => ({
-        id: rule.id, name: rule.name, color: rule.color, checked: this.visible(rule),
-        count: counts.get(rule.id) ?? 0, temporary: temporaryIds.has(rule.id) ? true : undefined,
-      })),
+      filters: rules
+        .filter((rule) => temporaryIds.has(rule.id) || this.listed.has(rule.id))
+        .map((rule) => ({
+          id: rule.id, name: rule.name, color: rule.color, checked: this.visible(rule),
+          count: counts.get(rule.id) ?? 0, temporary: temporaryIds.has(rule.id) ? true : undefined,
+        })),
       items: items.slice(start, start + 200), total: items.length, selected: this.selected,
     };
   }

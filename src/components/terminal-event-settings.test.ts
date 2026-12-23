@@ -52,6 +52,24 @@ describe("event settings", () => {
     settings.dispose();
   });
 
+  it("applies a visibility change before the save resolves so a new session sees it", async () => {
+    const h = createHarness();
+    h.ipc.mock("list_kb_platforms", []);
+    applyTerminalEvents(defaultTerminalEvents());
+    let release!: () => void;
+    h.ipc.mockImpl("set_terminal_events", () => new Promise<void>((resolve) => { release = resolve; }));
+    const root = h.mount();
+    const saved = vi.fn();
+    const settings = new TerminalEventSettings(root, saved);
+    root.querySelector<HTMLInputElement>('[data-event-default="warnings"]')!.click();
+    await vi.waitFor(() => expect(h.ipc.calls("set_terminal_events")).toHaveLength(1));
+    expect(getTerminalEvents().rules.find((rule) => rule.id === "warnings")!.visible).toBe(false);
+    release();
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(getTerminalEvents().rules.find((rule) => rule.id === "warnings")!.visible).toBe(false);
+    settings.dispose();
+  });
+
   it("serialises saves across editors so a pending enable is not reverted", async () => {
     const h = createHarness();
     h.ipc.mock("list_kb_platforms", []);

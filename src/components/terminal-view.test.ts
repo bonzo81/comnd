@@ -7,6 +7,12 @@ import type { Host } from "../lib/tauri-api";
 import { createHarness } from "../../tests/harness";
 import { __resetSidePanel, closeSidePanel, getSidePanelState, openSidePanel, setSidePanelMode } from "../lib/side-panel";
 import { renderSidePanel } from "../lib/side-panel-render";
+import {
+  __resetTerminalEventsLoader,
+  applyTerminalEvents,
+  defaultTerminalEvents,
+  getTerminalEvents,
+} from "../lib/terminal-event-rules";
 
 /**
  * Issue #314 review: the clipboard read is asynchronous, so a secret or auth
@@ -1035,7 +1041,46 @@ describe("TerminalView connected-once callbacks", () => {
 
     const onConnected = vi.fn();
     view.whenConnected(onConnected);
-
     expect(onConnected).not.toHaveBeenCalled();
+  });
+});
+
+describe("TerminalView event visibility startup", () => {
+  afterEach(() => {
+    __resetSidePanel();
+    applyTerminalEvents(defaultTerminalEvents());
+    __resetTerminalEventsLoader();
+  });
+
+  it("waits for saved event settings before seeding filters and connecting", async () => {
+    const h = createHarness();
+    const saved = defaultTerminalEvents();
+    saved.enabled = true;
+    saved.rules.find((rule) => rule.id === "warnings")!.visible = false;
+    const resolvers: ((value: ReturnType<typeof h.fixtures.appConfig>) => void)[] = [];
+    h.ipc.mockImpl("get_app_config", () => new Promise((resolve) => { resolvers.push(resolve); }));
+    h.ipc.mock("touch_host", undefined);
+    h.ipc.mock("query_kb", []);
+    h.ipc.mock("validate_kb", []);
+    h.ipc.mock("load_platform_index", {
+      name: "Linux", prompt_patterns: [], default_mode: "shell",
+    });
+    let finishConnect!: () => void;
+    h.ipc.mockImpl("ssh_connect", () => new Promise<void>((resolve) => { finishConnect = resolve; }));
+    __resetTerminalEventsLoader();
+    const view = new TerminalView(() => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const configure = vi.fn();
+    const priv = view as unknown as { events: { configure: typeof configure } };
+    priv.events = { configure };
+    const connection = view.connect(h.fixtures.host(), 1);
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+    expect(configure).not.toHaveBeenCalled();
+    expect(h.ipc.calls("ssh_connect")).toHaveLength(0);
+    for (const resolve of resolvers) resolve(h.fixtures.appConfig({ terminal_events: saved }));
+    await vi.waitFor(() => expect(h.ipc.calls("ssh_connect")).toHaveLength(1));
+    expect(configure).toHaveBeenCalledWith("linux-bash");
+    expect(getTerminalEvents().rules.find((rule) => rule.id === "warnings")!.visible).toBe(false);
+    finishConnect();
+    await connection;
   });
 });

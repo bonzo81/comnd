@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { createHarness } from "../../tests/harness";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHarness, createTerminalFake } from "../../tests/harness";
+import { applyTerminalEvents, defaultTerminalEvents } from "./terminal-event-rules";
 import { renderEventPanel } from "./terminal-event-panel";
-import type { EventsSnapshot } from "./terminal-events";
+import { TerminalEvents, type EventsSnapshot } from "./terminal-events";
+
+afterEach(() => applyTerminalEvents(defaultTerminalEvents()));
 
 function lastQueryId(mock: { mock: { calls: unknown[][] } }): string {
   const calls = mock.mock.calls;
@@ -209,6 +212,23 @@ describe("event panel", () => {
     const focused = document.activeElement as HTMLElement;
     expect(root.querySelector(".event-filters")!.contains(focused)).toBe(true);
     expect(focused.dataset.eventRemove).toBe("temporary-2");
+  });
+
+  it("omits an event saved as hidden from the filter list", () => {
+    const config = defaultTerminalEvents();
+    config.enabled = true;
+    config.rules.find((rule) => rule.id === "warnings")!.visible = false;
+    applyTerminalEvents(config);
+    const fake = createTerminalFake();
+    const events = new TerminalEvents(fake.terminal, () => {});
+    events.configure("linux-bash");
+    const snapshot = events.snapshot();
+    expect(snapshot.filters.some((filter) => filter.id === "warnings")).toBe(false);
+    const root = createHarness().mount();
+    renderEventPanel(root, snapshot, { eventFilter: vi.fn() });
+    expect(root.querySelector<HTMLInputElement>('.event-filter input[value="warnings"]')).toBeNull();
+    expect(root.querySelector(".event-filters")!.textContent).not.toContain("Warnings");
+    events.dispose();
   });
 
   it("preserves the live search field while output updates and escapes device text", () => {
