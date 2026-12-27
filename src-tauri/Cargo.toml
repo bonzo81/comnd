@@ -37,7 +37,7 @@ yaml_serde = "0.10"
 #   - cipher-3des: 3des-cbc for the per-host legacy cipher toggle.
 #   - key-rsa: ssh-rsa host keys (Cisco/F5 devices).
 #   - key-encryption: passphrase-encrypted OpenSSH/PuTTY private keys.
-russh = { version = "0.66", default-features = false, features = ["flate2", "ring", "hash-sha1", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-3des", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption"] }
+russh = { version = "0.67", default-features = false, features = ["flate2", "ring", "hash-sha1", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "cipher-3des", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption"] }
 tokio = { version = "1", features = ["full"] }
 dirs = "7"
 uuid = { version = "1", features = ["v4"] }
