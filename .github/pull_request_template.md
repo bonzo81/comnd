@@ -36,7 +36,8 @@ Closes #
       and `cargo llvm-cov report --json --summary-only --output-path target/coverage.json`
       in `src-tauri/`; CI runs it on the `ubuntu-22.04` leg
 - [ ] `npm run smoke` — required when touching the keystroke path, the suggestion
-      controller, the terminal view, or `test/smoke/`
+      controller, the terminal view, `test/smoke/`, or dialog, menu or form markup whose
+      smoke scenario asserts tab stops, focus or the active control state
 - [ ] `npm run smoke:mutation:all` — required when `test/smoke/` or the mock host changed;
       one process proves all seven mutation categories
 - [ ] `npm run smoke -- --mutation=focus|name|layout|suggestion|kb-layout|terminal-sidebar-layout`
