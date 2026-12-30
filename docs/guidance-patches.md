@@ -278,3 +278,29 @@ old, and sorting their CI failures took a full triage pass. Commenting
 on current `main` (two on the same smoke assertion, one in the mutation sweep),
 and the two that failed `npm ci` on a peer mismatch stayed red. The repo said
 nothing about either the rebase trigger or the lockfile ordering.
+
+## 2026-12-30 (weekly session audit)
+
+Source: weekly session audit. The smoke trigger named the keystroke path, the
+suggestion controller, the terminal view and `test/smoke/`, but not markup that
+a smoke scenario inspects. Two merged PRs failed the `smoke` job on assertions
+about the controls smoke drives, and a review of the CI history for #266–#276
+found the same gap.
+
+### Smoke tests
+
+Added to the `Smoke tests` bullet in `AGENTS.md`:
+
+> or dialog, menu or form markup whose smoke scenario asserts tab stops, focus
+> or the active control state.
+
+Why: PR #267 added a legacy-SSH fieldset to the NetBox Configure dialog, which
+put a new Tab stop in the dialog; its smoke scenario still expected the old
+control list, so CI failed until the assertion was updated in-PR. PR #275's new
+status-bar session menu check left the wrong tab active, so a later
+`duplicate-session` assertion timed out on CI until a follow-up commit restored
+the tab. Reviewing #266–#276 found three smoke failures, all real test bugs in
+the PR itself and all caught only by the `smoke` job. The existing trigger
+named the keystroke path, the suggestion controller, the terminal view and
+`test/smoke/`, but not markup that a smoke scenario inspects, so agents were
+told to skip `npm run smoke` on exactly the changes that broke it.
